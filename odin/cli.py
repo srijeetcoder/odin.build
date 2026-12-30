@@ -1,7 +1,7 @@
 import re
 #!/usr/bin/env python3
 """Odin - build your own local AI from the terminal. No GPU, no API key required."""
-import argparse, json, math, os, platform, re, shutil, subprocess, sys, urllib.request
+import argparse, json, time, math, os, platform, re, shutil, subprocess, sys, urllib.request
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -63,12 +63,13 @@ def download(model):
         print(f"{C['green']}Requirement already satisfied:{C['reset']} {model['name']} already downloaded")
         return dest
     print(f"Downloading {model['name']} ({model['size']})...")
-    last = [-1]
     def hook(block, size, total):
         if total > 0:
             pct = min(100, block * size * 100 // total)
-            if pct // 10 != last[0] // 10:
-                last[0] = pct; print(f"  {pct}%", flush=True)
+            filled = pct * 30 // 100
+            bar = "#" * filled + "-" * (30 - filled)
+            spider = " " * (pct % 5) + chr(0x1F577)
+            sys.stdout.write(f"\r  [{bar}] {pct}% {spider}   "); sys.stdout.flush()
     urllib.request.urlretrieve(model["url"], dest, hook)
     print(f"\n{C['green']}Done:{C['reset']} {dest}")
     return dest
@@ -333,6 +334,16 @@ def menu_train():
     for i, m in enumerate(compat, 1):
         have = (HOME / "models" / m["file"]).exists()
         print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{'  [already downloaded]' if have else ''}{C['reset']}")
+    print(f"\n{C['b']}Strength comparison on topic '{topic}':{C['reset']}")
+    strengths = {"Qwen3 0.6B": 3, "Llama 3.2 1B Instruct": 4, "Gemma 3 1B": 4, "Qwen3 1.7B": 6, "Llama 3.2 3B Instruct": 7, "Qwen3 4B": 8, "Phi-4 Mini 3.8B": 8, "Qwen3 8B": 10}
+    for i, m in enumerate(compat, 1):
+        s = strengths.get(m["name"], 5)
+        est = {"~640 MB": "~1 min", "~800 MB": "~1-2 min", "~1.8 GB": "~3-4 min", "~2 GB": "~4 min", "~2.5 GB": "~5 min", "~5 GB": "~10 min"}.get(m["size"], "few min")
+        example = {3: "short basic answer", 4: "clear answer with example", 6: "detailed answer, steps", 7: "detailed + reasoning", 8: "deep answer, edge cases", 10: "deepest, near teacher level"}.get(s, "good answer")
+        line = f"  {i}. {m['name']}: {'#' * s}{'-' * (10 - s)} {s}/10 | download {est} | on '{topic}': {example}"
+        for ch in line:
+            sys.stdout.write(ch); sys.stdout.flush(); time.sleep(0.004)
+        print()
     choice = ask_input("Select model number [Enter = recommended]: ").strip()
     model = compat[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(compat) else rec
     # RAG generation in background while model downloads
