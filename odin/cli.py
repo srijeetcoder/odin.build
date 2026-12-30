@@ -311,6 +311,17 @@ def auto_build(topic):
         return len(chunk_texts), len(rows)
     return spinner(f"Automated training '{topic}' (Gemini chunks + scrape + RAG)", work)
 
+def auto_build_fallback(topic):
+    folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
+    text = wiki_topic(topic) or f"{topic}: knowledge will grow as you add documents with odin rag add."
+    chunk_texts = chunks(text) or [text]
+    rows = [{"prompt": f"Explain {topic}", "response": chunk_texts[0][:1000]}]
+    (folder / "knowledge.md").write_text(text)
+    rag_file(topic).write_text(json.dumps({"topic": topic, "chunks": [{"source": "fallback", "text": c} for c in chunk_texts]}))
+    (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2))
+    return len(chunk_texts), len(rows)
+
 def menu_train():
     info = system_info(); ram = info["ram_gb"] or 4
     print(f"\nSystem: {info['os']} | RAM {ram} GB | cores {info['cores']} | GPU {'yes' if info['gpu'] else 'no'}")
@@ -326,7 +337,8 @@ def menu_train():
     short = None
     try:
         short = teacher(f"Give a 2-4 word short topic name, hyphenated lowercase, for: {topic_raw}")
-    except Exception:
+    except Exception as e:
+        print(f"Teacher key check failed, using fallback: {str(e)[:120]}")
         short = None
     topic = re.sub(r"[^a-z0-9]+", "-", (short or topic_raw).lower()).strip("-")[:48].strip("-") or "general"
     print(f"Topic: {topic}")
@@ -360,7 +372,7 @@ def menu_train():
     result = {}
     def build_bg():
         try: result["v"] = auto_build(topic)
-        except Exception as e: result["v"] = (0, 0)
+        except Exception as e: print(f"Automated training fallback: {e}"); result["v"] = auto_build_fallback(topic)
     th = Thread(target=build_bg, daemon=True); th.start()
     path = spinner(f"Downloading {model['name']}", lambda: download(model))
     th.join()
@@ -521,7 +533,7 @@ def judge_report(topic, model_name):
 ## Automatic test results
 {chr(10).join(lines) if lines else '- No test questions generated yet'}
 """
-    (folder / "judge-report.md").write_text(report)
+    folder.mkdir(parents=True, exist_ok=True); (folder / "judge-report.md").write_text(report)
     return report
 
 
