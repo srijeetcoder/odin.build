@@ -441,7 +441,7 @@ def menu_test():
     while True:
         q = ask_input("You: ").strip()
         if q.lower() in {"exit", "quit", ""}: break
-        os.system("cls" if os.name == "nt" else "clear")
+        sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
         print(f"{C['cyan']}{C['b']}You:{C['reset']} {q}\n")
         print(f"{C['green']}{C['b']}Odin:{C['reset']} {ask(topic, q)}\n")
         print(f"{C['dim']}Type exit to return to main menu.{C['reset']}")
@@ -503,7 +503,7 @@ def show_help():
 
 def menu():
     while True:
-        os.system("cls" if os.name == "nt" else "clear")
+        sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
         startup()
         print(f"  \033[38;5;51m{C['b']}1.{C['reset']} Make your own AI")
         print(f"  \033[38;5;45m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
