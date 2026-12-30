@@ -498,7 +498,7 @@ def logo():
     for l in left:
         print(l)
     if os.getenv("WT_SESSION") or os.getenv("TERM_PROGRAM") in {"WezTerm", "ghostty"}:
-        sys.stdout.write("\033[2A  " + SPEAR_SIXEL + "\n"); sys.stdout.flush()
+        sys.stdout.write("\033[1A  " + SPEAR_SIXEL + "\n"); sys.stdout.flush()
     print(f"  \033[38;5;87mmake your own AI{C['reset']}")
     # fallback for old terminals: ODIN only, nothing else
 
