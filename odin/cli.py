@@ -594,7 +594,7 @@ p{color:#d4d4d8}.bar{width:260px;height:4px;background:#27272a;margin:24px auto;
     server = HTTPServer(("127.0.0.1", 8766), Handler); server.timeout = 180
     redirect = "http://127.0.0.1:8766/callback"
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
-        "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": "openid email"})
+        "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": "openid email https://www.googleapis.com/auth/drive.file"})
     print("Opening Google sign-in in your browser...")
     webbrowser.open(url)
     print("Waiting for sign-in to finish in the browser...")
@@ -612,12 +612,12 @@ p{color:#d4d4d8}.bar{width:260px;height:4px;background:#27272a;margin:24px auto;
             with urllib.request.urlopen("https://oauth2.googleapis.com/token", data=data, timeout=30) as r:
                 tok = json.loads(r.read().decode())
             payload = tok["id_token"].split(".")[1]; payload += "=" * (-len(payload) % 4)
-            result["email"] = json.loads(base64.urlsafe_b64decode(payload)).get("email", "")
+            result["email"] = json.loads(base64.urlsafe_b64decode(payload)).get("email", ""); result["access_token"] = tok.get("access_token", "")
         except Exception as e:
             print(f"Sign-in exchange failed: {e}")
     if result.get("email"):
         HOME.mkdir(parents=True, exist_ok=True)
-        (HOME / "account.json").write_text(json.dumps({"email": result["email"]}, indent=2), encoding="utf-8")
+        (HOME / "account.json").write_text(json.dumps({"email": result["email"], "access_token": result.get("access_token", "")}, indent=2), encoding="utf-8")
         account_dir(); print(f"Signed in as {result['email']}.")
     else:
         print("Sign-in did not complete.")
@@ -772,6 +772,7 @@ def colab_finetune(topic, limit, epochs):
     data = out / "train.jsonl"
     data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
     script = TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs))
+    script = "from google.colab import drive; drive.mount('/content/drive')\nimport shutil, glob; hits = glob.glob('/content/drive/MyDrive/train.jsonl'); shutil.copy(hits[0], 'train.jsonl') if hits else None\n" + script
     script = script.replace('glob.glob("/kaggle/input/**/*.jsonl", recursive=True)', '["train.jsonl"]')
     script = script.replace("/kaggle/working/odin-adapter", "odin-adapter")
     script += "\nimport shutil; shutil.make_archive('odin-adapter', 'zip', 'odin-adapter')\nfrom google.colab import files; files.download('odin-adapter.zip')\n"
@@ -784,6 +785,27 @@ def colab_finetune(topic, limit, epochs):
     nb_file.write_text(json.dumps(nb, indent=2), encoding="utf-8")
     print(f"Ready: {nb_file}")
     print(f"Training data: {data} ({len(rows)} examples)")
+    acct = {}
+    try: acct = json.loads((HOME / "account.json").read_text(encoding="utf-8", errors="ignore"))
+    except Exception: pass
+    token = acct.get("access_token", "")
+    if token:
+        def upload(path, mime):
+            boundary = "odin-boundary"
+            meta = json.dumps({"name": path.name, "mimeType": mime}).encode()
+            body = b"--" + boundary.encode() + b"\r\nContent-Type: application/json\r\n\r\n" + meta + b"\r\n--" + boundary.encode() + b"\r\nContent-Type: " + mime.encode() + b"\r\n\r\n" + path.read_bytes() + b"\r\n--" + boundary.encode() + b"--"
+            req = urllib.request.Request("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", data=body, method="POST",
+                headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/related; boundary={boundary}"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.loads(r.read().decode()).get("id", "")
+        try:
+            upload(data, "application/json")
+            nb_id = upload(nb_file, "application/vnd.google.colaboratory")
+            print("Uploaded to your Google Drive. Opening Colab, just press Run All.")
+            webbrowser.open(f"https://colab.research.google.com/drive/{nb_id}")
+            return
+        except Exception as e:
+            print(f"Drive upload failed ({e}). Sign in again from Account to grant Drive access.")
     print("Opening Google Colab. Upload the notebook, choose T4 GPU, upload train.jsonl, run all.")
     webbrowser.open("https://colab.research.google.com/")
 
