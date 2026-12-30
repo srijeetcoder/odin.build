@@ -127,11 +127,13 @@ def rag_add(topic, paths):
 def rag_search(topic, query, k=3):
     if not rag_file(topic).exists(): return []
     data = json.loads(rag_file(topic).read_text(encoding="utf-8", errors="ignore"))
-    q = Counter(re.findall(r"[a-z0-9]+", query.lower()))
+    stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where","which","who","define","explain","benefit","use","used","using"}
+    q = Counter(w for w in re.findall(r"[a-z0-9]+", query.lower()) if w not in stop)
     scored = []
     for ch in data["chunks"]:
         words = Counter(re.findall(r"[a-z0-9]+", ch["text"].lower()))
         score = sum(min(q[w], words[w]) for w in q if w in words) / (1 + math.log(len(ch["text"])))
+        if " ".join(q) in ch["text"].lower(): score += 5
         scored.append((score, ch))
     return [c for s, c in sorted(scored, key=lambda x: -x[0])[:k] if s > 0]
 
@@ -184,8 +186,16 @@ def ask(topic, question):
                              capture_output=True, text=True, timeout=300)
         return out.stdout.strip()
     if hits:
-        return "From your documents:\n\n" + "\n\n".join(f"- ({h['source']}) {h['text'][:500]}" for h in hits) + \
-               "\n\n[No local model found. Run menu option 1, Make your own AI, to download one. Showing document answer only.: install llama.cpp and run `odin run` to download a model for generated answers.]"
+        try:
+            ans = teacher(f"Answer the question using only this context. Be direct and brief.\n\nContext:\n{context[:6000]}\n\nQuestion: {question}")
+        except Exception:
+            ans = None
+        if ans: return ans.strip()
+        best = hits[0]["text"]
+        sentences = re.split(r"(?<=[.!?])\s+", best.replace("\n", " "))
+        qwords = set(re.findall(r"[a-z0-9]+", question.lower()))
+        ranked = sorted(sentences, key=lambda s: -len(qwords & set(re.findall(r"[a-z0-9]+", s.lower()))))
+        return " ".join(ranked[:3])[:800]
     general = None
     try: general = teacher(f"Answer briefly and correctly: {question}")
     except Exception: pass
