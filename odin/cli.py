@@ -163,10 +163,19 @@ def teacher(prompt):
             except urllib.error.HTTPError as e:
                 last_err = f"{model_name}: HTTP {e.code} {e.read().decode()[:200]}"
         raise RuntimeError(last_err or "Gemini request failed")
+    for env_name, file_name in [("GROQ_API_KEY", "groq_key"), ("OPENROUTER_API_KEY", "openrouter_key")]:
+        if not os.getenv(env_name) and key_path(file_name).exists():
+            os.environ[env_name] = key_path(file_name).read_text(encoding="utf-8", errors="ignore").strip()
     if os.getenv("GROQ_API_KEY"):
         req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
             data=json.dumps({"model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": prompt}]}).encode(),
             headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['GROQ_API_KEY']}"})
+        d = json.load(urllib.request.urlopen(req, timeout=90))
+        return d["choices"][0]["message"]["content"]
+    if os.getenv("OPENROUTER_API_KEY"):
+        req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
+            data=json.dumps({"model": "meta-llama/llama-3.3-70b-instruct:free", "messages": [{"role": "user", "content": prompt}]}).encode(),
+            headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"})
         d = json.load(urllib.request.urlopen(req, timeout=90))
         return d["choices"][0]["message"]["content"]
     return None
@@ -639,30 +648,50 @@ p{color:#d4d4d8}.bar{width:260px;height:4px;background:#27272a;margin:24px auto;
 
 def menu_account():
     email = account_email()
-    print(f"\033[38;5;220m\033[1mAccount:\033[0m {email or 'not signed in'}")
-    print("  [38;5;220m[1m1.[0m Sign in with Google account (email)\n  [38;5;220m[1m2.[0m Forget all API keys\n  [38;5;220m[1m3.[0m Log out\n  [38;5;220m[1m4.[0m Back")
-    choice = ask_input("Select 1-4 [Enter = back]: ").strip()
-    if choice == "1":
+    logged = email and email != "guest@odin.local"
+    print(f"\033[38;5;220m\033[1mAccount:\033[0m {email if logged else 'not signed in'}")
+    keys = [("teacher_key", "Teacher API key (Gemini/Groq)"), ("kaggle_token", "Kaggle token"), ("groq_key", "Groq API key"), ("openrouter_key", "OpenRouter API key")]
+    saved = [(n, label) for n, label in keys if key_path(n).exists()]
+    if saved:
+        print("Saved API keys:")
+        for n, label in saved: print(f"  \033[38;5;220m●\033[0m {label}")
+    else:
+        print("No API keys saved yet.")
+    opts = []
+    if not logged: opts.append("Sign in with Google (recommended)")
+    opts += ["Add or change an API key", "Forget a specific API key", "Forget all API keys"]
+    if logged: opts.append("Log out")
+    opts.append("Back")
+    for i, o in enumerate(opts, 1):
+        print(f"  \033[38;5;220m\033[1m{i}.\033[0m {o}")
+    choice = ask_input(f"Select 1-{len(opts)} [Enter = back]: ").strip()
+    if not choice.isdigit() or int(choice) > len(opts): return
+    action = opts[int(choice) - 1]
+    if action.startswith("Sign in"):
         google_signin()
-        email = account_email()
-        if email:
-            print(f"Signed in as {email}. Keys sync to your Google Drive app folder.")
-            return
-        email = ask_input("Google account email (fallback): ").strip()
-        if "@" in email:
-            HOME.mkdir(parents=True, exist_ok=True)
-            (HOME / "account.json").write_text(json.dumps({"email": email}, indent=2), encoding="utf-8")
-            account_dir()
-            print(f"Signed in as {email}. API keys will be stored under this account on this PC.")
-    elif choice == "3":
+    elif action.startswith("Add"):
+        print("Which API?")
+        for i, (n, label) in enumerate(keys, 1): print(f"  \033[38;5;220m\033[1m{i}.\033[0m {label}")
+        pick = ask_input("Select: ").strip()
+        if pick.isdigit() and 1 <= int(pick) <= len(keys):
+            import getpass
+            val = getpass.getpass("Paste key (hidden): ").strip()
+            if val:
+                f = key_path(keys[int(pick)-1][0]); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(val, encoding="utf-8")
+                print("Saved. It will be used automatically, with fallback to other saved APIs.")
+    elif action == "Forget a specific API key":
+        if not saved: print("Nothing to forget."); return
+        for i, (n, label) in enumerate(saved, 1): print(f"  \033[38;5;220m\033[1m{i}.\033[0m {label}")
+        pick = ask_input("Which key to forget? ").strip()
+        if pick.isdigit() and 1 <= int(pick) <= len(saved):
+            key_path(saved[int(pick)-1][0]).unlink(); print(f"Forgotten: {saved[int(pick)-1][1]}")
+    elif action == "Forget all API keys":
+        for n, label in saved: key_path(n).unlink()
+        print("All API keys forgotten for this account.")
+    elif action == "Log out":
         f = HOME / "account.json"
         if f.exists(): f.unlink()
         print("Logged out. Sign-in screen will show next time.")
-    elif choice == "2":
-        for name in ["teacher_key", "kaggle_token"]:
-            f = key_path(name)
-            if f.exists(): f.unlink()
-        print("All API keys forgotten for this account.")
 
 def menu():
     if (HOME / "finetune_job.json").exists():
