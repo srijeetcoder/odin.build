@@ -223,9 +223,13 @@ def ask(topic, question):
     llama = find_llama()
     if model_path and Path(model_path).exists() and llama:
         prompt = f"You are a helpful AI. Use the context if relevant, otherwise use your own general knowledge. Answer directly.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
-        out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "300", "--no-display-prompt"],
-                             capture_output=True, text=True, timeout=300)
-        return out.stdout.strip()
+        try:
+            out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "200", "--no-display-prompt", "-no-cnv", "--simple-io"],
+                                 capture_output=True, text=True, timeout=120, input="")
+            text = out.stdout.strip()
+            if text: return text
+        except Exception:
+            pass
     if hits:
         best = hits[0]["text"]
         sentences = re.split(r"(?<=[.!?])\s+", best.replace("\n", " "))
