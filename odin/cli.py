@@ -124,7 +124,17 @@ def teacher(prompt):
         os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text().strip()
     if os.getenv("GEMINI_API_KEY"):
         last_err = None
-        for model_name in ["gemini-flash-latest", "gemini-2.5-flash-lite"]:
+        models = []
+        try:
+            req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models",
+                headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
+            listing = json.load(urllib.request.urlopen(req, timeout=20))
+            models = [m["name"].split("/")[-1] for m in listing.get("models", [])
+                      if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"]]
+            models.sort(key=lambda n: ("lite" not in n, "preview" in n, n))
+        except Exception:
+            models = ["gemini-flash-latest"]
+        for model_name in models[:3]:
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
                 data=json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"thinkingConfig": {"thinkingBudget": 0}, "maxOutputTokens": 8192}}).encode(),
                 headers={"content-type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
