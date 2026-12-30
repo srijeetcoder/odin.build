@@ -204,6 +204,8 @@ def main():
     fp = sub.add_parser("force", help="full AI + code self-debug with auto-fix"); fp.add_argument("--auto", action="store_true", help="auto-fix everything possible, including model download")
     f = sub.add_parser("fine-tune", help="expand training data for a topic/project path"); f.add_argument("path", nargs="?", default="")
     s = sub.add_parser("serve", help="local HTTP API for frontend integration"); s.add_argument("--port", type=int, default=8765); s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to allow other devices on same Wi-Fi")
+    if "--help" in sys.argv or "-h" in sys.argv:
+        show_help(); return
     args = p.parse_args()
     if args.cmd == "run": cmd_run(args)
     elif args.cmd == "system":
@@ -294,8 +296,48 @@ def menu_test():
         if q.lower() in {"exit", "quit", ""}: break
         print(f"\nOdin: {ask(topic, q)}\n")
 
+def box(title, lines):
+    width = max(len(title) + 4, max((len(l) for l in lines), default=0) + 4, 56)
+    print(f"{C['cyan']}╭{'─' * (width - 2)}╮{C['reset']}")
+    print(f"{C['cyan']}│{C['reset']} {C['b']}{title}{C['reset']}{' ' * (width - len(title) - 3)}{C['cyan']}│{C['reset']}")
+    for l in lines:
+        print(f"{C['cyan']}│{C['reset']} {l}{' ' * (width - len(l) - 3)}{C['cyan']}│{C['reset']}")
+    print(f"{C['cyan']}╰{'─' * (width - 2)}╯{C['reset']}")
+
+def startup():
+    cfg = load_config(); info = system_info()
+    print()
+    box("✦ Welcome to Odin", [
+        "Make your own AI. Offline. No GPU. No API key.",
+        "",
+        f"Model: {cfg.get('model', 'not selected yet')}   Topic: {cfg.get('topic', 'none')}",
+        f"System: {info['os']} · RAM {info['ram_gb']} GB · cores {info['cores']} · GPU {'yes' if info['gpu'] else 'no'}",
+        "",
+        "Tips: 1 = make AI · 3 = test AI · odin force --auto = self-debug",
+        "      odin --help = all commands",
+    ])
+    print()
+
+def show_help():
+    startup()
+    box("Odin commands", [
+        "odin                    open menu",
+        "odin --help             this help",
+        "1. Make your own AI     system detect, model select, topic, auto build",
+        "2. Connect frontend     start local API for your website/app",
+        "3. Test your AI         chat with your AI, type exit to stop",
+        "4. Exit",
+        "",
+        "odin ask \"question\"     ask directly",
+        "odin rag add file.pdf   add documents",
+        "odin fine-tune          automatic Kaggle LoRA (small/medium/large)",
+        "odin force --auto       full self-debug + auto-fix",
+        "odin serve --host 0.0.0.0   API for phone/other devices",
+        "odin system             system info + recommended model",
+    ])
+
 def menu():
-    banner()
+    startup()
     while True:
         print("  1. Make your own AI")
         print("  2. Connect to local frontend/backend (start API)")
