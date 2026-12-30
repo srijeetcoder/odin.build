@@ -462,8 +462,9 @@ def show_help():
     ])
 
 def menu():
-    startup()
     while True:
+        os.system("cls" if os.name == "nt" else "clear")
+        startup()
         print(f"  \033[38;5;51m{C['b']}1.{C['reset']} Make your own AI")
         print(f"  \033[38;5;45m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
         print(f"  \033[38;5;39m{C['b']}3.{C['reset']} Test your AI")
