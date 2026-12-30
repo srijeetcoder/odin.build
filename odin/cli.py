@@ -317,7 +317,7 @@ def logo():
     print()
     for color, line in zip(blues, lines):
         print(f"{color}{C['b']}{line}{C['reset']}  \033[97m⚡{C['reset']}")
-    print(f"  \033[38;5;51m━━━🗡  ODIN SPEAR  ·  make your own AI  ⚡{C['reset']}")
+    print(f"  \033[97m⚡{C['reset']} \033[38;5;51m━━━🗡━━━{C['reset']} \033[97m⚡{C['reset']}  \033[38;5;87mmake your own AI{C['reset']}  \033[97m⚡{C['reset']}")
 
 def startup():
     cfg = load_config(); info = system_info()
