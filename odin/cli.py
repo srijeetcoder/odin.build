@@ -12,6 +12,10 @@ MODELS = [
     {"key": "2", "name": "Llama 3.2 1B Instruct", "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "note": "Best for 4 GB RAM, no GPU"},
     {"key": "3", "name": "Qwen3 1.7B", "file": "Qwen3-1.7B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf", "ram_gb": 6, "size": "~1.8 GB", "note": "Better answers, needs 6 GB+ RAM"},
     {"key": "4", "name": "Qwen3 4B", "file": "Qwen3-4B-Q4_K_M.gguf", "url": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf", "ram_gb": 8, "size": "~2.5 GB", "note": "Strongest, needs 8 GB+ RAM"},
+    {"key": "5", "name": "Gemma 3 1B", "file": "gemma-3-1b-it-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "note": "Google small model"},
+    {"key": "6", "name": "Phi-4 Mini 3.8B", "file": "Phi-4-mini-instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf", "ram_gb": 8, "size": "~2.5 GB", "note": "Microsoft, strong reasoning"},
+    {"key": "7", "name": "Llama 3.2 3B Instruct", "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf", "ram_gb": 6, "size": "~2 GB", "note": "Meta, balanced"},
+    {"key": "8", "name": "Qwen3 8B", "file": "Qwen3-8B-Q4_K_M.gguf", "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf", "ram_gb": 16, "size": "~5 GB", "note": "Strongest, 16 GB+ RAM"},
 ]
 C = {"b": "\033[1m", "cyan": "\033[96m", "green": "\033[92m", "dim": "\033[2m", "reset": "\033[0m"}
 
@@ -56,7 +60,7 @@ def download(model):
     dest = HOME / "models" / model["file"]
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists() and dest.stat().st_size > 10_000_000:
-        print(f"{C['green']}Model already downloaded:{C['reset']} {dest}")
+        print(f"{C['green']}Requirement already satisfied:{C['reset']} {model['name']} already downloaded")
         return dest
     print(f"Downloading {model['name']} ({model['size']})...")
     last = [-1]
@@ -301,25 +305,46 @@ def auto_build(topic):
 
 def menu_train():
     info = system_info(); ram = info["ram_gb"] or 4
-    compat = [m for m in MODELS if m["ram_gb"] <= ram] or [MODELS[0]]
-    rec = compat[-1]
     print(f"\nSystem: {info['os']} | RAM {ram} GB | cores {info['cores']} | GPU {'yes' if info['gpu'] else 'no'}")
-    print(f"{C['b']}Models that fit your system:{C['reset']}")
-    for i, m in enumerate(compat, 1):
-        print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{C['reset']}")
-    choice = ask_input("Select model number [Enter = recommended]: ").strip()
-    model = compat[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(compat) else rec
-    topic_raw = ask_input("Topic for your AI: ").strip() or "general"
-    topic = re.sub(r"[^a-z0-9]+", "-", topic_raw.lower()).strip("-")[:48].strip("-") or "general"
-    print("Optional teacher API key for richer knowledge (Gemini/Groq). Enter to skip, works without it.")
+    print("Teacher API key first (Gemini/Groq) for automated training. Enter to skip, fallback works.")
     key = ask_input("API key [Enter = skip]: ").strip()
     if key:
-        HOME.mkdir(parents=True, exist_ok=True)
-        (HOME / "teacher_key").write_text(key)
-        os.environ["GEMINI_API_KEY"] = key
-        print("Teacher key saved locally only.")
+        HOME.mkdir(parents=True, exist_ok=True); (HOME / "teacher_key").write_text(key)
+        os.environ["GEMINI_API_KEY"] = key; print("Teacher key saved locally only.")
+    topic_raw = ask_input("Topic for your AI (any length, full idea likho): ").strip() or "general"
+    # Gemini shortens topic, fallback slug
+    short = None
+    try:
+        short = teacher(f"Give a 2-4 word short topic name, hyphenated lowercase, for: {topic_raw}")
+    except Exception:
+        short = None
+    topic = re.sub(r"[^a-z0-9]+", "-", (short or topic_raw).lower()).strip("-")[:48].strip("-") or "general"
+    print(f"Topic: {topic}")
+    compat = [m for m in MODELS if m["ram_gb"] <= ram] or [MODELS[0]]
+    rec = compat[-1]
+    # Gemini picks model from config, fallback largest compatible
+    try:
+        pick = teacher(f"PC config: {info}. Models: {[m['name'] for m in compat]}. Reply ONLY the best model name for local AI.")
+        for m in compat:
+            if pick and m["name"].lower() in pick.lower(): rec = m
+    except Exception:
+        pass
+    print(f"{C['b']}Models that fit your system:{C['reset']}")
+    for i, m in enumerate(compat, 1):
+        have = (HOME / "models" / m["file"]).exists()
+        print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{'  [already downloaded]' if have else ''}{C['reset']}")
+    choice = ask_input("Select model number [Enter = recommended]: ").strip()
+    model = compat[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(compat) else rec
+    # RAG generation in background while model downloads
+    from threading import Thread
+    result = {}
+    def build_bg():
+        try: result["v"] = auto_build(topic)
+        except Exception as e: result["v"] = (0, 0)
+    th = Thread(target=build_bg, daemon=True); th.start()
     path = spinner(f"Downloading {model['name']}", lambda: download(model))
-    n_chunks, n_rows = auto_build(topic)
+    th.join()
+    n_chunks, n_rows = result.get("v", (0, 0))
     save_config({"model": model["name"], "model_path": str(path), "topic": topic, "system": info})
     print(f"\n{C['green']}Your AI is ready.{C['reset']} Topic: {topic} | knowledge chunks: {n_chunks} | training examples: {n_rows}")
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
@@ -330,12 +355,31 @@ def menu_train():
         kaggle_finetune()
 
 def menu_test():
-    cfg = load_config(); topic = cfg.get("topic")
-    if not topic:
+    cfg = load_config()
+    topics = []
+    if (HOME / "topics").exists():
+        topics = [d.name for d in (HOME / "topics").iterdir() if d.is_dir()]
+    models = [f.name for f in (HOME / "models").glob("*.gguf")] if (HOME / "models").exists() else []
+    if not topics:
         print("No AI built yet. Choose option 1 first."); return
-    print(f"Loading your '{topic}' AI from {HOME / 'topics' / topic} ...")
-    time.sleep(0.6)
-    print("Type your question. Type exit to stop.\n")
+    print("Your AIs on this PC:")
+    for i, tp in enumerate(topics, 1):
+        print(f"  {i}. {tp}  {C['dim']}(trained on topic: {tp}){C['reset']}")
+    print(f"{C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
+    choice = ask_input("Select AI number [Enter = current]: ").strip()
+    topic = topics[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(topics) else cfg.get("topic", topics[0])
+    mode = ask_input("1 = ask yourself  2 = automated test (Gemini asks random questions and evaluates) [Enter = 1]: ").strip()
+    if mode == "2":
+        qs = teacher(f"Ask 5 random test questions about '{topic}', one per line, numbered.")
+        questions = [re.sub(r"^\d+[.)]\s*", "", l).strip() for l in (qs or "").splitlines() if l.strip()][:5] or [f"Explain {topic}", f"Give an example of {topic}"]
+        transcript = ""
+        for q in questions:
+            a = ask(topic, q); print(f"\nQ: {q}\nOdin: {a[:600]}")
+            transcript += f"Q: {q}\nA: {a[:600]}\n"
+        verdict = teacher(f"Evaluate these answers about '{topic}'. Give score out of {len(questions)*10} and one line per answer.\n{transcript}")
+        print(f"\n{C['b']}Automated test result:{C['reset']}\n{verdict or 'No teacher key, answers shown above for manual check.'}")
+        return
+    print(f"Loading your '{topic}' AI ... Type exit to stop.\n")
     while True:
         q = ask_input("You: ").strip()
         if q.lower() in {"exit", "quit", ""}: break
