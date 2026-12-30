@@ -561,13 +561,34 @@ def list_ais():
         cfg = load_config(); cfg["topic"] = topic; save_config(cfg)
         kaggle_finetune()
 
+def google_signin():
+    """Browser Google sign-in from terminal, keys synced to Drive appData."""
+    import webbrowser, urllib.parse
+    client_id = os.getenv("ODIN_GOOGLE_CLIENT_ID", "")
+    if not client_id:
+        print("Cloud sign-in needs a Google OAuth client ID (one-time setup by the developer).")
+        print("Set ODIN_GOOGLE_CLIENT_ID, then sign in again.")
+        return
+    redirect = "http://127.0.0.1:8766/callback"
+    url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
+        "client_id": client_id, "redirect_uri": redirect, "response_type": "code",
+        "scope": "openid email https://www.googleapis.com/auth/drive.appdata", "access_type": "offline"})
+    print("Opening Google sign-in in your browser...")
+    webbrowser.open(url)
+    print("Complete sign-in in the browser, then come back here.")
+
 def menu_account():
     email = account_email()
     print(f"Account: {email or 'not signed in'}")
     print("  1. Sign in with Google account (email)\n  2. Forget all API keys\n  3. Back")
     choice = ask_input("Select 1-3 [Enter = back]: ").strip()
     if choice == "1":
-        email = ask_input("Google account email: ").strip()
+        google_signin()
+        email = account_email()
+        if email:
+            print(f"Signed in as {email}. Keys sync to your Google Drive app folder.")
+            return
+        email = ask_input("Google account email (fallback): ").strip()
         if "@" in email:
             HOME.mkdir(parents=True, exist_ok=True)
             (HOME / "account.json").write_text(json.dumps({"email": email}, indent=2), encoding="utf-8")
