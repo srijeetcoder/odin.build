@@ -576,7 +576,7 @@ def google_signin():
             body = b"""<!doctype html><html><head><title>ODIN CLI</title><style>
 body{margin:0;background:#000;color:#fff;font-family:ui-monospace,monospace;display:grid;place-items:center;height:100vh}
 .card{text-align:center;animation:rise .8s ease both}
-.logo{width:170px;height:170px;margin:auto;animation:reveal 2.2s ease both,pulse 2s 2.2s infinite}
+.logo{width:280px;height:280px;margin:auto;animation:reveal 2.2s ease both,pulse 2s 2.2s infinite}
 h1{letter-spacing:14px;margin:26px 0 6px;background:linear-gradient(90deg,#b45309,#facc15);-webkit-background-clip:text;color:transparent}
 p{color:#d4d4d8}.bar{width:260px;height:4px;background:#27272a;margin:24px auto;overflow:hidden}
 .bar i{display:block;height:100%;width:40%;background:#facc15;animation:slide 1.2s infinite}
