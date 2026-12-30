@@ -323,7 +323,7 @@ def auto_build(topic):
         data = {"topic": topic, "chunks": [{"source": "auto-training", "text": c} for c in chunk_texts]}
         rag_file(topic).write_text(json.dumps(data))
         (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-        (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2))
+        (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2), encoding="utf-8")
         return len(chunk_texts), len(rows)
     return spinner(f"Automated training '{topic}' (Gemini chunks + scrape + RAG)", work)
 
@@ -335,7 +335,7 @@ def auto_build_fallback(topic):
     (folder / "knowledge.md").write_text(text, encoding="utf-8")
     rag_file(topic).write_text(json.dumps({"topic": topic, "chunks": [{"source": "fallback", "text": c} for c in chunk_texts]}))
     (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2))
+    (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2), encoding="utf-8")
     return len(chunk_texts), len(rows)
 
 def show_strength_comparison(compat):
