@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "odin-ai"
+version = "0.1.0"
+description = "Build your own local AI from the terminal"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+pdf = ["pypdf"]
+
+[project.scripts]
+odin = "odin.cli:main"
+
+[tool.setuptools]
+packages = ["odin"]
