@@ -564,7 +564,7 @@ def list_ais():
 def google_signin():
     """Browser Google sign-in from terminal, keys synced to Drive appData."""
     import webbrowser, urllib.parse
-    client_id = os.getenv("ODIN_GOOGLE_CLIENT_ID", "")
+    client_id = os.getenv("ODIN_GOOGLE_CLIENT_ID", "10848663043-nacdt0o3gb4ivhvs1ftn1af2985ocosm.apps.googleusercontent.com")
     if not client_id:
         print("Cloud sign-in needs a Google OAuth client ID (one-time setup by the developer).")
         print("Set ODIN_GOOGLE_CLIENT_ID, then sign in again.")
