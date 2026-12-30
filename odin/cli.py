@@ -895,7 +895,7 @@ def colab_finetune(topic, limit, epochs):
     auto_script = "import json\nrows_data = " + repr(rows) + "\nopen('train.jsonl','w').write('\\n'.join(json.dumps(r) for r in rows_data))\n" + auto_script
     auto_script = auto_script.replace("from google.colab import files; files.download('odin-adapter.zip')", "print('ODIN_ADAPTER_READY')")
     if "make_archive" not in auto_script: auto_script += "\nimport shutil; shutil.make_archive('odin-adapter', 'zip', 'odin-adapter')\n"
-    script_file.write_text(auto_script, encoding="utf-8")
+    script_file.write_text(auto_script.encode("ascii", "backslashreplace").decode("ascii"), encoding="ascii")
     if not shutil.which("colab"):
         print("Installing Colab CLI for automatic fine-tuning...")
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
