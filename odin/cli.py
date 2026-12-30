@@ -343,7 +343,8 @@ def menu_train():
     if (HOME / "teacher_key").exists() and (HOME / "teacher_key").read_text().strip():
         os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text().strip()
         print("Saved teacher API key found: " + "*" * 24)
-        change = ask_input("1 = use saved key  2 = change API key [Enter = use saved]: ").strip()
+        print("  1. Use saved key\n  2. Change API key")
+        change = ask_input("Select 1-2 [Enter = use saved]: ").strip()
         if change == "2":
             key = getpass.getpass("New API key: ").strip()
             if key:
@@ -378,7 +379,8 @@ def menu_train():
     for i, m in enumerate(compat, 1):
         have = (HOME / "models" / m["file"]).exists()
         print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{'  [already downloaded]' if have else ''}{C['reset']}")
-    show_cmp = ask_input("\nSee model strength comparison? 1 = yes  2 = no [Enter = no]: ").strip()
+    print("\nSee model strength comparison?\n  1. Yes\n  2. No")
+    show_cmp = ask_input("Select 1-2 [Enter = no]: ").strip()
     if show_cmp == "1":
         show_strength_comparison(compat)
     choice = ask_input("Select model number [Enter = recommended]: ").strip()
@@ -398,7 +400,8 @@ def menu_train():
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
     print(spinner("Running automatic test", lambda: judge_report(topic, model["name"])))
     print("Test it from menu option 3, or: odin ask \"your question\"")
-    ft = ask_input("Fine-tune now on Kaggle GPU? 1 = yes, automatic  2 = later [Enter = later]: ").strip()
+    print("Fine-tune now on Kaggle GPU?\n  1. Yes, automatic\n  2. Later")
+    ft = ask_input("Select 1-2 [Enter = later]: ").strip()
     if ft == "1":
         kaggle_finetune()
 
@@ -416,7 +419,8 @@ def menu_test():
     print(f"{C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
     choice = ask_input("Select AI number [Enter = current]: ").strip()
     topic = topics[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(topics) else cfg.get("topic", topics[0])
-    mode = ask_input("1 = ask yourself  2 = automated test (Gemini asks random questions and evaluates) [Enter = 1]: ").strip()
+    print("  1. Ask yourself\n  2. Automated test (Gemini asks random questions and evaluates)")
+    mode = ask_input("Select 1-2 [Enter = 1]: ").strip()
     if mode == "2":
         qs = teacher(f"Ask 5 random test questions about '{topic}', one per line, numbered.")
         questions = [re.sub(r"^\d+[.)]\s*", "", l).strip() for l in (qs or "").splitlines() if l.strip()][:5] or [f"Explain {topic}", f"Give an example of {topic}"]
