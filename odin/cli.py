@@ -376,7 +376,7 @@ def menu_train():
         for ch in example:
             sys.stdout.write(ch); sys.stdout.flush(); time.sleep(0.008)
         print(f"\n{C['cyan']}╰─{C['reset']}\n")
-    choice = ask_input    choice = ask_input("Select model number [Enter = recommended]: ").strip()
+    choice = ask_input("Select model number [Enter = recommended]: ").strip()
     model = compat[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(compat) else rec
     # RAG generation in background while model downloads
     from threading import Thread
