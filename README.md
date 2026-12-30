@@ -1,6 +1,6 @@
 # Odin
 
-Build your own local AI from the terminal. Works on a weak laptop: 4 GB RAM, i3, no GPU. No API key required.
+Build your own local AI from the terminal. Works on a weak laptop. No API key required.
 
 ## Quick start
 
