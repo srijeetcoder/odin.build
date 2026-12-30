@@ -200,7 +200,26 @@ def cmd_serve(args):
             body = json.dumps({"answer": ask(topic, q)}).encode()
             self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("access-control-allow-origin", "*"); self.end_headers(); self.wfile.write(body)
         def log_message(self, *a): pass
-    host=getattr(args,"host","127.0.0.1"); print(f"Odin API on http://{host}:{args.port}  POST /ask {{\"question\": \"...\"}}"); HTTPServer((host, args.port), H).serve_forever()
+    host=getattr(args,"host","127.0.0.1")
+    print(f"Odin API on http://{host}:{args.port}  POST /ask {{\"question\": \"...\"}}")
+    print("Type exit and press Enter to return to main menu.")
+    server = HTTPServer((host, args.port), H); server.timeout = 0.5
+    buf = ""
+    while True:
+        server.handle_request()
+        try:
+            import msvcrt
+            while msvcrt.kbhit():
+                ch = msvcrt.getwch()
+                if ch in "\r\n":
+                    print()
+                    if buf.strip().lower() in {"exit", "quit"}:
+                        server.server_close(); raise MenuExit()
+                    buf = ""
+                else:
+                    buf += ch; sys.stdout.write(ch); sys.stdout.flush()
+        except ImportError:
+            pass
 
 def main():
     p = argparse.ArgumentParser(prog="odin", description="Build your own local AI from the terminal")
