@@ -584,7 +584,8 @@ def google_signin():
     server.handle_request(); server.server_close()
     if result.get("code"):
         secret_file = HOME / "google_client_secret"
-        secret = secret_file.read_text(encoding="utf-8", errors="ignore").strip() if secret_file.exists() else ""
+        secret = os.getenv("ODIN_GOOGLE_CLIENT_SECRET", "")  # developer: paste desktop client secret between quotes below
+        if not secret: secret = ""
         if not secret:
             import getpass; secret = getpass.getpass("Google client secret (one-time, hidden): ").strip()
             HOME.mkdir(parents=True, exist_ok=True); secret_file.write_text(secret, encoding="utf-8")
