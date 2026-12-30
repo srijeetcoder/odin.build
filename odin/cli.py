@@ -207,7 +207,7 @@ def find_llama():
     roots = [Path.home() / "AppData/Local/Microsoft/WinGet/Packages", Path("C:/Program Files/llama.cpp"), Path.home() / ".odin"]
     for root in roots:
         if root.exists():
-            for exe in root.rglob("llama-cli.exe"):
+            for exe in list(root.rglob("llama-completion.exe")) + list(root.rglob("llama-cli.exe")):
                 return str(exe)
     return None
 
@@ -224,7 +224,7 @@ def ask(topic, question):
     if model_path and Path(model_path).exists() and llama:
         prompt = f"You are a helpful AI. Use the context if relevant, otherwise use your own general knowledge. Answer directly.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
         try:
-            out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "200", "--no-display-prompt", "--no-conversation"],
+            out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "200", "--no-display-prompt"],
                                  capture_output=True, text=True, timeout=120, input="")
             text = out.stdout.strip()
             if not text and out.stderr:
