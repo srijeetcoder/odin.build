@@ -902,7 +902,12 @@ def colab_finetune(topic, limit, epochs):
     if shutil.which("colab"):
         print("Starting automatic Colab fine-tuning on T4 GPU. This runs by itself.")
         session = f"odin-{topic}"[:30]
+        subprocess.run(["colab", "stop", "-s", session])
         r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
+        if r.returncode != 0:
+            print("Colab busy, retrying once...")
+            subprocess.run(["colab", "stop"])
+            r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
         if r.returncode == 0:
             r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script_file)])
         if r.returncode == 0:
