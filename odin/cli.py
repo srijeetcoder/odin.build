@@ -139,8 +139,14 @@ def rag_search(topic, query, k=3):
 
 def teacher(prompt):
     """Optional: Gemini/Groq only if user set a key. Odin works without it."""
-    if not os.getenv("GEMINI_API_KEY") and key_path("teacher_key").exists():
-        os.environ["GEMINI_API_KEY"] = key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
+    if key_path("teacher_key").exists():
+        saved = key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
+        if saved.startswith("gsk_"):
+            os.environ.setdefault("GROQ_API_KEY", saved)
+        elif saved.startswith("sk-or-"):
+            os.environ.setdefault("OPENROUTER_API_KEY", saved)
+        elif not os.getenv("GEMINI_API_KEY"):
+            os.environ["GEMINI_API_KEY"] = saved
     if os.getenv("GEMINI_API_KEY"):
         last_err = None
         models = []
