@@ -170,14 +170,20 @@ def teacher(prompt):
         req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
             data=json.dumps({"model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": prompt}]}).encode(),
             headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['GROQ_API_KEY']}"})
-        d = json.load(urllib.request.urlopen(req, timeout=90))
-        return d["choices"][0]["message"]["content"]
+        try:
+            d = json.load(urllib.request.urlopen(req, timeout=90))
+            return d["choices"][0]["message"]["content"]
+        except Exception:
+            print("\033[38;5;214mGroq unavailable, trying other saved APIs...\033[0m")
     if os.getenv("OPENROUTER_API_KEY"):
         req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
             data=json.dumps({"model": "meta-llama/llama-3.3-70b-instruct:free", "messages": [{"role": "user", "content": prompt}]}).encode(),
             headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"})
-        d = json.load(urllib.request.urlopen(req, timeout=90))
-        return d["choices"][0]["message"]["content"]
+        try:
+            d = json.load(urllib.request.urlopen(req, timeout=90))
+            return d["choices"][0]["message"]["content"]
+        except Exception:
+            print("\033[38;5;214mOpenRouter unavailable.\033[0m")
     return None
 
 def ask(topic, question):
