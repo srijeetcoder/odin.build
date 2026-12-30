@@ -586,7 +586,7 @@ def google_signin():
         secret_file = HOME / "google_client_secret"
         secret = secret_file.read_text(encoding="utf-8", errors="ignore").strip() if secret_file.exists() else ""
         if not secret:
-            secret = ask_secret("Google client secret (one-time, from Cloud Console > Clients): ")
+            import getpass; secret = getpass.getpass("Google client secret (one-time, hidden): ").strip()
             HOME.mkdir(parents=True, exist_ok=True); secret_file.write_text(secret, encoding="utf-8")
         try:
             data = urllib.parse.urlencode({"code": result["code"], "client_id": client_id, "client_secret": secret,
