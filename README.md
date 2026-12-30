@@ -5,8 +5,8 @@ Build your own local AI from the terminal. Works on a weak laptop: 4 GB RAM, i3,
 ## Quick start
 
 ```bash
-pipx install git+https://github.com/srijeetcoder/odin.git
-# or: pip install git+https://github.com/srijeetcoder/odin.git
+pipx install git+https://github.com/srijeetcoder/odin.build.git
+# or: pip install git+https://github.com/srijeetcoder/odin.build.git
 odin
 ```
 
