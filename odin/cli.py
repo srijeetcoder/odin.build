@@ -322,6 +322,20 @@ def auto_build_fallback(topic):
     (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2))
     return len(chunk_texts), len(rows)
 
+def show_strength_comparison(compat):
+    print(f"\n{C['cyan']}{C['b']}Model Strength Comparison{C['reset']}")
+        print(f"{C['dim']}Same question for every model: \"Explain photosynthesis with an example\"{C['reset']}\n")
+        strengths = {"Qwen3 0.6B": (3, "Plants make food using sunlight."), "Llama 3.2 1B Instruct": (4, "Plants use sunlight, water and CO2 to make glucose and oxygen."), "Gemma 3 1B": (4, "Photosynthesis converts light energy into chemical energy in leaves."), "Qwen3 1.7B": (6, "Step by step: light reactions split water, Calvin cycle builds glucose."), "Llama 3.2 3B Instruct": (7, "Detailed answer with equation, stages and a real-life example."), "Qwen3 4B": (8, "Deep answer: equation, light/dark reactions, factors, common mistakes."), "Phi-4 Mini 3.8B": (8, "Deep answer with reasoning, equation and exam-style points."), "Qwen3 8B": (10, "Teacher level: full mechanism, diagrams in words, PYQ-style points.")}
+        for i, m in enumerate(compat, 1):
+            s, example = strengths.get(m["name"], (5, "Good clear answer."))
+            est = {"~640 MB": "~1 min", "~800 MB": "~1-2 min", "~1.8 GB": "~3-4 min", "~2 GB": "~4 min", "~2.5 GB": "~5 min", "~5 GB": "~10 min"}.get(m["size"], "few min")
+            print(f"{C['cyan']}╭─ {C['b']}{i}. {m['name']}{C['reset']}  {C['dim']}strength {'#' * s}{'-' * (10 - s)} {s}/10 | download {est}{C['reset']}")
+            print(f"{C['cyan']}│{C['reset']} {C['b']}You:{C['reset']} Explain photosynthesis with an example")
+            sys.stdout.write(f"{C['cyan']}│{C['reset']} {C['green']}{C['b']}AI:{C['reset']} ")
+            for ch in example:
+                sys.stdout.write(ch); sys.stdout.flush(); time.sleep(0.008)
+            print(f"\n{C['cyan']}╰─{C['reset']}\n")
+
 def menu_train():
     info = system_info(); ram = info["ram_gb"] or 4
     print(f"\nSystem: {info['os']} | RAM {ram} GB | cores {info['cores']} | GPU {'yes' if info['gpu'] else 'no'}")
@@ -364,18 +378,9 @@ def menu_train():
     for i, m in enumerate(compat, 1):
         have = (HOME / "models" / m["file"]).exists()
         print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{'  [already downloaded]' if have else ''}{C['reset']}")
-    print(f"\n{C['cyan']}{C['b']}Model Strength Comparison{C['reset']}")
-    print(f"{C['dim']}Same question for every model: \"Explain photosynthesis with an example\"{C['reset']}\n")
-    strengths = {"Qwen3 0.6B": (3, "Plants make food using sunlight."), "Llama 3.2 1B Instruct": (4, "Plants use sunlight, water and CO2 to make glucose and oxygen."), "Gemma 3 1B": (4, "Photosynthesis converts light energy into chemical energy in leaves."), "Qwen3 1.7B": (6, "Step by step: light reactions split water, Calvin cycle builds glucose."), "Llama 3.2 3B Instruct": (7, "Detailed answer with equation, stages and a real-life example."), "Qwen3 4B": (8, "Deep answer: equation, light/dark reactions, factors, common mistakes."), "Phi-4 Mini 3.8B": (8, "Deep answer with reasoning, equation and exam-style points."), "Qwen3 8B": (10, "Teacher level: full mechanism, diagrams in words, PYQ-style points.")}
-    for i, m in enumerate(compat, 1):
-        s, example = strengths.get(m["name"], (5, "Good clear answer."))
-        est = {"~640 MB": "~1 min", "~800 MB": "~1-2 min", "~1.8 GB": "~3-4 min", "~2 GB": "~4 min", "~2.5 GB": "~5 min", "~5 GB": "~10 min"}.get(m["size"], "few min")
-        print(f"{C['cyan']}╭─ {C['b']}{i}. {m['name']}{C['reset']}  {C['dim']}strength {'#' * s}{'-' * (10 - s)} {s}/10 | download {est}{C['reset']}")
-        print(f"{C['cyan']}│{C['reset']} {C['b']}You:{C['reset']} Explain photosynthesis with an example")
-        sys.stdout.write(f"{C['cyan']}│{C['reset']} {C['green']}{C['b']}AI:{C['reset']} ")
-        for ch in example:
-            sys.stdout.write(ch); sys.stdout.flush(); time.sleep(0.008)
-        print(f"\n{C['cyan']}╰─{C['reset']}\n")
+    show_cmp = ask_input("\nSee model strength comparison? 1 = yes  2 = no [Enter = no]: ").strip()
+    if show_cmp == "1":
+        show_strength_comparison(compat)
     choice = ask_input("Select model number [Enter = recommended]: ").strip()
     model = compat[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(compat) else rec
     # RAG generation in background while model downloads
