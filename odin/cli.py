@@ -806,9 +806,18 @@ def colab_finetune(topic, limit, epochs):
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
     if shutil.which("colab"):
         print("Starting automatic Colab fine-tuning on T4 GPU. This runs by itself.")
-        r = subprocess.run(["colab", "run", "--gpu", "T4", str(script_file)])
+        session = f"odin-{topic}"[:30]
+        r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
         if r.returncode == 0:
-            print("Fine-tuning finished on Colab."); return
+            r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script_file)])
+        if r.returncode == 0:
+            dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["colab", "download", "-s", session, "odin-adapter.zip", str(dest / "odin-adapter.zip")])
+            subprocess.run(["colab", "stop", "-s", session])
+            proj_file = HOME / "topics" / topic / "project.json"
+            proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
+            proj["finetuned"] = True; proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+            print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest}"); return
         print("Automatic Colab run failed, falling back to browser notebook.")
     acct = {}
     try: acct = json.loads((HOME / "account.json").read_text(encoding="utf-8", errors="ignore"))
