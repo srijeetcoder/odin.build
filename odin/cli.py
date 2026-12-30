@@ -760,6 +760,34 @@ trainer.save_model("/kaggle/working/odin-adapter")
 tok.save_pretrained("/kaggle/working/odin-adapter")
 print("Saved Odin adapter to /kaggle/working/odin-adapter")
 """
+def colab_finetune(topic, limit, epochs):
+    import zipfile, webbrowser
+    auto_build(topic)
+    folder = HOME / "topics" / topic
+    rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
+    while len(rows) < limit and rows:
+        rows += rows[:limit - len(rows)]
+    rows = rows[:limit]
+    out = HOME / "colab"; out.mkdir(parents=True, exist_ok=True)
+    data = out / "train.jsonl"
+    data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    script = TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs))
+    script = script.replace('glob.glob("/kaggle/input/**/*.jsonl", recursive=True)', '["train.jsonl"]')
+    script = script.replace("/kaggle/working/odin-adapter", "odin-adapter")
+    script += "\nimport shutil; shutil.make_archive('odin-adapter', 'zip', 'odin-adapter')\nfrom google.colab import files; files.download('odin-adapter.zip')\n"
+    nb = {"cells": [
+        {"cell_type": "markdown", "metadata": {}, "source": ["# Odin fine-tuning\n", "1. Runtime menu, Change runtime type, choose T4 GPU.\n", "2. Upload train.jsonl using the folder icon on the left.\n", "3. Run the cell below. The adapter zip downloads automatically when done."]},
+        {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": script.splitlines(True)}],
+        "metadata": {"accelerator": "GPU", "colab": {"gpuType": "T4"}, "kernelspec": {"display_name": "Python 3", "name": "python3"}},
+        "nbformat": 4, "nbformat_minor": 0}
+    nb_file = out / f"odin-{topic}-finetune.ipynb"
+    nb_file.write_text(json.dumps(nb, indent=2), encoding="utf-8")
+    print(f"Ready: {nb_file}")
+    print(f"Training data: {data} ({len(rows)} examples)")
+    print("Opening Google Colab. Upload the notebook, choose T4 GPU, upload train.jsonl, run all.")
+    webbrowser.open("https://colab.research.google.com/")
+
+
 def kaggle_finetune():
     import getpass, stat
     cfg = load_config(); topic = cfg.get("topic", "general")
@@ -770,6 +798,12 @@ def kaggle_finetune():
     choice = ask_input("Select 1-3 [Enter = 2]: ").strip() or "2"
     sizes = {"1": (200, 1), "2": (1000, 2), "3": (3000, 3)}
     limit, epochs = sizes.get(choice, sizes["2"])
+    print("Where should fine-tuning run?")
+    print("  \033[38;5;220m\033[1m1.\033[0m Google Colab (recommended, uses your Google account, no phone verification)")
+    print("  \033[38;5;220m\033[1m2.\033[0m Kaggle (needs phone verification for GPU)")
+    backend = ask_input("Select 1-2 [Enter = 1]: ").strip() or "1"
+    if backend == "1":
+        colab_finetune(topic, limit, epochs); return
     username = ask_input("Kaggle username: ").strip()
     token_file = key_path("kaggle_token")
     if token_file.exists():
