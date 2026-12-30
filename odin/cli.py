@@ -267,6 +267,7 @@ def main():
     t = sub.add_parser("train-data", help="generate LoRA training data from your documents"); t.add_argument("--topic"); t.add_argument("--limit", type=int, default=100); t.add_argument("--teacher", action="store_true", help="use Gemini/Groq key if set")
     fp = sub.add_parser("force", help="full AI + code self-debug with auto-fix"); fp.add_argument("--auto", action="store_true", help="auto-fix everything possible, including model download")
     f = sub.add_parser("fine-tune", help="expand training data for a topic/project path"); f.add_argument("path", nargs="?", default="")
+    fs = sub.add_parser("finetune-status", help="check Kaggle fine-tune, download adapter when done"); fs.add_argument("--wait", action="store_true")
     s = sub.add_parser("serve", help="local HTTP API for frontend integration"); s.add_argument("--port", type=int, default=8765); s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to allow other devices on same Wi-Fi")
     if "--help" in sys.argv or "-h" in sys.argv:
         show_help(); return
@@ -281,6 +282,8 @@ def main():
     elif args.cmd == "force": cmd_force(auto=args.auto)
     elif args.cmd == "fine-tune":
         kaggle_finetune()
+    elif args.cmd == "finetune-status":
+        check_finetune(wait=args.wait)
     elif args.cmd == "serve": cmd_serve(args)
     else: menu()
 
@@ -599,7 +602,7 @@ p{color:#d4d4d8}.bar{width:260px;height:4px;background:#27272a;margin:24px auto;
     if result.get("code"):
         secret_file = HOME / "google_client_secret"
         secret = os.getenv("ODIN_GOOGLE_CLIENT_SECRET", "")  # developer: paste desktop client secret between quotes below
-        if not secret: secret = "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"
+        if not secret: secret = ""
         if not secret:
             import getpass; secret = getpass.getpass("Google client secret (one-time, hidden): ").strip()
             HOME.mkdir(parents=True, exist_ok=True); secret_file.write_text(secret, encoding="utf-8")
@@ -647,6 +650,8 @@ def menu_account():
         print("All API keys forgotten for this account.")
 
 def menu():
+    if (HOME / "finetune_job.json").exists():
+        print("Fine-tune job tracked. Checking status..."); check_finetune()
     while True:
         if not account_email() or account_email() == "guest@odin.local":
             sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
@@ -797,8 +802,37 @@ def kaggle_finetune():
     if r.returncode == 0:
         print(f"{C['green']}Fine-tuning started on Kaggle.{C['reset']} Estimated time for option {choice}: see menu above.")
         print(f"Check progress: https://www.kaggle.com/code/{username}/odin-{topic}-finetune")
+        (HOME / "finetune_job.json").write_text(json.dumps({"username": username, "topic": topic, "kernel": f"{username}/odin-{topic}-finetune"}), encoding="utf-8")
+        print("Odin will tell you when it finishes. Run: odin finetune-status --wait")
     else:
         print("Kaggle push failed. Check username, token, and phone verification on Kaggle.")
+
+
+def check_finetune(wait=False):
+    job_file = HOME / "finetune_job.json"
+    if not job_file.exists():
+        print("No fine-tune job tracked yet."); return
+    job = json.loads(job_file.read_text(encoding="utf-8", errors="ignore"))
+    token_file = key_path("kaggle_token")
+    env = dict(os.environ)
+    if token_file.exists(): env["KAGGLE_API_TOKEN"] = token_file.read_text(encoding="utf-8", errors="ignore").strip()
+    while True:
+        r = subprocess.run(["kaggle", "kernels", "status", job["kernel"]], env=env, text=True, capture_output=True)
+        out = (r.stdout + r.stderr).strip(); print(out[-500:])
+        low = out.lower()
+        if "complete" in low:
+            dest = HOME / "topics" / job["topic"] / "adapter"; dest.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["kaggle", "kernels", "output", job["kernel"], "-p", str(dest)], env=env)
+            proj_file = HOME / "topics" / job["topic"] / "project.json"
+            proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
+            proj["finetuned"] = True; proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+            print(f"\aFine-tuning finished. Adapter downloaded to {dest}. Test it with menu option 3.")
+            job_file.unlink(); return
+        if "error" in low or "cancel" in low:
+            print("Fine-tuning failed on Kaggle. Open the kernel logs to see why."); return
+        if not wait:
+            print("Still running. Run odin finetune-status --wait to wait and auto-download."); return
+        print("Still training, checking again in 60 seconds..."); time.sleep(60)
 
 
 def cmd_force(auto=False):
