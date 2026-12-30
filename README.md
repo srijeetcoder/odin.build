@@ -1,10 +1,10 @@
-<p align="center"><img src="docs/logo.jpg" width="180" alt="Odin logo"></p>
+<p align="center"><img src="docs/logo.svg" width="180" alt="Odin logo"></p>
 
 <h1 align="center">ODIN</h1>
 <p align="center"><b>make your own AI</b></p>
 <p align="center">Build your own local AI from the terminal. Offline. No GPU. Works on a weak laptop: 4 GB RAM, i3, no GPU.</p>
 
-<p align="center"><img src="docs/screenshot.jpg" width="820" alt="Odin terminal"></p>
+
 
 ## Install
 
