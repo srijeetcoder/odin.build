@@ -37,7 +37,7 @@ def system_info():
             out = subprocess.check_output(["powershell", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"], text=True)
             ram = round(int(out.strip()) / 1e9, 1)
         elif Path("/proc/meminfo").exists():
-            for line in Path("/proc/meminfo").read_text().splitlines():
+            for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
                 if line.startswith("MemTotal"):
                     ram = round(int(line.split()[1]) / 1e6, 1)
     except Exception:
@@ -51,10 +51,10 @@ def recommend(info):
 
 def config_path(): return HOME / "config.json"
 def load_config():
-    return json.loads(config_path().read_text()) if config_path().exists() else {}
+    return json.loads(config_path().read_text(encoding="utf-8", errors="ignore")) if config_path().exists() else {}
 def save_config(cfg):
     HOME.mkdir(parents=True, exist_ok=True)
-    config_path().write_text(json.dumps(cfg, indent=2))
+    config_path().write_text(json.dumps(cfg, indent=2, encoding="utf-8"))
 
 def download(model):
     dest = HOME / "models" / model["file"]
@@ -98,18 +98,18 @@ def read_doc(path):
 
 def rag_file(topic): return HOME / "topics" / topic / "rag.json"
 def rag_add(topic, paths):
-    data = json.loads(rag_file(topic).read_text()) if rag_file(topic).exists() else {"topic": topic, "chunks": []}
+    data = json.loads(rag_file(topic).read_text(encoding="utf-8", errors="ignore")) if rag_file(topic).exists() else {"topic": topic, "chunks": []}
     added = 0
     for path in paths:
         for c in chunks(read_doc(path)):
             data["chunks"].append({"source": Path(path).name, "text": c}); added += 1
     rag_file(topic).parent.mkdir(parents=True, exist_ok=True)
-    rag_file(topic).write_text(json.dumps(data))
+    rag_file(topic).write_text(json.dumps(data, encoding="utf-8"))
     print(f"{C['green']}Added {added} chunks{C['reset']} to topic '{topic}' (total {len(data['chunks'])})")
 
 def rag_search(topic, query, k=3):
     if not rag_file(topic).exists(): return []
-    data = json.loads(rag_file(topic).read_text())
+    data = json.loads(rag_file(topic).read_text(encoding="utf-8", errors="ignore"))
     q = Counter(re.findall(r"[a-z0-9]+", query.lower()))
     scored = []
     for ch in data["chunks"]:
@@ -121,7 +121,7 @@ def rag_search(topic, query, k=3):
 def teacher(prompt):
     """Optional: Gemini/Groq only if user set a key. Odin works without it."""
     if not os.getenv("GEMINI_API_KEY") and (HOME / "teacher_key").exists():
-        os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text().strip()
+        os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
     if os.getenv("GEMINI_API_KEY"):
         last_err = None
         models = []
@@ -204,7 +204,7 @@ def cmd_rag(args):
 def cmd_train_data(args):
     cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
     if not rag_file(topic).exists(): raise SystemExit("Add documents first: odin rag add <file>")
-    data = json.loads(rag_file(topic).read_text())
+    data = json.loads(rag_file(topic).read_text(encoding="utf-8", errors="ignore"))
     rows = []
     for ch in data["chunks"][:args.limit]:
         text = teacher(f"Create 3 question-answer pairs from this text. Format Q: ... A: ...\n\n{ch['text'][:2000]}") if args.teacher else None
@@ -215,7 +215,7 @@ def cmd_train_data(args):
         else:
             rows.append({"prompt": f"Explain this from {topic}: {ch['text'][:120]}...", "response": ch["text"][:1000]})
     out = HOME / "topics" / topic / "train.jsonl"
-    out.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    out.write_text("\n".join(json.dumps(r, encoding="utf-8") for r in rows) + "\n")
     print(f"{C['green']}Wrote {len(rows)} training examples:{C['reset']} {out}")
     print("Use this for LoRA fine-tuning on a GPU machine/Kaggle, then merge and convert to GGUF.")
 
@@ -319,11 +319,11 @@ def auto_build(topic):
         if not rows:
             rows = [{"prompt": f"Explain {topic}", "response": chunk_texts[0][:1000]}]
         folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
-        (folder / "knowledge.md").write_text("\n\n".join(chunk_texts))
+        (folder / "knowledge.md").write_text("\n\n".join(chunk_texts, encoding="utf-8"))
         data = {"topic": topic, "chunks": [{"source": "auto-training", "text": c} for c in chunk_texts]}
-        rag_file(topic).write_text(json.dumps(data))
-        (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-        (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2))
+        rag_file(topic).write_text(json.dumps(data, encoding="utf-8"))
+        (folder / "train.jsonl").write_text("\n".join(json.dumps(r, encoding="utf-8") for r in rows) + "\n")
+        (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts, encoding="utf-8"), "train_examples": len(rows)}, indent=2))
         return len(chunk_texts), len(rows)
     return spinner(f"Automated training '{topic}' (Gemini chunks + scrape + RAG)", work)
 
@@ -332,10 +332,10 @@ def auto_build_fallback(topic):
     text = wiki_topic(topic) or f"{topic}: knowledge will grow as you add documents with odin rag add."
     chunk_texts = chunks(text) or [text]
     rows = [{"prompt": f"Explain {topic}", "response": chunk_texts[0][:1000]}]
-    (folder / "knowledge.md").write_text(text)
-    rag_file(topic).write_text(json.dumps({"topic": topic, "chunks": [{"source": "fallback", "text": c} for c in chunk_texts]}))
-    (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2))
+    (folder / "knowledge.md").write_text(text, encoding="utf-8")
+    rag_file(topic).write_text(json.dumps({"topic": topic, "chunks": [{"source": "fallback", "text": c} for c in chunk_texts]}, encoding="utf-8"))
+    (folder / "train.jsonl").write_text("\n".join(json.dumps(r, encoding="utf-8") for r in rows) + "\n")
+    (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts, encoding="utf-8"), "train_examples": len(rows)}, indent=2))
     return len(chunk_texts), len(rows)
 
 def show_strength_comparison(compat):
@@ -356,21 +356,21 @@ def menu_train():
     info = system_info(); ram = info["ram_gb"] or 4
     print(f"\nSystem: {info['os']} | RAM {ram} GB | cores {info['cores']} | GPU {'yes' if info['gpu'] else 'no'}")
     import getpass
-    if (HOME / "teacher_key").exists() and (HOME / "teacher_key").read_text().strip():
-        os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text().strip()
+    if (HOME / "teacher_key").exists() and (HOME / "teacher_key").read_text(encoding="utf-8", errors="ignore").strip():
+        os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
         print("Saved teacher API key found: " + "*" * 24)
         print("  1. Use saved key\n  2. Change API key")
         change = ask_input("Select 1-2 [Enter = use saved]: ").strip()
         if change == "2":
             key = getpass.getpass("New API key: ").strip()
             if key:
-                (HOME / "teacher_key").write_text(key); os.environ["GEMINI_API_KEY"] = key
+                (HOME / "teacher_key").write_text(key, encoding="utf-8"); os.environ["GEMINI_API_KEY"] = key
                 print("API key updated: " + "*" * min(len(key), 24))
     else:
         print("Teacher API key first (Gemini/Groq) for automated training. Enter to skip, fallback works.")
         key = getpass.getpass("API key [Enter = skip]: ").strip()
         if key:
-            HOME.mkdir(parents=True, exist_ok=True); (HOME / "teacher_key").write_text(key)
+            HOME.mkdir(parents=True, exist_ok=True); (HOME / "teacher_key").write_text(key, encoding="utf-8")
             os.environ["GEMINI_API_KEY"] = key; print("Teacher key saved locally only: " + "*" * min(len(key), 24))
     topic_raw = ask_input("Topic for your AI (any length, write the full idea): ").strip() or "general"
     # Gemini shortens topic, fallback slug
@@ -533,10 +533,10 @@ def menu():
 
 def judge_report(topic, model_name):
     folder = HOME / "topics" / topic
-    proj = json.loads((folder / "project.json").read_text()) if (folder / "project.json").exists() else {}
+    proj = json.loads((folder / "project.json").read_text(encoding="utf-8", errors="ignore")) if (folder / "project.json").exists() else {}
     rows = []
     if (folder / "train.jsonl").exists():
-        rows = [json.loads(l) for l in (folder / "train.jsonl").read_text().splitlines() if l.strip()]
+        rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
     tests = rows[:5]
     passed = 0
     lines = []
@@ -569,7 +569,7 @@ def judge_report(topic, model_name):
 ## Automatic test results
 {chr(10).join(lines) if lines else '- No test questions generated yet'}
 """
-    folder.mkdir(parents=True, exist_ok=True); (folder / "judge-report.md").write_text(report)
+    folder.mkdir(parents=True, exist_ok=True); (folder / "judge-report.md").write_text(report, encoding="utf-8")
     return report
 
 
@@ -611,25 +611,25 @@ def kaggle_finetune():
     username = ask_input("Kaggle username: ").strip()
     token_file = HOME / "kaggle_token"
     if token_file.exists():
-        token = token_file.read_text().strip(); print("Using saved Kaggle token.")
+        token = token_file.read_text(encoding="utf-8", errors="ignore").strip(); print("Using saved Kaggle token.")
     else:
         token = getpass.getpass("Kaggle API token (hidden, saved locally only): ").strip()
-        HOME.mkdir(parents=True, exist_ok=True); token_file.write_text(token)
+        HOME.mkdir(parents=True, exist_ok=True); token_file.write_text(token, encoding="utf-8")
         try: token_file.chmod(stat.S_IRUSR | stat.S_IWUSR)
         except Exception: pass
     # expand training data to chosen size
     auto_build(topic)
     folder = HOME / "topics" / topic
-    rows = [json.loads(l) for l in (folder / "train.jsonl").read_text().splitlines() if l.strip()]
+    rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
     while len(rows) < limit and rows:
         rows += rows[:limit - len(rows)]
     rows = rows[:limit]
     ds = HOME / "kaggle" / "data"; ds.mkdir(parents=True, exist_ok=True)
-    (ds / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    (ds / "dataset-metadata.json").write_text(json.dumps({"title": f"Odin {topic} training", "id": f"{username}/odin-{topic}-training", "licenses": [{"name": "CC0-1.0"}]}, indent=2))
+    (ds / "train.jsonl").write_text("\n".join(json.dumps(r, encoding="utf-8") for r in rows) + "\n")
+    (ds / "dataset-metadata.json").write_text(json.dumps({"title": f"Odin {topic} training", "id": f"{username}/odin-{topic}-training", "licenses": [{"name": "CC0-1.0"}]}, indent=2, encoding="utf-8"))
     kern = HOME / "kaggle" / "kernel"; kern.mkdir(parents=True, exist_ok=True)
-    (kern / "kernel-metadata.json").write_text(json.dumps({"id": f"{username}/odin-{topic}-finetune", "title": f"Odin {topic} finetune", "code_file": "train.py", "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True, "dataset_sources": [f"{username}/odin-{topic}-training"]}, indent=2))
-    (kern / "train.py").write_text(TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs)))
+    (kern / "kernel-metadata.json").write_text(json.dumps({"id": f"{username}/odin-{topic}-finetune", "title": f"Odin {topic} finetune", "code_file": "train.py", "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True, "dataset_sources": [f"{username}/odin-{topic}-training"]}, indent=2, encoding="utf-8"))
+    (kern / "train.py").write_text(TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs, encoding="utf-8")))
     env = dict(os.environ); env["KAGGLE_API_TOKEN"] = token
     def run(cmd):
         print(">", " ".join(cmd))
@@ -680,7 +680,7 @@ def cmd_force(auto=False):
     check("Teacher API key set (optional)", bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY")))
     # code self-check
     try:
-        compile(Path(__file__).read_text(), __file__, "exec"); check("Odin code syntax", True)
+        compile(Path(__file__).read_text(encoding="utf-8", errors="ignore"), __file__, "exec"); check("Odin code syntax", True)
     except SyntaxError as e:
         check(f"Odin code syntax: {e}", False)
     # live ask test
