@@ -440,7 +440,7 @@ def menu_train():
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
     print(spinner("Running automatic test", lambda: judge_report(topic, model["name"])))
     print("Test it from menu option 3, or: odin ask \"your question\"")
-    print("Fine-tune now on Kaggle GPU?\n  [38;5;220m[1m1.[0m Yes, automatic\n  [38;5;220m[1m2.[0m Later")
+    print("Fine-tune now? Odin runs it automatically on Colab GPU.\n  [38;5;220m[1m1.[0m Yes, automatic\n  [38;5;220m[1m2.[0m Later")
     ft = ask_input("Select 1-2 [Enter = later]: ").strip()
     if ft == "1":
         kaggle_finetune()
@@ -713,14 +713,14 @@ def judge_report(topic, model_name):
 - Topic: {topic}
 - How it was made: system detected -> compatible model selected -> topic knowledge generated/fetched automatically -> RAG index built ({proj.get('chunks', 0)} chunks) -> training data generated ({proj.get('train_examples', 0)} examples) -> automatic test run
 - Knowledge source: auto-generated/fetched topic document stored in knowledge.md, answers grounded in RAG chunks with sources
-- Training data: train.jsonl, ready for LoRA fine-tuning on GPU/Kaggle
+- Training data: train.jsonl, ready for LoRA fine-tuning on Colab/Kaggle GPU
 - Automatic test: {passed}/{len(tests)} sample questions passed keyword check
 - Latency: first token depends on laptop; weak i3 roughly 0.5-2 s with RAG context, full answer seconds
 - Privacy: documents and model stay on this laptop
 
 ## Questions judges may ask
 - Is this really local? Yes. Model file and RAG index are on this machine; no API key is needed to answer.
-- Did you train it in the hackathon? Knowledge/RAG/training-data pipeline ran here automatically. LoRA weight fine-tuning needs a GPU, so the dataset is generated here and can be fine-tuned on Kaggle.
+- Did you train it in the hackathon? Knowledge/RAG/training-data pipeline ran here automatically. LoRA weight fine-tuning needs a GPU, so the dataset is generated here and can be fine-tuned automatically on Colab.
 - Why not Gemini API? Offline, private, zero cost, works without internet.
 - How do you know it works? Automatic test below plus held-out questions you can ask live.
 - What are the limits? Small model, answers limited to topic documents, weak laptop means slower generation.
