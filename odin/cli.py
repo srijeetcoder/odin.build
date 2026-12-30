@@ -124,7 +124,7 @@ def teacher(prompt):
         os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text().strip()
     if os.getenv("GEMINI_API_KEY"):
         last_err = None
-        for model_name in ["gemini-2.5-flash-lite", "gemini-2.5-flash"]:
+        for model_name in ["gemini-flash-latest", "gemini-2.5-flash-lite"]:
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
                 data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode(),
                 headers={"content-type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
