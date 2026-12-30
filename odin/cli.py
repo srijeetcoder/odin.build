@@ -162,7 +162,7 @@ def teacher(prompt):
                 return d["candidates"][0]["content"]["parts"][0]["text"]
             except urllib.error.HTTPError as e:
                 last_err = f"{model_name}: HTTP {e.code} {e.read().decode()[:200]}"
-        raise RuntimeError(last_err or "Gemini request failed")
+        print(f"\033[38;5;214mGemini unavailable, trying other saved APIs...\033[0m")
     for env_name, file_name in [("GROQ_API_KEY", "groq_key"), ("OPENROUTER_API_KEY", "openrouter_key")]:
         if not os.getenv(env_name) and key_path(file_name).exists():
             os.environ[env_name] = key_path(file_name).read_text(encoding="utf-8", errors="ignore").strip()
