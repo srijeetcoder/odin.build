@@ -1,0 +1,31 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Odin - Make your own AI</title>
+<meta name="description" content="Build your own local AI from the terminal. Offline. No GPU. Works on a weak laptop.">
+<style>
+*{box-sizing:border-box}body{background:#050505;color:#fafafa;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0;display:grid;place-items:center;min-height:100vh;text-align:center;padding:1rem}
+.card{background:#0a0a0a;border:1px solid #3f3005;border-radius:20px;padding:2.2rem 2rem;max-width:680px;width:100%;box-shadow:0 0 60px #facc1522}
+img.logo{width:120px;height:120px;object-fit:contain}
+h1{font-size:4.2rem;margin:.2rem 0 0;letter-spacing:.18em;background:linear-gradient(180deg,#fde68a,#facc15 55%,#b45309);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tag{color:#facc15;margin:.2rem 0 1rem}.sub{color:#d4d4d8;line-height:1.6}
+code{background:#000;border:1px solid #3f3005;border-radius:10px;padding:.85rem 1rem;display:block;margin:.6rem 0 1rem;color:#fde68a;overflow-x:auto;text-align:left;font-size:.86rem;white-space:nowrap}
+label{display:block;text-align:left;color:#a1a1aa;font-size:.8rem;margin-top:1rem}
+a.btn{display:inline-block;background:linear-gradient(90deg,#b45309,#facc15);color:#000;padding:.9rem 1.6rem;border-radius:10px;text-decoration:none;font-weight:800;margin:.4rem}
+a.ghost{background:transparent;border:1px solid #facc15;color:#facc15}
+img.shot{width:100%;border:1px solid #3f3005;border-radius:12px;margin-top:1.4rem}
+.small{color:#a1a1aa;font-size:.82rem;line-height:1.6}
+</style></head>
+<body><div class="card">
+<img class="logo" src="logo.png" alt="Odin logo">
+<h1>ODIN</h1><p class="tag">make your own AI</p>
+<p class="sub">Build your own local AI from the terminal. Offline. No GPU.<br>Works on a weak laptop: 4 GB RAM, i3, no GPU.</p>
+<label>Windows PowerShell (one line):</label>
+<code>irm https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.ps1 | iex</code>
+<label>Mac / Linux:</label>
+<code>curl -s https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.sh | sh</code>
+<label>Anywhere with Python:</label>
+<code>python -m pip install git+https://github.com/srijeetcoder/odin.build.git</code>
+<a class="btn" href="https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.ps1" download>Download installer for Windows</a>
+<a class="btn ghost" href="https://github.com/srijeetcoder/odin.build">GitHub</a>
+<img class="shot" src="screenshot.png" alt="Odin terminal menu">
+<p class="small">Your model and documents stay on your PC. Teacher APIs (Gemini/Groq) are only for automated training - the final AI answers offline, no API key needed.</p>
+</div></body></html>

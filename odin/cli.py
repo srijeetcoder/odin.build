@@ -1,4 +1,3 @@
-import re
 #!/usr/bin/env python3
 """Odin - build your own local AI from the terminal. No GPU, no API key required."""
 import argparse, json, time, math, os, platform, re, shutil, subprocess, sys, urllib.request
@@ -39,13 +38,16 @@ C = {"b": "\033[1m", "cyan": "\033[93m", "green": "\033[33m", "dim": "\033[2m", 
 
 class MenuExit(Exception): pass
 def ask_input(prompt=""):
-    v = input(prompt)
+    try:
+        v = input(prompt)
+    except (EOFError, KeyboardInterrupt):
+        raise MenuExit()
     if v.strip().lower() in {"exit", "quit", "/exit", "/quit"}:
         raise MenuExit()
     return v
 
 def banner():
-    print(f"{C['cyan']}{C['b']}\n  ODIN{C['reset']}  build your own local AI\n  {C['dim']}offline - no GPU - no API key needed{C['reset']}\n")
+    print(f"\033[38;5;220m{C['b']}\n  ODIN{C['reset']}  build your own local AI\n  \033[38;5;214m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{C['reset']}\n  {C['dim']}offline - no GPU - no API key needed{C['reset']}\n")
 
 def system_info():
     ram = None
@@ -64,11 +66,17 @@ def system_info():
 def recommend(info):
     ram = info["ram_gb"] or 4
     ok = [m for m in MODELS if m["ram_gb"] <= ram]
-    return ok[-1] if ok else MODELS[0]
+    return max(ok, key=lambda m: (m["ram_gb"], MODELS.index(m))) if ok else MODELS[0]
 
 def config_path(): return HOME / "config.json"
+def load_json(path, default):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8", errors="ignore"))
+    except Exception:
+        return default
 def load_config():
-    return json.loads(config_path().read_text(encoding="utf-8", errors="ignore")) if config_path().exists() else {}
+    cfg = load_json(config_path(), {})
+    return cfg if isinstance(cfg, dict) else {}
 def save_config(cfg):
     HOME.mkdir(parents=True, exist_ok=True)
     config_path().write_text(json.dumps(cfg, indent=2))
@@ -115,7 +123,7 @@ def read_doc(path):
 
 def rag_file(topic): return HOME / "topics" / topic / "rag.json"
 def rag_add(topic, paths):
-    data = json.loads(rag_file(topic).read_text(encoding="utf-8", errors="ignore")) if rag_file(topic).exists() else {"topic": topic, "chunks": []}
+    data = load_json(rag_file(topic), {"topic": topic, "chunks": []})
     added = 0
     for path in paths:
         for c in chunks(read_doc(path)):
@@ -126,7 +134,7 @@ def rag_add(topic, paths):
 
 def rag_search(topic, query, k=3):
     if not rag_file(topic).exists(): return []
-    data = json.loads(rag_file(topic).read_text(encoding="utf-8", errors="ignore"))
+    data = load_json(rag_file(topic), {"chunks": []})
     stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where","which","who","define","explain","benefit","use","used","using"}
     q = Counter(w for w in re.findall(r"[a-z0-9]+", query.lower()) if w not in stop)
     scored = []
@@ -202,7 +210,7 @@ def teacher(prompt):
     return None
 
 def find_llama():
-    found = shutil.which("llama-cli") or shutil.which("llama")
+    found = shutil.which("llama-completion") or shutil.which("llama-cli") or shutil.which("llama")
     if found: return found
     roots = [Path.home() / "AppData/Local/Microsoft/WinGet/Packages", Path("C:/Program Files/llama.cpp"), Path.home() / ".odin"]
     for root in roots:
@@ -212,33 +220,122 @@ def find_llama():
     return None
 
 
+GENERAL_KNOWLEDGE = [
+    (("physics",), "Physics is the natural science that studies matter, energy, motion and the fundamental forces of nature. It explains how objects move, how energy transforms, and how the universe behaves from tiny particles to galaxies. Example: Newton's laws describe motion, and F = ma links force, mass and acceleration."),
+    (("photosynthesis",), "Photosynthesis is how green plants make food. Using sunlight, water and carbon dioxide, leaves produce glucose and release oxygen: 6CO2 + 6H2O + light -> C6H12O6 + 6O2. Example: a leaf in sunlight stores light energy as chemical energy in glucose."),
+    (("gravity", "gravitation"), "Gravity is the attraction between masses. On Earth it pulls objects down with acceleration g = 9.8 m/s^2, so a dropped ball speeds up as it falls. Newton's law: F = G*m1*m2/r^2 - bigger masses attract more, greater distance weakens the pull."),
+    (("newton",), "Newton's laws of motion: 1) Inertia - an object stays at rest or moves at constant velocity unless a net force acts. 2) F = ma - force equals mass times acceleration. 3) Every action has an equal and opposite reaction. Example: pushing a heavier box needs more force for the same acceleration."),
+    (("inertia",), "Inertia is the tendency of an object to resist changes in its motion. A heavier object has more inertia, so it is harder to start or stop. Example: when a bus brakes suddenly, passengers lurch forward because their bodies keep moving."),
+    (("atom", "atomic"), "An atom is the smallest unit of an element that keeps its chemical identity. It has a nucleus of protons and neutrons, with electrons around it. Example: a carbon atom has 6 protons; change the proton count and you get a different element."),
+    (("energy",), "Energy is the capacity to do work. It cannot be created or destroyed, only converted - for example potential energy becomes kinetic energy as a ball falls. Kinetic energy = 1/2*m*v^2 and potential energy = m*g*h."),
+    (("electricity", "current", "voltage"), "Electric current is the flow of electric charge, measured in amperes. Voltage is the push behind the flow and resistance opposes it: Ohm's law says V = I*R. Example: a 9V battery across a 3 ohm resistor drives 3A of current."),
+    (("cell", "biology"), "The cell is the basic unit of life. It has a membrane, cytoplasm and genetic material (DNA); plant cells also have a cell wall and chloroplasts. Example: mitochondria release energy from food, so they are called the powerhouse of the cell."),
+    (("water cycle", "evaporation"), "The water cycle moves water through evaporation (liquid to vapour), condensation (vapour to clouds), precipitation (rain/snow) and collection (rivers, groundwater). Example: sea water evaporates, forms clouds, and falls as rain on land."),
+    (("artificial intelligence", "machine learning", " ai ", " ai?", "what is ai"), "Artificial intelligence is software that performs tasks needing human-like understanding, such as language, vision or decisions. Machine learning is one way to build it: the model learns patterns from examples instead of fixed rules. Odin itself runs a small local model on your PC."),
+    (("capital of france",), "The capital of France is Paris."),
+    (("capital of india",), "The capital of India is New Delhi."),
+    (("sky blue", "sky is blue"), "The sky looks blue because air molecules scatter short blue wavelengths of sunlight much more than other colours - this is called Rayleigh scattering. At sunset light travels through more air, blue is scattered away, and reds and oranges remain."),
+    (("computer", "cpu"), "A computer takes input, processes it with a CPU and memory (RAM), stores data, and gives output. The CPU executes instructions billions of times per second; RAM holds what is in use now, storage keeps files permanently."),
+    (("internet",), "The internet is a global network of connected computers that exchange data in packets using protocols like TCP/IP. A website request travels to a server, which sends back the page your browser displays."),
+    (("climate", "global warming"), "Global warming is the long-term rise in Earth's average temperature, mainly because greenhouse gases like CO2 trap heat. Burning fossil fuels increases CO2, which strengthens this greenhouse effect."),
+    (("evolution", "darwin"), "Evolution is change in living things over generations. Natural selection means individuals with helpful traits survive and reproduce more, so those traits spread. Example: bacteria that resist an antibiotic survive and multiply."),
+    (("dna", "gene"), "DNA is the molecule that stores genetic instructions as a code of four bases: A, T, C and G. A gene is a section of DNA that usually codes for one protein, which does a job in the cell."),
+    (("solar system", "planet"), "The solar system is the Sun and everything bound to it by gravity: 8 planets (Mercury to Neptune), moons, asteroids and comets. Earth is the third planet from the Sun and the only one known to support life."),
+]
+
+def _clean_answer(text, prompt=""):
+    text = text.strip()
+    for tok in ("<|im_end|>", "<|endoftext|>", "<end_of_turn>", "</s>", "Question:", "Answer:"):
+        if tok in text:
+            text = text.split(tok)[0].strip() if tok != "Answer:" else text.rsplit(tok, 1)[-1].strip()
+    return text.strip()
+
+def _rag_answer(topic, question, hits):
+    stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where","which","who","define","explain","give","me","about","with","example","examples","please","tell"}
+    qwords = [w for w in re.findall(r"[a-z0-9]+", question.lower()) if w not in stop]
+    if not qwords:
+        return ""
+    scored = []
+    for h in hits:
+        for sent in re.split(r"(?<=[.!?])\s+", h["text"].replace("\n", " ")):
+            sent = sent.strip()
+            if len(sent) < 25:
+                continue
+            swords = re.findall(r"[a-z0-9]+", sent.lower())
+            score = sum(swords.count(w) for w in set(qwords))
+            # a definition-style sentence for the asked term is the best opener
+            if re.match(r"(?i)^" + re.escape(qwords[0]) + r"\b[^.]{0,60}\b(is|are|means)\b", sent):
+                score += 3
+            if score:
+                scored.append((score, len(scored), sent))
+    if not scored:
+        return ""
+    best = max(sc[0] for sc in scored)
+    picked, seen = [], set()
+    for score, order, sent in sorted(scored, key=lambda x: -x[0]):
+        if score < max(2, best * 0.5) or sent.lower() in seen:
+            continue
+        seen.add(sent.lower()); picked.append((order, sent))
+        if len(picked) >= 3:
+            break
+    if not picked:
+        picked = [(scored[0][1], max(scored, key=lambda x: x[0])[2])]
+    return " ".join(sent for _, sent in sorted(picked))[:900]
+
 def ask(topic, question):
-    q = question.strip().lower().strip("?!.")
-    if q in {"hi", "hello", "hey", "hii", "namaste"}:
+    q = question.strip().lower().strip("?!. ")
+    if not q:
+        return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
+    if q in {"hi", "hello", "hey", "hii", "hiii", "namaste", "yo", "hello odin", "hi odin"}:
         return f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}."
+    if q in {"bye", "goodbye", "see you"}:
+        return "Bye! Your AI stays on this PC, ready whenever you are."
+    if q in {"thanks", "thank you", "thankyou", "great", "nice", "good", "ok", "okay"}:
+        return "Anytime. Ask me another question whenever you are ready."
+    if any(p in q for p in ("who are you", "your name", "what are you")):
+        return f"I am Odin - your own {topic} AI, built and running locally on this PC. No API key is needed for me to answer; my knowledge comes from my local model and the documents trained into me."
+    if any(p in q for p in ("what can you do", "help me", "your features")):
+        return f"I can answer questions about {topic}, explain concepts with examples, and work fully offline. Add documents with: odin rag add <file>, or connect me to your app with: odin serve."
+    # simple arithmetic, answered exactly
+    expr = re.sub(r"^(what is|calculate|compute|solve)\s+", "", q).replace("x", "*").replace("^", "**")
+    if re.fullmatch(r"[0-9+\-*/(). ]+", expr) and any(c in expr for c in "+-*/"):
+        try:
+            val = eval(expr, {"__builtins__": {}}, {})
+            if isinstance(val, float) and val.is_integer():
+                val = int(val)
+            return f"{expr.strip()} = {val}"
+        except Exception:
+            pass
     hits = rag_search(topic, question)
     context = "\n\n".join(f"[{h['source']}] {h['text']}" for h in hits)
     cfg = load_config()
     model_path = cfg.get("model_path")
     llama = find_llama()
     if model_path and Path(model_path).exists() and llama:
-        prompt = f"You are a helpful AI. Use the context if relevant, otherwise use your own general knowledge. Answer directly.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
-        try:
-            out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "200", "--no-display-prompt"],
-                                 capture_output=True, text=True, timeout=120, input="")
-            text = out.stdout.strip()
-            if not text and out.stderr:
-                print(f"\033[38;5;214mLocal model note: {out.stderr.strip()[-300:]}\033[0m")
-            if text: return text
-        except Exception:
-            pass
-    if hits:
-        best = hits[0]["text"]
-        sentences = re.split(r"(?<=[.!?])\s+", best.replace("\n", " "))
-        qwords = set(re.findall(r"[a-z0-9]+", question.lower()))
-        ranked = sorted(sentences, key=lambda s: -len(qwords & set(re.findall(r"[a-z0-9]+", s.lower()))))
-        return " ".join(ranked[:3])[:800]
-    return "No matching information in this topic yet. Add documents: odin rag add <file>, or rebuild with a Gemini/Groq key for automated training."
+        prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. Answer directly and clearly, with an example when useful. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+        for extra in (["-c", "2048", "--temp", "0.7"], []):
+            try:
+                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "256", "--no-display-prompt"] + extra,
+                                     capture_output=True, text=True, timeout=180, input="")
+                text = _clean_answer(out.stdout)
+                if text:
+                    return text
+                if out.stderr:
+                    print(f"\033[38;5;214mLocal model note: {out.stderr.strip()[-300:]}\033[0m")
+            except Exception:
+                pass
+    rag = _rag_answer(topic, question, hits) if hits else ""
+    # Prefer a clean built-in definition for classic basics when RAG is thin or off-topic.
+    general = next((a for keys, a in GENERAL_KNOWLEDGE if any(k.strip() in q for k in keys)), "")
+    if general and (not rag or len(rag) < 120):
+        return general
+    if rag:
+        return rag
+    if general:
+        return general
+    return (f"I do not have that in my {topic} knowledge yet. Try asking about {topic} itself, "
+            "add documents with: odin rag add <file>, or rebuild from the menu with a Gemini/Groq key "
+            "so automated training fills this topic. Once my local model is downloaded I can also use its general knowledge.")
 
 def cmd_run(args):
     banner()
@@ -249,7 +346,7 @@ def cmd_run(args):
     for m in MODELS:
         mark = " <- recommended" if m is rec else ""
         print(f"  {m['key']}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{mark}{C['reset']}")
-    choice = ask_input("\nEnter 1-4 [Enter = recommended]: ").strip() or rec["key"]
+    choice = ask_input("\nEnter 1-8 [Enter = recommended]: ").strip() or rec["key"]
     model = next((m for m in MODELS if m["key"] == choice), rec)
     topic = ask_input("What topic should your AI know? (e.g. physics, my-notes): ").strip().lower().replace(" ", "-") or "general"
     if not find_llama():
@@ -295,20 +392,40 @@ def cmd_serve(args):
         def do_GET(self):
             body = json.dumps({"ok": True, "topic": topic, "model": cfg.get("model")}).encode()
             self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("access-control-allow-origin", "*"); self.end_headers(); self.wfile.write(body)
+        def do_OPTIONS(self):
+            self.send_response(204); self.send_header("access-control-allow-origin", "*")
+            self.send_header("access-control-allow-methods", "GET, POST, OPTIONS")
+            self.send_header("access-control-allow-headers", "content-type"); self.end_headers()
         def do_POST(self):
-            q = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}").get("question", "")
+            try:
+                payload = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+                q = str(payload.get("question", "")).strip()
+            except Exception:
+                q = ""
+            if not q:
+                body = json.dumps({"error": "Send JSON like {\"question\": \"What is physics?\"}"}).encode()
+                self.send_response(400); self.send_header("content-type", "application/json"); self.send_header("access-control-allow-origin", "*"); self.end_headers(); self.wfile.write(body); return
             body = json.dumps({"answer": ask(topic, q)}).encode()
             self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("access-control-allow-origin", "*"); self.end_headers(); self.wfile.write(body)
         def log_message(self, *a): pass
     host=getattr(args,"host","127.0.0.1")
     print(f"Odin API on http://{host}:{args.port}  POST /ask {{\"question\": \"...\"}}")
     print("Type exit and press Enter to return to main menu.")
+    import threading
     from threading import Thread
     server = HTTPServer((host, args.port), H)
     Thread(target=server.serve_forever, daemon=True).start()
-    while True:
-        if ask_input("").strip().lower() in {"exit", "quit"}:
-            server.shutdown(); raise MenuExit()
+    try:
+        while True:
+            if input("").strip().lower() in {"exit", "quit"}:
+                break
+    except (EOFError, KeyboardInterrupt):
+        # No interactive stdin (piped/background): keep serving until Ctrl+C.
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
+    server.shutdown(); raise MenuExit()
 
 def main():
     p = argparse.ArgumentParser(prog="odin", description="Build your own local AI from the terminal")
@@ -325,6 +442,11 @@ def main():
     if "--help" in sys.argv or "-h" in sys.argv:
         show_help(); return
     args = p.parse_args()
+    try:
+        _dispatch(args)
+    except MenuExit:
+        print("Bye.")
+def _dispatch(args):
     if args.cmd == "run": cmd_run(args)
     elif args.cmd == "system":
         banner(); info = system_info(); print(json.dumps(info, indent=2)); print("Recommended:", recommend(info)["name"])
@@ -486,7 +608,7 @@ def menu_train():
     n_chunks, n_rows = result.get("v", (0, 0))
     save_config({"model": model["name"], "model_path": str(path), "topic": topic, "system": info})
     proj_file = HOME / "topics" / topic / "project.json"
-    proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
+    proj = load_json(proj_file, {})
     proj.update({"model": model["name"], "finetuned": proj.get("finetuned", False)})
     proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
     print(f"\n{C['green']}Your AI is ready.{C['reset']} Topic: {topic} | knowledge chunks: {n_chunks} | training examples: {n_rows}")
@@ -516,7 +638,7 @@ def menu_test():
     print("Your AIs on this PC:")
     for i, tp in enumerate(topics, 1):
         proj_file = HOME / "topics" / tp / "project.json"
-        proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
+        proj = load_json(proj_file, {})
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
         print(f"  {i}. {tp}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
@@ -607,7 +729,7 @@ def list_ais():
     print("Your AIs on this PC:")
     for i, tp in enumerate(topics, 1):
         proj_file = HOME / "topics" / tp / "project.json"
-        proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
+        proj = load_json(proj_file, {})
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
         print(f"  {i}. {tp}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
@@ -733,11 +855,14 @@ def menu():
     if (HOME / "finetune_job.json").exists():
         print("Fine-tune job tracked. Checking status..."); check_finetune()
     while True:
-        if not account_email() or account_email() == "guest@odin.local":
+        if not account_email():  # guest already chose to continue; do not nag every loop
             sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
             startup()
             print("  [38;5;220m[1m1.[0m Sign in with Google  (recommended)\n  [38;5;220m[1m2.[0m Continue without account")
-            first = ask_input("Select 1-2 [Enter = 1]: ").strip()
+            try:
+                first = ask_input("Select 1-2 [Enter = 1]: ").strip()
+            except MenuExit:
+                print("Bye."); return
             if first != "2":
                 menu_account()
                 if not account_email():
@@ -756,8 +881,8 @@ def menu():
         print(f"  \033[38;5;208m{C['b']}6.{C['reset']} Ongoing jobs (fine-tuning status)")
         print(f"  \033[38;5;214m{C['b']}7.{C['reset']} How your AI is made (visual)")
         print(f"  \033[38;5;172m{C['b']}8.{C['reset']} Exit")
-        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-8:{C['reset']} ").strip()
         try:
+            choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-8:{C['reset']} ").strip()
             if choice == "1": menu_train()
             elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
             elif choice == "3": menu_test()
@@ -768,13 +893,15 @@ def menu():
             elif choice == "8": print("Bye."); return
         except MenuExit:
             print("\nBack to main menu.")
-        else: print("Enter 1-8.")
+        else:
+            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8"}:
+                print("Please enter a number from 1 to 8.")
         print()
 
 
 def judge_report(topic, model_name):
     folder = HOME / "topics" / topic
-    proj = json.loads((folder / "project.json").read_text(encoding="utf-8", errors="ignore")) if (folder / "project.json").exists() else {}
+    proj = load_json(folder / "project.json", {})
     rows = []
     if (folder / "train.jsonl").exists():
         rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
@@ -912,12 +1039,21 @@ def colab_finetune(topic, limit, epochs):
             r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script_file)])
         if r.returncode == 0:
             dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["colab", "download", "-s", session, "odin-adapter.zip", str(dest / "odin-adapter.zip")])
+            zip_path = dest / "odin-adapter.zip"
+            try:
+                subprocess.run(["colab", "download", "-s", session, "odin-adapter.zip", str(zip_path)])
+            finally:
+                subprocess.run(["colab", "stop", "-s", session])  # always free the GPU session
+            if zip_path.exists() and zip_path.stat().st_size > 1024:
+                proj_file = HOME / "topics" / topic / "project.json"
+                proj = load_json(proj_file, {})
+                proj["finetuned"] = True; proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+                print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest}")
+                print("Note: merge the adapter into the base model and convert to GGUF to replace the local model - not automated yet.")
+                return
+            print("Colab training ran but the adapter zip did not download. Not marking as fine-tuned; try again or use the notebook below.")
+        else:
             subprocess.run(["colab", "stop", "-s", session])
-            proj_file = HOME / "topics" / topic / "project.json"
-            proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
-            proj["finetuned"] = True; proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
-            print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest}"); return
         print("Automatic Colab run failed, falling back to browser notebook.")
     acct = {}
     try: acct = json.loads((HOME / "account.json").read_text(encoding="utf-8", errors="ignore"))
@@ -1051,9 +1187,9 @@ def ongoing_jobs():
         if username and topic:
             job_file.write_text(json.dumps({"username": username, "topic": topic, "kernel": f"{username}/odin-{topic}-finetune"}), encoding="utf-8")
     if job_file.exists():
-        job = json.loads(job_file.read_text(encoding="utf-8", errors="ignore"))
-        print(f"\033[38;5;220m\033[1mOngoing job:\033[0m {job['topic']} on Kaggle account {job['username']}")
-        print(f"Progress: https://www.kaggle.com/code/{job['kernel']}")
+        job = load_json(job_file, {})
+        print(f"\033[38;5;220m\033[1mOngoing job:\033[0m {job.get('topic', 'unknown')} on Kaggle account {job.get('username', 'unknown')}")
+        print(f"Progress: https://www.kaggle.com/code/{job.get('kernel', '')}")
         print("  \033[38;5;220m\033[1m1.\033[0m Check now\n  \033[38;5;220m\033[1m2.\033[0m Wait here until done (auto-download adapter)\n  \033[38;5;220m\033[1m3.\033[0m Back")
         pick = ask_input("Select 1-3 [Enter = 1]: ").strip()
         if pick == "2": check_finetune(wait=True)
@@ -1064,7 +1200,12 @@ def check_finetune(wait=False):
     job_file = HOME / "finetune_job.json"
     if not job_file.exists():
         print("No fine-tune job tracked yet."); return
-    job = json.loads(job_file.read_text(encoding="utf-8", errors="ignore"))
+    job = load_json(job_file, {})
+    if not job.get("kernel"):
+        print("Tracked job file is unreadable. Start fine-tuning again from My AIs."); return
+    if not shutil.which("kaggle"):
+        print("Kaggle CLI is not installed yet, so status cannot be checked here.")
+        print(f"Check progress in the browser: https://www.kaggle.com/code/{job.get('kernel', '')}"); return
     token_file = key_path("kaggle_token")
     env = dict(os.environ)
     if token_file.exists(): env["KAGGLE_API_TOKEN"] = token_file.read_text(encoding="utf-8", errors="ignore").strip()
@@ -1073,10 +1214,14 @@ def check_finetune(wait=False):
         out = (r.stdout + r.stderr).strip(); print(out[-500:])
         low = out.lower()
         if "complete" in low:
-            dest = HOME / "topics" / job["topic"] / "adapter"; dest.mkdir(parents=True, exist_ok=True)
+            topic = job.get("topic") or load_config().get("topic", "general")
+            dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
             subprocess.run(["kaggle", "kernels", "output", job["kernel"], "-p", str(dest)], env=env)
-            proj_file = HOME / "topics" / job["topic"] / "project.json"
-            proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
+            if not any(dest.iterdir()):
+                print("Kaggle says complete but no adapter files downloaded. Not marking as fine-tuned; check the kernel output page.")
+                print(f"Logs: https://www.kaggle.com/code/{job['kernel']}"); return
+            proj_file = HOME / "topics" / topic / "project.json"
+            proj = load_json(proj_file, {})
             proj["finetuned"] = True; proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
             print(f"\aFine-tuning finished. Adapter downloaded to {dest}. Test it with menu option 3.")
             job_file.unlink(); return
@@ -1084,7 +1229,7 @@ def check_finetune(wait=False):
             print("Fine-tuning failed on Kaggle.")
             print("Most common cause: phone verification pending, so GPU and internet stay off.")
             print("Fix: Kaggle Settings, verify phone, then run option 4 and fine-tune again.")
-            print(f"Logs: https://www.kaggle.com/code/{job['kernel']}")
+            print(f"Logs: https://www.kaggle.com/code/{job.get('kernel', '')}")
             return
         if not wait:
             print("Still running. Run odin finetune-status --wait to wait and auto-download."); return
@@ -1117,7 +1262,7 @@ def cmd_force(auto=False):
         for cmd in (["winget", "install", "-e", "--id", "ggml.llamacpp"], ["brew", "install", "llama.cpp"]):
             if shutil.which(cmd[0]):
                 subprocess.run(cmd); break
-    check("llama.cpp available (generated answers)", bool(shutil.which("llama-cli") or shutil.which("llama")), fix_llama if auto else None)
+    check("llama.cpp available (generated answers)", bool(find_llama()), fix_llama if auto else None)
     check("Kaggle token saved (fine-tuning)", (key_path("kaggle_token")).exists())
     check("Teacher API key set (optional)", bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY")))
     # code self-check
