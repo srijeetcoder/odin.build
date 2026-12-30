@@ -175,7 +175,7 @@ def teacher(prompt):
     if os.getenv("GROQ_API_KEY"):
         req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
             data=json.dumps({"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}]}).encode(),
-            headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['GROQ_API_KEY']}"})
+            headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['GROQ_API_KEY']}", "user-agent": "Mozilla/5.0 Odin/1.0"})
         try:
             d = json.load(urllib.request.urlopen(req, timeout=90))
             return d["choices"][0]["message"]["content"]
@@ -184,7 +184,7 @@ def teacher(prompt):
     if os.getenv("OPENROUTER_API_KEY"):
         req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
             data=json.dumps({"model": "meta-llama/llama-3.3-70b-instruct:free", "messages": [{"role": "user", "content": prompt}]}).encode(),
-            headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"})
+            headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}", "user-agent": "Mozilla/5.0 Odin/1.0"})
         try:
             d = json.load(urllib.request.urlopen(req, timeout=90))
             return d["choices"][0]["message"]["content"]
