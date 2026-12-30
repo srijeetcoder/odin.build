@@ -173,14 +173,23 @@ def teacher(prompt):
         if not os.getenv(env_name) and key_path(file_name).exists():
             os.environ[env_name] = key_path(file_name).read_text(encoding="utf-8", errors="ignore").strip()
     if os.getenv("GROQ_API_KEY"):
-        req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
-            data=json.dumps({"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}]}).encode(),
-            headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['GROQ_API_KEY']}", "user-agent": "Mozilla/5.0 Odin/1.0"})
+        headers = {"content-type": "application/json", "authorization": f"Bearer {os.environ['GROQ_API_KEY']}", "user-agent": "Mozilla/5.0 Odin/1.0"}
+        models = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b"]
         try:
-            d = json.load(urllib.request.urlopen(req, timeout=90))
-            return d["choices"][0]["message"]["content"]
-        except Exception as e:
-            print(f"\033[38;5;214mGroq unavailable ({e}), trying other saved APIs...\033[0m")
+            req = urllib.request.Request("https://api.groq.com/openai/v1/models", headers=headers)
+            listing = json.load(urllib.request.urlopen(req, timeout=20))
+            found = [m["id"] for m in listing.get("data", []) if "whisper" not in m["id"] and "guard" not in m["id"]]
+            if found: models = found
+        except Exception:
+            pass
+        for model_name in models[:4]:
+            req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
+                data=json.dumps({"model": model_name, "messages": [{"role": "user", "content": prompt}]}).encode(), headers=headers)
+            try:
+                d = json.load(urllib.request.urlopen(req, timeout=90))
+                return d["choices"][0]["message"]["content"]
+            except Exception as e:
+                print(f"\033[38;5;214mGroq {model_name} unavailable ({e})\033[0m")
     if os.getenv("OPENROUTER_API_KEY"):
         req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
             data=json.dumps({"model": "meta-llama/llama-3.3-70b-instruct:free", "messages": [{"role": "user", "content": prompt}]}).encode(),
