@@ -734,7 +734,10 @@ def judge_report(topic, model_name):
 
 TRAIN_SCRIPT = """
 import subprocess, sys
-subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "trl", "peft", "bitsandbytes", "accelerate"])
+try:
+    import trl, peft, bitsandbytes, accelerate
+except ImportError:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "trl", "peft", "bitsandbytes", "accelerate"])
 import json, glob, torch
 from datasets import Dataset
 from peft import LoraConfig
@@ -850,7 +853,11 @@ def check_finetune(wait=False):
             print(f"\aFine-tuning finished. Adapter downloaded to {dest}. Test it with menu option 3.")
             job_file.unlink(); return
         if "error" in low or "cancel" in low:
-            print("Fine-tuning failed on Kaggle. Open the kernel logs to see why."); return
+            print("Fine-tuning failed on Kaggle.")
+            print("Most common cause: phone verification pending, so GPU and internet stay off.")
+            print("Fix: Kaggle Settings, verify phone, then run option 4 and fine-tune again.")
+            print(f"Logs: https://www.kaggle.com/code/{job['kernel']}")
+            return
         if not wait:
             print("Still running. Run odin finetune-status --wait to wait and auto-download."); return
         print("Still training, checking again in 60 seconds..."); time.sleep(60)
