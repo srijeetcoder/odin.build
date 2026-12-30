@@ -325,14 +325,23 @@ def auto_build_fallback(topic):
 def menu_train():
     info = system_info(); ram = info["ram_gb"] or 4
     print(f"\nSystem: {info['os']} | RAM {ram} GB | cores {info['cores']} | GPU {'yes' if info['gpu'] else 'no'}")
-    print("Teacher API key first (Gemini/Groq) for automated training. Enter to skip, fallback works.")
     import getpass
-    key = getpass.getpass("API key [Enter = skip]: ").strip()
-    if key: print("API key: " + "*" * min(len(key), 24))
-    if key:
-        HOME.mkdir(parents=True, exist_ok=True); (HOME / "teacher_key").write_text(key)
-        os.environ["GEMINI_API_KEY"] = key; print("Teacher key saved locally only.")
-    topic_raw = ask_input("Topic for your AI (any length, full idea likho): ").strip() or "general"
+    if (HOME / "teacher_key").exists() and (HOME / "teacher_key").read_text().strip():
+        os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text().strip()
+        print("Saved teacher API key found: " + "*" * 24)
+        change = ask_input("1 = use saved key  2 = change API key [Enter = use saved]: ").strip()
+        if change == "2":
+            key = getpass.getpass("New API key: ").strip()
+            if key:
+                (HOME / "teacher_key").write_text(key); os.environ["GEMINI_API_KEY"] = key
+                print("API key updated: " + "*" * min(len(key), 24))
+    else:
+        print("Teacher API key first (Gemini/Groq) for automated training. Enter to skip, fallback works.")
+        key = getpass.getpass("API key [Enter = skip]: ").strip()
+        if key:
+            HOME.mkdir(parents=True, exist_ok=True); (HOME / "teacher_key").write_text(key)
+            os.environ["GEMINI_API_KEY"] = key; print("Teacher key saved locally only: " + "*" * min(len(key), 24))
+    topic_raw = ask_input("Topic for your AI (any length, write the full idea): ").strip() or "general"
     # Gemini shortens topic, fallback slug
     short = None
     try:
