@@ -376,7 +376,7 @@ def menu_train():
     if key_path("teacher_key").exists() and key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip():
         os.environ["GEMINI_API_KEY"] = key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
         print("Saved teacher API key found: " + "*" * 24)
-        print("  1. Use saved key\n  2. Change API key")
+        print("  [38;5;220m[1m1.[0m Use saved key\n  [38;5;220m[1m2.[0m Change API key")
         change = ask_input("Select 1-2 [Enter = use saved]: ").strip()
         if change == "2":
             key = getpass.getpass("New API key: ").strip()
@@ -412,7 +412,7 @@ def menu_train():
     for i, m in enumerate(compat, 1):
         have = (HOME / "models" / m["file"]).exists()
         print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{'  [already downloaded]' if have else ''}{C['reset']}")
-    print("\nSee model strength comparison?\n  1. Yes\n  2. No")
+    print("\nSee model strength comparison?\n  [38;5;220m[1m1.[0m Yes\n  [38;5;220m[1m2.[0m No")
     show_cmp = ask_input("Select 1-2 [Enter = no]: ").strip()
     if show_cmp == "1":
         show_strength_comparison(compat)
@@ -437,7 +437,7 @@ def menu_train():
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
     print(spinner("Running automatic test", lambda: judge_report(topic, model["name"])))
     print("Test it from menu option 3, or: odin ask \"your question\"")
-    print("Fine-tune now on Kaggle GPU?\n  1. Yes, automatic\n  2. Later")
+    print("Fine-tune now on Kaggle GPU?\n  [38;5;220m[1m1.[0m Yes, automatic\n  [38;5;220m[1m2.[0m Later")
     ft = ask_input("Select 1-2 [Enter = later]: ").strip()
     if ft == "1":
         kaggle_finetune()
@@ -460,7 +460,7 @@ def menu_test():
     print(f"{C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
     choice = ask_input("Select AI number [Enter = current]: ").strip()
     topic = topics[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(topics) else cfg.get("topic", topics[0])
-    print("  1. Ask yourself\n  2. Automated test (Gemini asks random questions and evaluates)")
+    print("  [38;5;220m[1m1.[0m Ask yourself\n  [38;5;220m[1m2.[0m Automated test (Gemini asks random questions and evaluates)")
     mode = ask_input("Select 1-2 [Enter = 1]: ").strip()
     if mode == "2":
         qs = teacher(f"Ask 5 random test questions about '{topic}', one per line, numbered.")
@@ -508,7 +508,7 @@ def startup():
     box("✦ Welcome to Odin", [
         "Make your own AI. Offline. No GPU. No API key.",
         "",
-        f"Account: {account_email() or 'not signed in'}",
+        f"\033[38;5;220m\033[1mAccount:\033[0m {account_email() or 'not signed in'}",
         f"Model: {cfg.get('model', 'not selected yet')}   Topic: {cfg.get('topic', 'none')}",
         f"System: {info['os']} · RAM {info['ram_gb']} GB · cores {info['cores']} · GPU {'yes' if info['gpu'] else 'no'}",
         "",
@@ -547,7 +547,7 @@ def list_ais():
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
         print(f"  {i}. {tp}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
-    print("\n  1. Fine-tune an AI that is not fine-tuned\n  2. Back to main menu")
+    print("\n  [38;5;220m[1m1.[0m Fine-tune an AI that is not fine-tuned\n  [38;5;220m[1m2.[0m Back to main menu")
     action = ask_input("Select 1-2 [Enter = back]: ").strip()
     if action == "1":
         pending = [tp for tp in topics if not (json.loads((HOME / "topics" / tp / "project.json").read_text(encoding="utf-8", errors="ignore")).get("finetuned") if (HOME / "topics" / tp / "project.json").exists() else False)]
@@ -619,8 +619,8 @@ p{color:#d4d4d8}.bar{width:260px;height:4px;background:#27272a;margin:24px auto;
 
 def menu_account():
     email = account_email()
-    print(f"Account: {email or 'not signed in'}")
-    print("  1. Sign in with Google account (email)\n  2. Forget all API keys\n  3. Log out\n  4. Back")
+    print(f"\033[38;5;220m\033[1mAccount:\033[0m {email or 'not signed in'}")
+    print("  [38;5;220m[1m1.[0m Sign in with Google account (email)\n  [38;5;220m[1m2.[0m Forget all API keys\n  [38;5;220m[1m3.[0m Log out\n  [38;5;220m[1m4.[0m Back")
     choice = ask_input("Select 1-4 [Enter = back]: ").strip()
     if choice == "1":
         google_signin()
@@ -649,7 +649,7 @@ def menu():
         if not account_email() or account_email() == "guest@odin.local":
             sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
             startup()
-            print("  1. Sign in with Google  (recommended)\n  2. Continue without account")
+            print("  [38;5;220m[1m1.[0m Sign in with Google  (recommended)\n  [38;5;220m[1m2.[0m Continue without account")
             first = ask_input("Select 1-2 [Enter = 1]: ").strip()
             if first != "2":
                 menu_account()
@@ -677,7 +677,7 @@ def menu():
             elif choice == "6": print("Bye."); return
         except MenuExit:
             print("\nBack to main menu.")
-        else: print("Enter 1-6.")
+        else: print("Enter 1-[38;5;220m[1m6.[0m")
         print()
 
 
@@ -752,9 +752,9 @@ def kaggle_finetune():
     import getpass, stat
     cfg = load_config(); topic = cfg.get("topic", "general")
     print(f"{C['b']}Automatic Kaggle fine-tuning{C['reset']} for topic: {topic}")
-    print("  1. Small   ~30 min   200 examples, 1 epoch   quick test")
-    print("  2. Medium  ~1-2 hrs  1000 examples, 2 epochs  recommended")
-    print("  3. Large   ~3-5 hrs  3000 examples, 3 epochs  best quality")
+    print("  [38;5;220m[1m1.[0m Small   ~30 min   200 examples, 1 epoch   quick test")
+    print("  [38;5;220m[1m2.[0m Medium  ~1-2 hrs  1000 examples, 2 epochs  recommended")
+    print("  [38;5;220m[1m3.[0m Large   ~3-5 hrs  3000 examples, 3 epochs  best quality")
     choice = ask_input("Select 1-3 [Enter = 2]: ").strip() or "2"
     sizes = {"1": (200, 1), "2": (1000, 2), "3": (3000, 3)}
     limit, epochs = sizes.get(choice, sizes["2"])
