@@ -531,7 +531,18 @@ def list_ais():
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
         print(f"  {i}. {tp}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
-    ask_input("Press Enter to return to main menu: ")
+    print("\n  1. Fine-tune an AI that is not fine-tuned\n  2. Back to main menu")
+    action = ask_input("Select 1-2 [Enter = back]: ").strip()
+    if action == "1":
+        pending = [tp for tp in topics if not (json.loads((HOME / "topics" / tp / "project.json").read_text(encoding="utf-8", errors="ignore")).get("finetuned") if (HOME / "topics" / tp / "project.json").exists() else False)]
+        if not pending:
+            print("All your AIs are already fine-tuned."); return
+        for i, tp in enumerate(pending, 1):
+            print(f"  {i}. {tp}  {C['dim']}(not fine-tuned){C['reset']}")
+        pick = ask_input("Select AI number to fine-tune [Enter = first]: ").strip()
+        topic = pending[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(pending) else pending[0]
+        cfg = load_config(); cfg["topic"] = topic; save_config(cfg)
+        kaggle_finetune()
 
 def menu():
     while True:
