@@ -195,20 +195,11 @@ def ask(topic, question):
                              capture_output=True, text=True, timeout=300)
         return out.stdout.strip()
     if hits:
-        try:
-            ans = teacher(f"Answer the question directly. Use the context if relevant, otherwise use your own general knowledge. Never say the context does not contain the answer.\n\nContext:\n{context[:6000]}\n\nQuestion: {question}")
-        except Exception:
-            ans = None
-        if ans: return ans.strip()
         best = hits[0]["text"]
         sentences = re.split(r"(?<=[.!?])\s+", best.replace("\n", " "))
         qwords = set(re.findall(r"[a-z0-9]+", question.lower()))
         ranked = sorted(sentences, key=lambda s: -len(qwords & set(re.findall(r"[a-z0-9]+", s.lower()))))
         return " ".join(ranked[:3])[:800]
-    general = None
-    try: general = teacher(f"Answer briefly and correctly: {question}")
-    except Exception: pass
-    if general: return general
     return "No matching information in this topic yet. Add documents: odin rag add <file>, or rebuild with a Gemini/Groq key for automated training."
 
 def cmd_run(args):
