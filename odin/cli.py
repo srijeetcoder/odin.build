@@ -54,7 +54,7 @@ def load_config():
     return json.loads(config_path().read_text(encoding="utf-8", errors="ignore")) if config_path().exists() else {}
 def save_config(cfg):
     HOME.mkdir(parents=True, exist_ok=True)
-    config_path().write_text(json.dumps(cfg, indent=2, encoding="utf-8"))
+    config_path().write_text(json.dumps(cfg, indent=2))
 
 def download(model):
     dest = HOME / "models" / model["file"]
@@ -104,7 +104,7 @@ def rag_add(topic, paths):
         for c in chunks(read_doc(path)):
             data["chunks"].append({"source": Path(path).name, "text": c}); added += 1
     rag_file(topic).parent.mkdir(parents=True, exist_ok=True)
-    rag_file(topic).write_text(json.dumps(data, encoding="utf-8"))
+    rag_file(topic).write_text(json.dumps(data))
     print(f"{C['green']}Added {added} chunks{C['reset']} to topic '{topic}' (total {len(data['chunks'])})")
 
 def rag_search(topic, query, k=3):
@@ -215,7 +215,7 @@ def cmd_train_data(args):
         else:
             rows.append({"prompt": f"Explain this from {topic}: {ch['text'][:120]}...", "response": ch["text"][:1000]})
     out = HOME / "topics" / topic / "train.jsonl"
-    out.write_text("\n".join(json.dumps(r, encoding="utf-8") for r in rows) + "\n")
+    out.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     print(f"{C['green']}Wrote {len(rows)} training examples:{C['reset']} {out}")
     print("Use this for LoRA fine-tuning on a GPU machine/Kaggle, then merge and convert to GGUF.")
 
@@ -321,9 +321,9 @@ def auto_build(topic):
         folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
         (folder / "knowledge.md").write_text("\n\n".join(chunk_texts, encoding="utf-8"))
         data = {"topic": topic, "chunks": [{"source": "auto-training", "text": c} for c in chunk_texts]}
-        rag_file(topic).write_text(json.dumps(data, encoding="utf-8"))
-        (folder / "train.jsonl").write_text("\n".join(json.dumps(r, encoding="utf-8") for r in rows) + "\n")
-        (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts, encoding="utf-8"), "train_examples": len(rows)}, indent=2))
+        rag_file(topic).write_text(json.dumps(data))
+        (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2))
         return len(chunk_texts), len(rows)
     return spinner(f"Automated training '{topic}' (Gemini chunks + scrape + RAG)", work)
 
@@ -333,9 +333,9 @@ def auto_build_fallback(topic):
     chunk_texts = chunks(text) or [text]
     rows = [{"prompt": f"Explain {topic}", "response": chunk_texts[0][:1000]}]
     (folder / "knowledge.md").write_text(text, encoding="utf-8")
-    rag_file(topic).write_text(json.dumps({"topic": topic, "chunks": [{"source": "fallback", "text": c} for c in chunk_texts]}, encoding="utf-8"))
-    (folder / "train.jsonl").write_text("\n".join(json.dumps(r, encoding="utf-8") for r in rows) + "\n")
-    (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts, encoding="utf-8"), "train_examples": len(rows)}, indent=2))
+    rag_file(topic).write_text(json.dumps({"topic": topic, "chunks": [{"source": "fallback", "text": c} for c in chunk_texts]}))
+    (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2))
     return len(chunk_texts), len(rows)
 
 def show_strength_comparison(compat):
@@ -660,10 +660,10 @@ def kaggle_finetune():
         rows += rows[:limit - len(rows)]
     rows = rows[:limit]
     ds = HOME / "kaggle" / "data"; ds.mkdir(parents=True, exist_ok=True)
-    (ds / "train.jsonl").write_text("\n".join(json.dumps(r, encoding="utf-8") for r in rows) + "\n")
-    (ds / "dataset-metadata.json").write_text(json.dumps({"title": f"Odin {topic} training", "id": f"{username}/odin-{topic}-training", "licenses": [{"name": "CC0-1.0"}]}, indent=2, encoding="utf-8"))
+    (ds / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    (ds / "dataset-metadata.json").write_text(json.dumps({"title": f"Odin {topic} training", "id": f"{username}/odin-{topic}-training", "licenses": [{"name": "CC0-1.0"}]}, indent=2))
     kern = HOME / "kaggle" / "kernel"; kern.mkdir(parents=True, exist_ok=True)
-    (kern / "kernel-metadata.json").write_text(json.dumps({"id": f"{username}/odin-{topic}-finetune", "title": f"Odin {topic} finetune", "code_file": "train.py", "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True, "dataset_sources": [f"{username}/odin-{topic}-training"]}, indent=2, encoding="utf-8"))
+    (kern / "kernel-metadata.json").write_text(json.dumps({"id": f"{username}/odin-{topic}-finetune", "title": f"Odin {topic} finetune", "code_file": "train.py", "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True, "dataset_sources": [f"{username}/odin-{topic}-training"]}, indent=2))
     (kern / "train.py").write_text(TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs, encoding="utf-8")))
     env = dict(os.environ); env["KAGGLE_API_TOKEN"] = token
     def run(cmd):
