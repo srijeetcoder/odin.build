@@ -412,6 +412,10 @@ def menu_train():
     th.join()
     n_chunks, n_rows = result.get("v", (0, 0))
     save_config({"model": model["name"], "model_path": str(path), "topic": topic, "system": info})
+    proj_file = HOME / "topics" / topic / "project.json"
+    proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
+    proj.update({"model": model["name"], "finetuned": proj.get("finetuned", False)})
+    proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
     print(f"\n{C['green']}Your AI is ready.{C['reset']} Topic: {topic} | knowledge chunks: {n_chunks} | training examples: {n_rows}")
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
     print(spinner("Running automatic test", lambda: judge_report(topic, model["name"])))
@@ -431,7 +435,11 @@ def menu_test():
         print("No AI built yet. Choose option 1 first."); return
     print("Your AIs on this PC:")
     for i, tp in enumerate(topics, 1):
-        print(f"  {i}. {tp}  {C['dim']}(trained on topic: {tp}){C['reset']}")
+        proj_file = HOME / "topics" / tp / "project.json"
+        proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
+        status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
+        print(f"  {i}. {tp}")
+        print(f"     {C['dim']}Model: {proj.get('model', 'unknown')} | Topic: {tp} | Status: {status}{C['reset']}")
     print(f"{C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
     choice = ask_input("Select AI number [Enter = current]: ").strip()
     topic = topics[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(topics) else cfg.get("topic", topics[0])
