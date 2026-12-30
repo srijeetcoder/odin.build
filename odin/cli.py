@@ -605,7 +605,7 @@ def menu():
         if not account_email():
             sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
             startup()
-            print("  1. Sign in with Google\n  2. Continue without account")
+            print("  1. Sign in with Google  (recommended)\n  2. Continue without account")
             first = ask_input("Select 1-2 [Enter = 1]: ").strip()
             if first != "2":
                 menu_account()
