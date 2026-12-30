@@ -569,23 +569,34 @@ def google_signin():
         def log_message(self, *a): pass
         def do_GET(self):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            token = (qs.get("id_token") or [""])[0]
-            if token:
-                try:
-                    payload = token.split(".")[1]; payload += "=" * (-len(payload) % 4)
-                    result["email"] = json.loads(base64.urlsafe_b64decode(payload)).get("email", "")
-                except Exception: pass
+            token = (qs.get("code") or [""])[0]
+            result["code"] = token
+            pass
             body = b"<h2>Signed in to ODIN CLI. You can close this tab.</h2>"
             self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(body)
     server = HTTPServer(("127.0.0.1", 8766), Handler); server.timeout = 180
     redirect = "http://127.0.0.1:8766/callback"
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
-        "client_id": client_id, "redirect_uri": redirect, "response_type": "id_token",
-        "scope": "openid email", "nonce": secrets.token_urlsafe(16)})
+        "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": "openid email"})
     print("Opening Google sign-in in your browser...")
     webbrowser.open(url)
     print("Waiting for sign-in to finish in the browser...")
     server.handle_request(); server.server_close()
+    if result.get("code"):
+        secret_file = HOME / "google_client_secret"
+        secret = secret_file.read_text(encoding="utf-8", errors="ignore").strip() if secret_file.exists() else ""
+        if not secret:
+            secret = ask_secret("Google client secret (one-time, from Cloud Console > Clients): ")
+            HOME.mkdir(parents=True, exist_ok=True); secret_file.write_text(secret, encoding="utf-8")
+        try:
+            data = urllib.parse.urlencode({"code": result["code"], "client_id": client_id, "client_secret": secret,
+                "redirect_uri": redirect, "grant_type": "authorization_code"}).encode()
+            with urllib.request.urlopen("https://oauth2.googleapis.com/token", data=data, timeout=30) as r:
+                tok = json.loads(r.read().decode())
+            payload = tok["id_token"].split(".")[1]; payload += "=" * (-len(payload) % 4)
+            result["email"] = json.loads(base64.urlsafe_b64decode(payload)).get("email", "")
+        except Exception as e:
+            print(f"Sign-in exchange failed: {e}")
     if result.get("email"):
         HOME.mkdir(parents=True, exist_ok=True)
         (HOME / "account.json").write_text(json.dumps({"email": result["email"]}, indent=2), encoding="utf-8")
