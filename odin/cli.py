@@ -263,27 +263,41 @@ def wiki_topic(topic):
         return ""
 
 def auto_build(topic):
-    """Topic in, everything else automatic: knowledge doc, RAG, training data."""
+    """Clay is the pretrained base model. Gemini/Groq in ONE call fetches relevant
+    knowledge chunks + training Q&A, internet scrape adds more, RAG feeds the AI."""
     def work():
-        text = teacher(f"Write a clear, factual study document about '{topic}' with headings: overview, key concepts, examples, common mistakes, summary. About 1200 words.") or wiki_topic(topic)
-        if not text:
-            text = f"{topic}: knowledge will grow as you add documents with odin rag add."
-        folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
-        (folder / "knowledge.md").write_text(text)
-        data = {"topic": topic, "chunks": [{"source": "auto-knowledge", "text": c} for c in chunks(text)]}
-        rag_file(topic).write_text(json.dumps(data))
-        rows = []
-        qa = teacher(f"Create 20 question-answer pairs about '{topic}' from this text. Format Q: ... A: ...\n\n{text[:4000]}")
-        if qa:
-            for block in re.split(r"\nQ:\s*", qa):
+        # 1) internet scrape, no API limit used
+        scraped = wiki_topic(topic) or ""
+        # 2) ONE teacher call: lots of chunks + training data, limit-friendly
+        big = teacher(
+            f"You are training a small local AI on the topic '{topic}'. In ONE response give:\n"
+            "PART 1: 25 short factual knowledge chunks, each starting with 'CHUNK:' covering overview, "
+            "key concepts, examples, formulas/facts, common mistakes, exam-style points.\n"
+            "PART 2: 50 training pairs, each 'Q: ...' then 'A: ...' with clear answers.\n"
+            f"Use this scraped context if useful:\n{scraped[:3000]}")
+        chunk_texts, rows = [], []
+        if big:
+            for part in re.split(r"CHUNK:\s*", big):
+                part = part.strip()
+                if len(part) > 40 and not part.startswith("PART"):
+                    chunk_texts.append(part[:1200])
+            for block in re.split(r"\nQ:\s*", big):
                 m = re.match(r"(.+?)\nA:\s*(.+)", block, re.S)
-                if m: rows.append({"prompt": m.group(1).strip(), "response": m.group(2).strip()})
+                if m: rows.append({"prompt": m.group(1).strip()[:300], "response": m.group(2).strip()[:1000]})
+        if scraped:
+            chunk_texts += chunks(scraped)
+        if not chunk_texts:
+            chunk_texts = [f"{topic}: add documents with odin rag add, or give a Gemini/Groq key for automatic training."]
         if not rows:
-            rows = [{"prompt": f"Explain {topic}", "response": text[:1000]}]
+            rows = [{"prompt": f"Explain {topic}", "response": chunk_texts[0][:1000]}]
+        folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
+        (folder / "knowledge.md").write_text("\n\n".join(chunk_texts))
+        data = {"topic": topic, "chunks": [{"source": "auto-training", "text": c} for c in chunk_texts]}
+        rag_file(topic).write_text(json.dumps(data))
         (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-        (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(data["chunks"]), "train_examples": len(rows)}, indent=2))
-        return len(data["chunks"]), len(rows)
-    return spinner(f"Building your '{topic}' AI (knowledge + RAG + training data)", work)
+        (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2))
+        return len(chunk_texts), len(rows)
+    return spinner(f"Automated training '{topic}' (Gemini chunks + scrape + RAG)", work)
 
 def menu_train():
     info = system_info(); ram = info["ram_gb"] or 4
@@ -311,6 +325,9 @@ def menu_train():
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
     print(spinner("Running automatic test", lambda: judge_report(topic, model["name"])))
     print("Test it from menu option 3, or: odin ask \"your question\"")
+    ft = ask_input("Fine-tune now on Kaggle GPU? 1 = yes, automatic  2 = later [Enter = later]: ").strip()
+    if ft == "1":
+        kaggle_finetune()
 
 def menu_test():
     cfg = load_config(); topic = cfg.get("topic")
