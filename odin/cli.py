@@ -7,6 +7,23 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 HOME = Path.home() / ".odin"
+def account_email():
+    f = HOME / "account.json"
+    if f.exists():
+        try: return json.loads(f.read_text(encoding="utf-8", errors="ignore")).get("email", "")
+        except Exception: return ""
+    return ""
+def account_dir():
+    email = account_email()
+    d = HOME / "accounts" / (email.replace("@", "_at_").replace(".", "_") if email else "default")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+def key_path(name):
+    # migrate old flat key files into account folder
+    new = account_dir() / name; old = HOME / name
+    if old.exists() and not new.exists():
+        new.write_text(old.read_text(encoding="utf-8", errors="ignore"), encoding="utf-8")
+    return new
 MODELS = [
     {"key": "1", "name": "Qwen3 0.6B", "file": "Qwen3-0.6B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "ram_gb": 2, "size": "~640 MB", "note": "Weakest laptop, fastest"},
     {"key": "2", "name": "Llama 3.2 1B Instruct", "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "note": "Best for 4 GB RAM, no GPU"},
@@ -120,8 +137,8 @@ def rag_search(topic, query, k=3):
 
 def teacher(prompt):
     """Optional: Gemini/Groq only if user set a key. Odin works without it."""
-    if not os.getenv("GEMINI_API_KEY") and (HOME / "teacher_key").exists():
-        os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
+    if not os.getenv("GEMINI_API_KEY") and key_path("teacher_key").exists():
+        os.environ["GEMINI_API_KEY"] = key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
     if os.getenv("GEMINI_API_KEY"):
         last_err = None
         models = []
@@ -356,21 +373,21 @@ def menu_train():
     info = system_info(); ram = info["ram_gb"] or 4
     print(f"\nSystem: {info['os']} | RAM {ram} GB | cores {info['cores']} | GPU {'yes' if info['gpu'] else 'no'}")
     import getpass
-    if (HOME / "teacher_key").exists() and (HOME / "teacher_key").read_text(encoding="utf-8", errors="ignore").strip():
-        os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
+    if key_path("teacher_key").exists() and key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip():
+        os.environ["GEMINI_API_KEY"] = key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
         print("Saved teacher API key found: " + "*" * 24)
         print("  1. Use saved key\n  2. Change API key")
         change = ask_input("Select 1-2 [Enter = use saved]: ").strip()
         if change == "2":
             key = getpass.getpass("New API key: ").strip()
             if key:
-                (HOME / "teacher_key").write_text(key, encoding="utf-8"); os.environ["GEMINI_API_KEY"] = key
+                key_path("teacher_key").write_text(key, encoding="utf-8"); os.environ["GEMINI_API_KEY"] = key
                 print("API key updated: " + "*" * min(len(key), 24))
     else:
         print("Teacher API key first (Gemini/Groq) for automated training. Enter to skip, fallback works.")
         key = getpass.getpass("API key [Enter = skip]: ").strip()
         if key:
-            HOME.mkdir(parents=True, exist_ok=True); (HOME / "teacher_key").write_text(key, encoding="utf-8")
+            HOME.mkdir(parents=True, exist_ok=True); key_path("teacher_key").write_text(key, encoding="utf-8")
             os.environ["GEMINI_API_KEY"] = key; print("Teacher key saved locally only: " + "*" * min(len(key), 24))
     topic_raw = ask_input("Topic for your AI (any length, write the full idea): ").strip() or "general"
     # Gemini shortens topic, fallback slug
@@ -544,6 +561,24 @@ def list_ais():
         cfg = load_config(); cfg["topic"] = topic; save_config(cfg)
         kaggle_finetune()
 
+def menu_account():
+    email = account_email()
+    print(f"Account: {email or 'not signed in'}")
+    print("  1. Sign in with Google account (email)\n  2. Forget all API keys\n  3. Back")
+    choice = ask_input("Select 1-3 [Enter = back]: ").strip()
+    if choice == "1":
+        email = ask_input("Google account email: ").strip()
+        if "@" in email:
+            HOME.mkdir(parents=True, exist_ok=True)
+            (HOME / "account.json").write_text(json.dumps({"email": email}, indent=2), encoding="utf-8")
+            account_dir()
+            print(f"Signed in as {email}. API keys will be stored under this account on this PC.")
+    elif choice == "2":
+        for name in ["teacher_key", "kaggle_token"]:
+            f = key_path(name)
+            if f.exists(): f.unlink()
+        print("All API keys forgotten for this account.")
+
 def menu():
     while True:
         sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
@@ -552,17 +587,19 @@ def menu():
         print(f"  \033[38;5;45m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
         print(f"  \033[38;5;39m{C['b']}3.{C['reset']} Test your AI")
         print(f"  \033[38;5;33m{C['b']}4.{C['reset']} My AIs (model, topic, fine-tuned status)")
-        print(f"  \033[38;5;27m{C['b']}5.{C['reset']} Exit")
-        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-5:{C['reset']} ").strip()
+        print(f"  \033[38;5;39m{C['b']}5.{C['reset']} Account (Google sign-in, API keys)")
+        print(f"  \033[38;5;27m{C['b']}6.{C['reset']} Exit")
+        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-6:{C['reset']} ").strip()
         try:
             if choice == "1": menu_train()
             elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
             elif choice == "3": menu_test()
             elif choice == "4": list_ais()
-            elif choice == "5": print("Bye."); return
+            elif choice == "5": menu_account()
+            elif choice == "6": print("Bye."); return
         except MenuExit:
             print("\nBack to main menu.")
-        else: print("Enter 1, 2, 3, 4 or 5.")
+        else: print("Enter 1-6.")
         print()
 
 
@@ -644,7 +681,7 @@ def kaggle_finetune():
     sizes = {"1": (200, 1), "2": (1000, 2), "3": (3000, 3)}
     limit, epochs = sizes.get(choice, sizes["2"])
     username = ask_input("Kaggle username: ").strip()
-    token_file = HOME / "kaggle_token"
+    token_file = key_path("kaggle_token")
     if token_file.exists():
         token = token_file.read_text(encoding="utf-8", errors="ignore").strip(); print("Using saved Kaggle token.")
     else:
@@ -711,7 +748,7 @@ def cmd_force(auto=False):
             if shutil.which(cmd[0]):
                 subprocess.run(cmd); break
     check("llama.cpp available (generated answers)", bool(shutil.which("llama-cli") or shutil.which("llama")), fix_llama if auto else None)
-    check("Kaggle token saved (fine-tuning)", (HOME / "kaggle_token").exists())
+    check("Kaggle token saved (fine-tuning)", (key_path("kaggle_token")).exists())
     check("Teacher API key set (optional)", bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY")))
     # code self-check
     try:
