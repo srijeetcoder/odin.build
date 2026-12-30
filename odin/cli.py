@@ -137,6 +137,9 @@ def teacher(prompt):
     return None
 
 def ask(topic, question):
+    q = question.strip().lower().strip("?!.")
+    if q in {"hi", "hello", "hey", "hii", "namaste"}:
+        return f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}."
     hits = rag_search(topic, question)
     context = "\n\n".join(f"[{h['source']}] {h['text']}" for h in hits)
     cfg = load_config()
@@ -150,7 +153,11 @@ def ask(topic, question):
     if hits:
         return "From your documents:\n\n" + "\n\n".join(f"- ({h['source']}) {h['text'][:500]}" for h in hits) + \
                "\n\n[No local model found. Run menu option 1, Make your own AI, to download one. Showing document answer only.: install llama.cpp and run `odin run` to download a model for generated answers.]"
-    return "No matching information in this topic yet. Add documents: odin rag add <file>"
+    general = None
+    try: general = teacher(f"Answer briefly and correctly: {question}")
+    except Exception: pass
+    if general: return general
+    return "No matching information in this topic yet. Add documents: odin rag add <file>, or rebuild with a Gemini/Groq key for automated training."
 
 def cmd_run(args):
     banner()
@@ -394,7 +401,10 @@ def menu_test():
     while True:
         q = ask_input("You: ").strip()
         if q.lower() in {"exit", "quit", ""}: break
-        print(f"\nOdin: {ask(topic, q)}\n")
+        os.system("cls" if os.name == "nt" else "clear")
+        print(f"{C['cyan']}{C['b']}You:{C['reset']} {q}\n")
+        print(f"{C['green']}{C['b']}Odin:{C['reset']} {ask(topic, q)}\n")
+        print(f"{C['dim']}Type exit to return to main menu.{C['reset']}")
 
 def box(title, lines):
     width = max(len(title) + 4, max((len(l) for l in lines), default=0) + 4, 56)
