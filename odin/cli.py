@@ -115,6 +115,8 @@ def rag_search(topic, query, k=3):
 
 def teacher(prompt):
     """Optional: Gemini/Groq only if user set a key. Odin works without it."""
+    if not os.getenv("GEMINI_API_KEY") and (HOME / "teacher_key").exists():
+        os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text().strip()
     if os.getenv("GEMINI_API_KEY"):
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
             data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode(),
@@ -241,6 +243,7 @@ def main():
 # --- Simplified Odin menu (odin with no arguments) ---
 import itertools, threading, time, urllib.parse
 def spinner(msg, fn):
+    msg = msg[:60] + ("..." if len(msg) > 60 else "")
     stop = threading.Event()
     def spin():
         for ch in itertools.cycle(["🕷  ", " 🕷 ", "  🕷", " 🕷 "]):
@@ -292,7 +295,15 @@ def menu_train():
         print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{C['reset']}")
     choice = ask_input("Select model number [Enter = recommended]: ").strip()
     model = compat[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(compat) else rec
-    topic = ask_input("Topic for your AI: ").strip().lower().replace(" ", "-") or "general"
+    topic_raw = ask_input("Topic for your AI: ").strip() or "general"
+    topic = re.sub(r"[^a-z0-9]+", "-", topic_raw.lower()).strip("-")[:48].strip("-") or "general"
+    print("Optional teacher API key for richer knowledge (Gemini/Groq). Enter to skip, works without it.")
+    key = ask_input("API key [Enter = skip]: ").strip()
+    if key:
+        HOME.mkdir(parents=True, exist_ok=True)
+        (HOME / "teacher_key").write_text(key)
+        os.environ["GEMINI_API_KEY"] = key
+        print("Teacher key saved locally only.")
     path = spinner(f"Downloading {model['name']}", lambda: download(model))
     n_chunks, n_rows = auto_build(topic)
     save_config({"model": model["name"], "model_path": str(path), "topic": topic, "system": info})
