@@ -494,12 +494,12 @@ def logo():
     blues = ["\033[38;5;27m", "\033[38;5;33m", "\033[38;5;39m", "\033[38;5;45m", "\033[38;5;51m", "\033[38;5;87m"]
     lines = ["   ██████╗ ██████╗ ██╗███╗   ██╗","  ██╔═══██╗██╔══██╗██║████╗  ██║","  ██║   ██║██║  ██║██║██╔██╗ ██║","  ██║   ██║██║  ██║██║██║╚██╗██║","  ╚██████╔╝██████╔╝██║██║ ╚████║","   ╚═════╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝"]
     left = [f"{c}{C['b']}{l}{C['reset']}" for c, l in zip(blues, lines)]
-    left.append(f"  \033[38;5;87mmake your own AI{C['reset']}")
     print()
     for l in left:
         print(l)
     if os.getenv("WT_SESSION") or os.getenv("TERM_PROGRAM") in {"WezTerm", "ghostty"}:
         sys.stdout.write("  " + SPEAR_SIXEL + "\n"); sys.stdout.flush()
+    print(f"  \033[38;5;87mmake your own AI{C['reset']}")
     # fallback for old terminals: ODIN only, nothing else
 
 def startup():
