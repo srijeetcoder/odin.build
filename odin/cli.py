@@ -142,7 +142,7 @@ def ask(topic, question):
         return out.stdout.strip()
     if hits:
         return "From your documents:\n\n" + "\n\n".join(f"- ({h['source']}) {h['text'][:500]}" for h in hits) + \
-               "\n\n[Local model not running yet: install llama.cpp and run `odin run` to download a model for generated answers.]"
+               "\n\n[No local model found. Run menu option 1, Make your own AI, to download one. Showing document answer only.: install llama.cpp and run `odin run` to download a model for generated answers.]"
     return "No matching information in this topic yet. Add documents: odin rag add <file>"
 
 def cmd_run(args):
@@ -203,23 +203,12 @@ def cmd_serve(args):
     host=getattr(args,"host","127.0.0.1")
     print(f"Odin API on http://{host}:{args.port}  POST /ask {{\"question\": \"...\"}}")
     print("Type exit and press Enter to return to main menu.")
-    server = HTTPServer((host, args.port), H); server.timeout = 0.5
-    buf = ""
+    from threading import Thread
+    server = HTTPServer((host, args.port), H)
+    Thread(target=server.serve_forever, daemon=True).start()
     while True:
-        server.handle_request()
-        try:
-            import msvcrt
-            while msvcrt.kbhit():
-                ch = msvcrt.getwch()
-                if ch in "\r\n":
-                    print()
-                    if buf.strip().lower() in {"exit", "quit"}:
-                        server.server_close(); raise MenuExit()
-                    buf = ""
-                else:
-                    buf += ch; sys.stdout.write(ch); sys.stdout.flush()
-        except ImportError:
-            pass
+        if ask_input("").strip().lower() in {"exit", "quit"}:
+            server.shutdown(); raise MenuExit()
 
 def main():
     p = argparse.ArgumentParser(prog="odin", description="Build your own local AI from the terminal")
