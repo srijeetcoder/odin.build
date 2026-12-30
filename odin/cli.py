@@ -498,10 +498,8 @@ def logo():
     print()
     for l in left:
         print(l)
-    if os.getenv("WT_SESSION") or os.getenv("TERM_PROGRAM") in {"WezTerm", "ghostty"}:
-        # spear on the side of ODIN: move up beside logo, print image, come back down
-        sys.stdout.write("\033[7A\033[33C" + SPEAR_SIXEL + "\033[1B\r")
-        sys.stdout.flush()
+    # spear flat under ODIN, no gap, like a line
+    print(f"  \033[38;5;220m◆\033[38;5;51m━━━━━━━━━━━━━━━━━━━━━━\033[38;5;220m▶{C['reset']}")
     # fallback for old terminals: ODIN only, nothing else
 
 def startup():
