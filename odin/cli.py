@@ -439,7 +439,7 @@ def menu_test():
         proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
         print(f"  {i}. {tp}")
-        print(f"     {C['dim']}Model: {proj.get('model', 'unknown')} | Topic: {tp} | Status: {status}{C['reset']}")
+        print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
     print(f"{C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
     choice = ask_input("Select AI number [Enter = current]: ").strip()
     topic = topics[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(topics) else cfg.get("topic", topics[0])
@@ -519,6 +519,20 @@ def show_help():
         "odin system             system info + recommended model",
     ])
 
+def list_ais():
+    cfg = load_config()
+    topics = [d.name for d in (HOME / "topics").iterdir() if d.is_dir()] if (HOME / "topics").exists() else []
+    if not topics:
+        print("No AI built yet. Choose option 1 first."); return
+    print("Your AIs on this PC:")
+    for i, tp in enumerate(topics, 1):
+        proj_file = HOME / "topics" / tp / "project.json"
+        proj = json.loads(proj_file.read_text(encoding="utf-8", errors="ignore")) if proj_file.exists() else {}
+        status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
+        print(f"  {i}. {tp}")
+        print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
+    ask_input("Press Enter to return to main menu: ")
+
 def menu():
     while True:
         sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
@@ -526,16 +540,18 @@ def menu():
         print(f"  \033[38;5;51m{C['b']}1.{C['reset']} Make your own AI")
         print(f"  \033[38;5;45m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
         print(f"  \033[38;5;39m{C['b']}3.{C['reset']} Test your AI")
-        print(f"  \033[38;5;33m{C['b']}4.{C['reset']} Exit")
-        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-4:{C['reset']} ").strip()
+        print(f"  \033[38;5;33m{C['b']}4.{C['reset']} My AIs (model, topic, fine-tuned status)")
+        print(f"  \033[38;5;27m{C['b']}5.{C['reset']} Exit")
+        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-5:{C['reset']} ").strip()
         try:
             if choice == "1": menu_train()
             elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
             elif choice == "3": menu_test()
-            elif choice == "4": print("Bye."); return
+            elif choice == "4": list_ais()
+            elif choice == "5": print("Bye."); return
         except MenuExit:
             print("\nBack to main menu.")
-        else: print("Enter 1, 2, 3 or 4.")
+        else: print("Enter 1, 2, 3, 4 or 5.")
         print()
 
 
