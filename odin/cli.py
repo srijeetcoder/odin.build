@@ -201,6 +201,17 @@ def teacher(prompt):
             print("\033[38;5;214mOpenRouter unavailable.\033[0m")
     return None
 
+def find_llama():
+    found = shutil.which("llama-cli") or shutil.which("llama")
+    if found: return found
+    roots = [Path.home() / "AppData/Local/Microsoft/WinGet/Packages", Path("C:/Program Files/llama.cpp"), Path.home() / ".odin"]
+    for root in roots:
+        if root.exists():
+            for exe in root.rglob("llama-cli.exe"):
+                return str(exe)
+    return None
+
+
 def ask(topic, question):
     q = question.strip().lower().strip("?!.")
     if q in {"hi", "hello", "hey", "hii", "namaste"}:
@@ -209,7 +220,7 @@ def ask(topic, question):
     context = "\n\n".join(f"[{h['source']}] {h['text']}" for h in hits)
     cfg = load_config()
     model_path = cfg.get("model_path")
-    llama = shutil.which("llama-cli") or shutil.which("llama")
+    llama = find_llama()
     if model_path and Path(model_path).exists() and llama:
         prompt = f"You are a helpful AI. Use the context if relevant, otherwise use your own general knowledge. Answer directly.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
         out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "300", "--no-display-prompt"],
@@ -235,7 +246,7 @@ def cmd_run(args):
     choice = ask_input("\nEnter 1-4 [Enter = recommended]: ").strip() or rec["key"]
     model = next((m for m in MODELS if m["key"] == choice), rec)
     topic = ask_input("What topic should your AI know? (e.g. physics, my-notes): ").strip().lower().replace(" ", "-") or "general"
-    if not (shutil.which("llama-cli") or shutil.which("llama")):
+    if not find_llama():
         print("Installing llama.cpp so your AI can generate answers...")
         for cmd in (["winget", "install", "-e", "--id", "ggml.llamacpp", "--accept-source-agreements", "--accept-package-agreements"], ["brew", "install", "llama.cpp"]):
             if shutil.which(cmd[0]):
@@ -482,7 +493,7 @@ def menu_train():
         kaggle_finetune()
 
 def ensure_llama():
-    if not (shutil.which("llama-cli") or shutil.which("llama")):
+    if not find_llama():
         print("Installing llama.cpp so your AI can generate answers...")
         for cmd in (["winget", "install", "-e", "--id", "ggml.llamacpp", "--accept-source-agreements", "--accept-package-agreements"], ["brew", "install", "llama.cpp"]):
             if shutil.which(cmd[0]):
