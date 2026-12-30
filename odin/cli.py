@@ -178,7 +178,7 @@ def teacher(prompt):
         try:
             req = urllib.request.Request("https://api.groq.com/openai/v1/models", headers=headers)
             listing = json.load(urllib.request.urlopen(req, timeout=20))
-            found = [m["id"] for m in listing.get("data", []) if "whisper" not in m["id"] and "guard" not in m["id"]]
+            found = [m["id"] for m in listing.get("data", []) if "whisper" not in m["id"] and "guard" not in m["id"] and "orpheus" not in m["id"] and "tts" not in m["id"]]
             if found: models = found
         except Exception:
             pass
@@ -480,6 +480,13 @@ def menu_train():
     ft = ask_input("Select 1-2 [Enter = later]: ").strip()
     if ft == "1":
         kaggle_finetune()
+
+def ensure_llama():
+    if not (shutil.which("llama-cli") or shutil.which("llama")):
+        print("Installing llama.cpp so your AI can generate answers...")
+        for cmd in (["winget", "install", "-e", "--id", "ggml.llamacpp", "--accept-source-agreements", "--accept-package-agreements"], ["brew", "install", "llama.cpp"]):
+            if shutil.which(cmd[0]):
+                subprocess.run(cmd); break
 
 def menu_test():
     cfg = load_config()
