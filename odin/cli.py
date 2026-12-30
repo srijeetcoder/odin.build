@@ -14,6 +14,14 @@ MODELS = [
 ]
 C = {"b": "\033[1m", "cyan": "\033[96m", "green": "\033[92m", "dim": "\033[2m", "reset": "\033[0m"}
 
+
+class MenuExit(Exception): pass
+def ask_input(prompt=""):
+    v = input(prompt)
+    if v.strip().lower() in {"exit", "quit", "/exit", "/quit"}:
+        raise MenuExit()
+    return v
+
 def banner():
     print(f"{C['cyan']}{C['b']}\n  ODIN{C['reset']}  build your own local AI\n  {C['dim']}offline - no GPU - no API key needed{C['reset']}\n")
 
@@ -145,9 +153,9 @@ def cmd_run(args):
     for m in MODELS:
         mark = " <- recommended" if m is rec else ""
         print(f"  {m['key']}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{mark}{C['reset']}")
-    choice = input("\nEnter 1-4 [Enter = recommended]: ").strip() or rec["key"]
+    choice = ask_input("\nEnter 1-4 [Enter = recommended]: ").strip() or rec["key"]
     model = next((m for m in MODELS if m["key"] == choice), rec)
-    topic = input("What topic should your AI know? (e.g. physics, my-notes): ").strip().lower().replace(" ", "-") or "general"
+    topic = ask_input("What topic should your AI know? (e.g. physics, my-notes): ").strip().lower().replace(" ", "-") or "general"
     path = download(model)
     cfg = {"model": model["name"], "model_path": str(path), "topic": topic, "system": info}
     save_config(cfg)
@@ -273,9 +281,9 @@ def menu_train():
     print(f"{C['b']}Models that fit your system:{C['reset']}")
     for i, m in enumerate(compat, 1):
         print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{C['reset']}")
-    choice = input("Select model number [Enter = recommended]: ").strip()
+    choice = ask_input("Select model number [Enter = recommended]: ").strip()
     model = compat[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(compat) else rec
-    topic = input("Topic for your AI: ").strip().lower().replace(" ", "-") or "general"
+    topic = ask_input("Topic for your AI: ").strip().lower().replace(" ", "-") or "general"
     path = spinner(f"Downloading {model['name']}", lambda: download(model))
     n_chunks, n_rows = auto_build(topic)
     save_config({"model": model["name"], "model_path": str(path), "topic": topic, "system": info})
@@ -292,7 +300,7 @@ def menu_test():
     time.sleep(0.6)
     print("Type your question. Type exit to stop.\n")
     while True:
-        q = input("You: ").strip()
+        q = ask_input("You: ").strip()
         if q.lower() in {"exit", "quit", ""}: break
         print(f"\nOdin: {ask(topic, q)}\n")
 
@@ -358,11 +366,14 @@ def menu():
         print(f"  \033[38;5;45m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
         print(f"  \033[38;5;39m{C['b']}3.{C['reset']} Test your AI")
         print(f"  \033[38;5;33m{C['b']}4.{C['reset']} Exit")
-        choice = input(f"\n{C['cyan']}{C['b']}❯ Select 1-4:{C['reset']} ").strip()
-        if choice == "1": menu_train()
-        elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
-        elif choice == "3": menu_test()
-        elif choice == "4": print("Bye."); return
+        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-4:{C['reset']} ").strip()
+        try:
+            if choice == "1": menu_train()
+            elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
+            elif choice == "3": menu_test()
+            elif choice == "4": print("Bye."); return
+        except MenuExit:
+            print("\nBack to main menu.")
         else: print("Enter 1, 2, 3 or 4.")
         print()
 
@@ -441,10 +452,10 @@ def kaggle_finetune():
     print("  1. Small   ~30 min   200 examples, 1 epoch   quick test")
     print("  2. Medium  ~1-2 hrs  1000 examples, 2 epochs  recommended")
     print("  3. Large   ~3-5 hrs  3000 examples, 3 epochs  best quality")
-    choice = input("Select 1-3 [Enter = 2]: ").strip() or "2"
+    choice = ask_input("Select 1-3 [Enter = 2]: ").strip() or "2"
     sizes = {"1": (200, 1), "2": (1000, 2), "3": (3000, 3)}
     limit, epochs = sizes.get(choice, sizes["2"])
-    username = input("Kaggle username: ").strip()
+    username = ask_input("Kaggle username: ").strip()
     token_file = HOME / "kaggle_token"
     if token_file.exists():
         token = token_file.read_text().strip(); print("Using saved Kaggle token.")
