@@ -524,7 +524,7 @@ def menu_test():
     print("  [38;5;220m[1m1.[0m Ask yourself\n  [38;5;220m[1m2.[0m Automated test (Gemini asks random questions and evaluates)")
     mode = ask_input("Select 1-2 [Enter = 1]: ").strip()
     if mode == "2":
-        qs = teacher(f"Ask 5 random test questions about '{topic}', one per line, numbered.")
+        qs = teacher(f"A student built a local AI about this topic: '{topic}'. Ask 5 fair conceptual questions a hackathon judge would ask about the topic itself, not about a library or tool. One per line, numbered. No other text.")
         questions = [re.sub(r"^\d+[.)]\s*", "", l).strip() for l in (qs or "").splitlines() if l.strip()][:5] or [f"Explain {topic}", f"Give an example of {topic}"]
         transcript = ""
         for q in questions:
