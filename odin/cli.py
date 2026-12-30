@@ -508,6 +508,7 @@ def startup():
     box("✦ Welcome to Odin", [
         "Make your own AI. Offline. No GPU. No API key.",
         "",
+        f"Account: {account_email() or 'not signed in'}",
         f"Model: {cfg.get('model', 'not selected yet')}   Topic: {cfg.get('topic', 'none')}",
         f"System: {info['os']} · RAM {info['ram_gb']} GB · cores {info['cores']} · GPU {'yes' if info['gpu'] else 'no'}",
         "",
@@ -578,8 +579,8 @@ def google_signin():
 def menu_account():
     email = account_email()
     print(f"Account: {email or 'not signed in'}")
-    print("  1. Sign in with Google account (email)\n  2. Forget all API keys\n  3. Back")
-    choice = ask_input("Select 1-3 [Enter = back]: ").strip()
+    print("  1. Sign in with Google account (email)\n  2. Forget all API keys\n  3. Log out\n  4. Back")
+    choice = ask_input("Select 1-4 [Enter = back]: ").strip()
     if choice == "1":
         google_signin()
         email = account_email()
@@ -592,6 +593,10 @@ def menu_account():
             (HOME / "account.json").write_text(json.dumps({"email": email}, indent=2), encoding="utf-8")
             account_dir()
             print(f"Signed in as {email}. API keys will be stored under this account on this PC.")
+    elif choice == "3":
+        f = HOME / "account.json"
+        if f.exists(): f.unlink()
+        print("Logged out. Sign-in screen will show next time.")
     elif choice == "2":
         for name in ["teacher_key", "kaggle_token"]:
             f = key_path(name)
@@ -600,7 +605,7 @@ def menu_account():
 
 def menu():
     while True:
-        if not account_email():
+        if not account_email() or account_email() == "guest@odin.local":
             sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
             startup()
             print("  1. Sign in with Google  (recommended)\n  2. Continue without account")
