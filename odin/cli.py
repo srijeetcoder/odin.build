@@ -505,8 +505,6 @@ def menu():
     while True:
         os.system("cls" if os.name == "nt" else "clear")
         startup()
-        rows = shutil.get_terminal_size().lines
-        sys.stdout.write(f"\033[20;{rows}r\033[20;1H"); sys.stdout.flush()
         print(f"  \033[38;5;51m{C['b']}1.{C['reset']} Make your own AI")
         print(f"  \033[38;5;45m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
         print(f"  \033[38;5;39m{C['b']}3.{C['reset']} Test your AI")
@@ -516,7 +514,7 @@ def menu():
             if choice == "1": menu_train()
             elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
             elif choice == "3": menu_test()
-            elif choice == "4": sys.stdout.write("\033[r"); print("Bye."); return
+            elif choice == "4": print("Bye."); return
         except MenuExit:
             print("\nBack to main menu.")
         else: print("Enter 1, 2, 3 or 4.")
