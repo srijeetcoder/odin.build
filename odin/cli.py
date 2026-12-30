@@ -201,6 +201,7 @@ def main():
     a = sub.add_parser("ask", help="ask your local AI"); a.add_argument("question", nargs="+"); a.add_argument("--topic")
     r = sub.add_parser("rag", help="manage topic documents"); r.add_argument("action", choices=["add", "search"]); r.add_argument("files", nargs="+"); r.add_argument("--topic")
     t = sub.add_parser("train-data", help="generate LoRA training data from your documents"); t.add_argument("--topic"); t.add_argument("--limit", type=int, default=100); t.add_argument("--teacher", action="store_true", help="use Gemini/Groq key if set")
+    sub.add_parser("force", help="full AI + code self-debug with auto-fix")
     f = sub.add_parser("fine-tune", help="expand training data for a topic/project path"); f.add_argument("path", nargs="?", default="")
     s = sub.add_parser("serve", help="local HTTP API for frontend integration"); s.add_argument("--port", type=int, default=8765); s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to allow other devices on same Wi-Fi")
     args = p.parse_args()
@@ -211,6 +212,7 @@ def main():
         cfg = load_config(); print(ask(args.topic or cfg.get("topic", "general"), " ".join(args.question)))
     elif args.cmd == "rag": cmd_rag(args)
     elif args.cmd == "train-data": cmd_train_data(args)
+    elif args.cmd == "force": cmd_force()
     elif args.cmd == "fine-tune":
         kaggle_finetune()
     elif args.cmd == "serve": cmd_serve(args)
@@ -424,6 +426,49 @@ def kaggle_finetune():
         print(f"Check progress: https://www.kaggle.com/code/{username}/odin-{topic}-finetune")
     else:
         print("Kaggle push failed. Check username, token, and phone verification on Kaggle.")
+
+
+def cmd_force():
+    banner()
+    print(f"{C['b']}ODIN FORCE{C['reset']} - full AI + code self-debug\n")
+    cfg = load_config(); issues = []; fixed = []
+    def check(name, ok, fix=None):
+        print(f"  {'[OK]  ' if ok else '[FAIL]'} {name}")
+        if not ok:
+            issues.append(name)
+            if fix:
+                fix(); fixed.append(name); print(f"         auto-fixed: {name}")
+    check("Config exists", bool(cfg), lambda: save_config({"topic": "general"}))
+    topic = cfg.get("topic", "general")
+    check(f"Topic folder ({topic})", (HOME / "topics" / topic).exists(), lambda: (HOME / "topics" / topic).mkdir(parents=True, exist_ok=True))
+    mp = cfg.get("model_path", "")
+    check("Model file present", bool(mp) and Path(mp).exists() and Path(mp).stat().st_size > 10_000_000)
+    check("RAG index present", rag_file(topic).exists(), lambda: auto_build(topic))
+    check("Training data present", (HOME / "topics" / topic / "train.jsonl").exists(), lambda: auto_build(topic))
+    check("Judge report present", (HOME / "topics" / topic / "judge-report.md").exists(),
+          lambda: judge_report(topic, cfg.get("model", "local model")))
+    check("llama.cpp available (generated answers)", bool(shutil.which("llama-cli") or shutil.which("llama")))
+    check("Kaggle token saved (fine-tuning)", (HOME / "kaggle_token").exists())
+    check("Teacher API key set (optional)", bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY")))
+    # code self-check
+    try:
+        compile(Path(__file__).read_text(), __file__, "exec"); check("Odin code syntax", True)
+    except SyntaxError as e:
+        check(f"Odin code syntax: {e}", False)
+    # live ask test
+    try:
+        ans = ask(topic, f"What is {topic}?")
+        check("AI answers a test question", len(ans) > 20)
+        print(f"\n  Test answer preview: {ans[:200]}")
+    except Exception as e:
+        check(f"AI answers a test question ({e})", False)
+    print(f"\n{C['b']}Force report:{C['reset']} {len(issues)} issue(s), {len(fixed)} auto-fixed")
+    for i in issues:
+        if i not in fixed: print(f"  - Needs you: {i}")
+    if not issues: print(f"  {C['green']}Everything healthy. Your AI is ready.{C['reset']}")
+
+def force_main():
+    cmd_force()
 
 if __name__ == "__main__":
     main()
