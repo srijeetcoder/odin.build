@@ -5,9 +5,11 @@ Build your own local AI from the terminal. Works on a weak laptop: 4 GB RAM, i3,
 ## Quick start
 
 ```bash
-pipx install git+https://github.com/srijeetcoder/odin.build.git
-# or: pip install git+https://github.com/srijeetcoder/odin.build.git
-odin
+# Windows PowerShell, one line:
+irm https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.ps1 | iex
+
+# Mac/Linux:
+curl -s https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.sh | sh
 ```
 
 `odin run` detects your system (RAM, CPU, GPU), recommends a base model, lets you pick with 1-2-3-4 keys, downloads it, and asks your topic.
