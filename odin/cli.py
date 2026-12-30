@@ -319,7 +319,7 @@ def auto_build(topic):
         if not rows:
             rows = [{"prompt": f"Explain {topic}", "response": chunk_texts[0][:1000]}]
         folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
-        (folder / "knowledge.md").write_text("\n\n".join(chunk_texts, encoding="utf-8"))
+        (folder / "knowledge.md").write_text("\n\n".join(chunk_texts), encoding="utf-8")
         data = {"topic": topic, "chunks": [{"source": "auto-training", "text": c} for c in chunk_texts]}
         rag_file(topic).write_text(json.dumps(data))
         (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
