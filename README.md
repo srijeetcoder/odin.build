@@ -1,51 +1,68 @@
-# Odin
+<p align="center"><img src="docs/logo.png" width="180" alt="Odin logo"></p>
 
-Build your own local AI from the terminal. Works on a weak laptop. No API key required.
+<h1 align="center">ODIN</h1>
+<p align="center"><b>make your own AI</b></p>
+<p align="center">Build your own local AI from the terminal. Offline. No GPU. Works on a weak laptop: 4 GB RAM, i3, no GPU.</p>
 
-## Quick start
+<p align="center"><img src="docs/screenshot.png" width="820" alt="Odin terminal"></p>
 
-```bash
+## Install
+
+```powershell
 # Windows PowerShell, one line:
 irm https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.ps1 | iex
-
-# Mac/Linux:
-curl -s https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.sh | sh
 ```
 
-`odin run` detects your system (RAM, CPU, GPU), recommends a base model, lets you pick with 1-2-3-4 keys, downloads it, and asks your topic.
+```bash
+# Mac/Linux:
+curl -s https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.sh | sh
+
+# Anywhere with Python:
+python -m pip install git+https://github.com/srijeetcoder/odin.build.git
+odin
+```
+
+## How it works
+
+1. **Sign in with Google (recommended)** — your API keys are stored under your account.
+2. **Make your own AI** — Odin detects your system, recommends a model that fits, shows an optional strength comparison, downloads the model, and uses a teacher AI (Gemini/Groq) to generate topic knowledge and training data automatically while it downloads.
+3. **Connect to local frontend/backend** — start the local API for your app.
+4. **Test your AI** — ask yourself, or run the automated test where Gemini asks random questions and evaluates the answers.
+5. **My AIs** — every AI you built, with model, topic and fine-tuned status. Fine-tune any AI that is not fine-tuned, right from here.
+6. **Account** — Google sign-in and API key management.
+
+Type `exit` in any panel to return to the main menu.
 
 ## Commands
 
 ```bash
-odin                              # menu: 1 Train, 2 Connect frontend/backend, 3 Test, 4 Exit
-odin system                       # system info + recommended model
-odin rag add notes.pdf            # add documents to your topic
-odin rag search "photosynthesis"  # search your documents
-odin ask "what is photosynthesis" # ask your local AI
-odin train-data                   # generate LoRA training data from documents
-odin train-data --teacher         # better data using GEMINI_API_KEY / GROQ_API_KEY if set
-odin serve                        # local API on http://127.0.0.1:8765
+odin                    # main menu
+odin --help             # all commands
+odin system             # system info + recommended model
+odin ask "question"     # ask your local AI
+odin rag add notes.pdf  # add documents to your topic
+odin fine-tune          # automatic Kaggle GPU fine-tuning
+odin force --auto       # self-debug and auto-fix
+odin forget-keys        # forget all API keys for this account
+odin serve              # local API on http://127.0.0.1:8765
 ```
 
 ## Models
 
-| Key | Model | Size | RAM needed |
-|---|---|---|---|
-| 1 | Qwen3 0.6B | ~640 MB | 2 GB |
-| 2 | Llama 3.2 1B Instruct | ~800 MB | 4 GB |
-| 3 | Qwen3 1.7B | ~1.8 GB | 6 GB |
-| 4 | Qwen3 4B | ~2.5 GB | 8 GB |
+| Model | Size | RAM needed |
+|---|---|---|
+| Qwen3 0.6B | ~640 MB | 2 GB |
+| Llama 3.2 1B Instruct | ~800 MB | 4 GB |
+| Gemma 3 1B | ~800 MB | 4 GB |
+| Qwen3 1.7B | ~1.8 GB | 6 GB |
+| Llama 3.2 3B Instruct | ~2 GB | 6 GB |
+| Qwen3 4B | ~2.5 GB | 8 GB |
+| Phi-4 Mini 3.8B | ~2.5 GB | 8 GB |
+| Qwen3 8B | ~5 GB | 16 GB |
 
-Generated answers need llama.cpp (`llama-cli` on PATH). Without it, Odin still answers extractively from your documents with sources.
+## Automatic fine-tuning
 
-## Hackathon workflow (12 hours, weak laptop)
-
-1. Home: `odin run`, pick model, download, test. Generate LoRA data, fine-tune on Kaggle/GPU if wanted, merge, convert to GGUF, carry on USB.
-2. Venue hour 0-1: setup kit, test one question.
-3. Hour 1-4: `odin rag add` topic documents, check answers.
-4. Hour 4-8: build frontend/backend, connect with `odin serve` API: `POST /ask {"question": "..."}`.
-5. Hour 8-10: evaluate on 20 held-out questions, note score.
-6. Hour 10-12: demo + backup video.
+`odin fine-tune` asks only for your Kaggle username and token, then uploads the dataset and starts QLoRA training on Kaggle GPU by itself. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in.
 
 ## Frontend integration
 
@@ -60,21 +77,10 @@ const { answer } = await res.json();
 
 ## Honest limits
 
-- Topic knowledge comes from RAG documents, not magic training. LoRA teaches style/behaviour.
+- Topic knowledge comes from generated/fetched documents and RAG. LoRA fine-tuning teaches style and behaviour on a GPU.
 - First token on a weak i3: roughly 0.5-2 s with RAG context. Full answer takes seconds.
-- Optional teacher APIs (Gemini/Groq) only improve training-data generation. The final AI runs offline.
+- Teacher APIs (Gemini/Groq) are only for automated training. The final AI runs offline, no API key needed.
 
-## Online deployment (phone / any computer)
+## License
 
-Local network: `odin serve --host 0.0.0.0` then open `http://<laptop-ip>:8765` from phone on same Wi-Fi.
-Public link for demo: run `cloudflared tunnel --url http://127.0.0.1:8765` or `ngrok http 8765`, share the HTTPS link, frontend fetches `<link>/ask`.
-Deploy permanently: this repo has a Dockerfile. Deploy on Render/Railway/Hugging Face Spaces (Docker), set port 8765, frontend fetches the deployed URL + `/ask`. Note: free cloud tiers may not hold the model file; RAG-only mode still answers from documents.
-
-## LoRA fine-tuning on Kaggle
-
-1. `odin fine-tune` generates `~/.odin/topics/<topic>/train.jsonl`.
-2. Upload train.jsonl as a private Kaggle dataset.
-3. Kaggle notebook, GPU T4, install trl peft bitsandbytes accelerate.
-4. QLoRA train base model (same family as your Odin model) 1-3 epochs on train.jsonl.
-5. Merge adapter, convert to GGUF with llama.cpp `convert_hf_to_gguf.py`, quantize Q4_K_M.
-6. Download GGUF, replace model file in `~/.odin/models/`, test with menu option 3.
+MIT. Open source, use it anywhere.
