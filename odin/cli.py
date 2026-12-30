@@ -174,13 +174,13 @@ def teacher(prompt):
             os.environ[env_name] = key_path(file_name).read_text(encoding="utf-8", errors="ignore").strip()
     if os.getenv("GROQ_API_KEY"):
         req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
-            data=json.dumps({"model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": prompt}]}).encode(),
+            data=json.dumps({"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}]}).encode(),
             headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['GROQ_API_KEY']}"})
         try:
             d = json.load(urllib.request.urlopen(req, timeout=90))
             return d["choices"][0]["message"]["content"]
-        except Exception:
-            print("\033[38;5;214mGroq unavailable, trying other saved APIs...\033[0m")
+        except Exception as e:
+            print(f"\033[38;5;214mGroq unavailable ({e}), trying other saved APIs...\033[0m")
     if os.getenv("OPENROUTER_API_KEY"):
         req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
             data=json.dumps({"model": "meta-llama/llama-3.3-70b-instruct:free", "messages": [{"role": "user", "content": prompt}]}).encode(),
