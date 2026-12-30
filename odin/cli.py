@@ -689,8 +689,9 @@ def menu():
         print(f"  \033[38;5;208m{C['b']}4.{C['reset']} My AIs (model, topic, fine-tuned status)")
         print(f"  \033[38;5;214m{C['b']}5.{C['reset']} Account (Google sign-in, API keys)")
         print(f"  \033[38;5;208m{C['b']}6.{C['reset']} Ongoing jobs (fine-tuning status)")
-        print(f"  \033[38;5;172m{C['b']}7.{C['reset']} Exit")
-        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-7:{C['reset']} ").strip()
+        print(f"  \033[38;5;214m{C['b']}7.{C['reset']} How your AI is made (visual)")
+        print(f"  \033[38;5;172m{C['b']}8.{C['reset']} Exit")
+        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-8:{C['reset']} ").strip()
         try:
             if choice == "1": menu_train()
             elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
@@ -698,10 +699,11 @@ def menu():
             elif choice == "4": list_ais()
             elif choice == "5": menu_account()
             elif choice == "6": ongoing_jobs()
-            elif choice == "7": print("Bye."); return
+            elif choice == "7": how_ai_made()
+            elif choice == "8": print("Bye."); return
         except MenuExit:
             print("\nBack to main menu.")
-        else: print("Enter 1-[38;5;220m[1m6.[0m")
+        else: print("Enter 1-8.")
         print()
 
 
@@ -805,6 +807,7 @@ def colab_finetune(topic, limit, epochs):
     auto_script = script.replace("from google.colab import drive; drive.mount('/content/drive')\nimport shutil, glob; hits = glob.glob('/content/drive/MyDrive/train.jsonl'); shutil.copy(hits[0], 'train.jsonl') if hits else None\n", "")
     auto_script = "import json\nrows_data = " + repr(rows) + "\nopen('train.jsonl','w').write('\\n'.join(json.dumps(r) for r in rows_data))\n" + auto_script
     auto_script = auto_script.replace("from google.colab import files; files.download('odin-adapter.zip')", "print('ODIN_ADAPTER_READY')")
+    if "make_archive" not in auto_script: auto_script += "\nimport shutil; shutil.make_archive('odin-adapter', 'zip', 'odin-adapter')\n"
     script_file.write_text(auto_script, encoding="utf-8")
     if not shutil.which("colab"):
         print("Installing Colab CLI for automatic fine-tuning...")
@@ -852,7 +855,7 @@ def colab_finetune(topic, limit, epochs):
 def kaggle_finetune():
     import getpass, stat
     cfg = load_config(); topic = cfg.get("topic", "general")
-    print(f"{C['b']}Automatic Kaggle fine-tuning{C['reset']} for topic: {topic}")
+    print(f"{C['b']}Automatic fine-tuning{C['reset']} for topic: {topic}")
     print("  [38;5;220m[1m1.[0m Small   ~30 min   200 examples, 1 epoch   quick test")
     print("  [38;5;220m[1m2.[0m Medium  ~1-2 hrs  1000 examples, 2 epochs  recommended")
     print("  [38;5;220m[1m3.[0m Large   ~3-5 hrs  3000 examples, 3 epochs  best quality")
@@ -906,6 +909,25 @@ def kaggle_finetune():
         print("Odin will tell you when it finishes. Run: odin finetune-status --wait")
     else:
         print("Kaggle push failed. Check username, token, and phone verification on Kaggle.")
+
+
+def how_ai_made():
+    steps = [
+        ("1. CLAY", "A pretrained base model already knows language and basics", "Qwen / Llama / Gemma"),
+        ("2. SHAPE", "Gemini reads your topic and writes knowledge chunks", "26 chunks + scrape"),
+        ("3. MEMORY", "Chunks go into a local RAG index on your PC", "offline, private"),
+        ("4. TRAIN", "LoRA fine-tuning on a free Colab T4 GPU", "adapter saved"),
+        ("5. TEST", "Automatic test and judge report", "proof for judges"),
+        ("6. USE", "Local API connects your frontend", "POST /ask"),
+    ]
+    print(f"\033[38;5;220m\033[1mHow your AI is made\033[0m\n")
+    for title, desc, note in steps:
+        print(f"  \033[38;5;220m\033[1m{title}\033[0m")
+        print(f"  │  {desc}")
+        print(f"  │  \033[2m{note}\033[0m")
+        print("  ▼")
+    print("  \033[38;5;220m\033[1mYOUR AI\033[0m  running locally, no API key needed to answer")
+    ask_input("\nPress Enter to return: ")
 
 
 def ongoing_jobs():
