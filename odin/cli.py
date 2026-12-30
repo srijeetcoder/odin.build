@@ -36,12 +36,14 @@ MODELS = [
 C = {"b": "\033[1m", "cyan": "\033[93m", "green": "\033[33m", "dim": "\033[2m", "reset": "\033[0m"}
 
 
-class MenuExit(Exception): pass
+class MenuExit(Exception):
+    def __init__(self, eof=False):
+        super().__init__("eof" if eof else "exit"); self.eof = eof
 def ask_input(prompt=""):
     try:
         v = input(prompt)
     except (EOFError, KeyboardInterrupt):
-        raise MenuExit()
+        raise MenuExit(eof=True)
     if v.strip().lower() in {"exit", "quit", "/exit", "/quit"}:
         raise MenuExit()
     return v
@@ -240,6 +242,35 @@ GENERAL_KNOWLEDGE = [
     (("climate", "global warming"), "Global warming is the long-term rise in Earth's average temperature, mainly because greenhouse gases like CO2 trap heat. Burning fossil fuels increases CO2, which strengthens this greenhouse effect."),
     (("evolution", "darwin"), "Evolution is change in living things over generations. Natural selection means individuals with helpful traits survive and reproduce more, so those traits spread. Example: bacteria that resist an antibiotic survive and multiply."),
     (("dna", "gene"), "DNA is the molecule that stores genetic instructions as a code of four bases: A, T, C and G. A gene is a section of DNA that usually codes for one protein, which does a job in the cell."),
+    (("chemistry",), "Chemistry is the science of matter and how substances change and combine. It studies atoms, molecules, reactions and properties - for example, hydrogen and oxygen combine to form water. Example: rusting is iron reacting slowly with oxygen and moisture."),
+    (("biology",), "Biology is the science of living things: cells, plants, animals, the human body, evolution and ecosystems. Example: biology explains how photosynthesis feeds plants and how DNA passes traits to offspring."),
+    (("history",), "History is the study of past human events using evidence such as documents, artefacts and records. It explains how societies, wars, inventions and ideas shaped the present."),
+    (("geography",), "Geography studies Earth's places, landforms, climate, rivers, countries and how people interact with their environment. Example: monsoon winds bring most of India's yearly rainfall."),
+    (("mathematics", "maths", "math"), "Mathematics is the study of numbers, quantities, shapes and patterns using logic. Its branches include arithmetic, algebra, geometry and calculus. Example: algebra uses symbols like x to find unknown values."),
+    (("einstein", "relativity"), "Albert Einstein was a physicist who developed the theory of relativity. E = mc^2 shows mass and energy are two forms of the same thing. Relativity also explains that time and space are linked, and gravity is the curving of spacetime by mass."),
+    (("python",), "Python is a popular, easy-to-read programming language used for web apps, data science, automation and AI. Example: print('Hello') displays Hello. Its large library ecosystem makes it a first choice for machine learning."),
+    (("recursion",), "Recursion is when a function calls itself to solve a smaller version of the same problem, until a base case stops it. Example: factorial(5) = 5 * factorial(4), down to factorial(1) = 1."),
+    (("algorithm",), "An algorithm is a clear step-by-step procedure to solve a problem. Example: binary search repeatedly halves a sorted list to find a value quickly, instead of checking every item."),
+    (("data structure",), "A data structure is a way of organising data so it can be used efficiently: arrays and lists keep order, stacks are last-in-first-out, queues first-in-first-out, and hash maps give fast lookup by key."),
+    (("operating system",), "An operating system (OS) manages a computer's hardware and lets apps run: it handles files, memory, processes and devices. Examples: Windows, macOS, Linux and Android."),
+    (("database",), "A database is an organised store of data that can be searched and updated efficiently. SQL databases use tables and queries; example: SELECT name FROM students WHERE marks > 90."),
+    (("force",), "Force is a push or pull that can change an object's motion, measured in newtons. Newton's second law: F = ma. Example: kicking a football applies force and accelerates it."),
+    (("velocity", "speed"), "Speed is how fast something moves (distance / time). Velocity is speed with direction, so 60 km/h north is a velocity. Acceleration is how quickly velocity changes."),
+    (("acceleration",), "Acceleration is the rate of change of velocity: a = (final velocity - initial velocity) / time, measured in m/s^2. Example: a car going 0 to 20 m/s in 5 s accelerates at 4 m/s^2."),
+    (("momentum",), "Momentum is mass times velocity (p = mv). It is conserved in collisions when no external force acts. Example: a heavy truck at low speed can have more momentum than a fast bicycle."),
+    (("friction",), "Friction is a force that opposes sliding between surfaces in contact. It lets us walk and grip, but also wastes energy as heat. Example: rough soles increase friction and prevent slipping."),
+    (("light",), "Light is electromagnetic radiation our eyes can see, travelling at about 3 x 10^8 m/s in vacuum - the fastest speed in the universe. It reflects, refracts (bends in water/glass) and splits into colours in a prism."),
+    (("sound",), "Sound is vibration travelling through a medium like air or water; it cannot travel through vacuum. Its speed in air is about 343 m/s, and pitch depends on frequency."),
+    (("temperature", "heat"), "Heat is energy transferred because of a temperature difference; temperature measures how hot something is. Heat flows from hotter to colder until both reach the same temperature."),
+    (("acid", "base", "ph scale"), "Acids release H+ ions in water and taste sour (pH below 7); bases release OH- ions and feel soapy (pH above 7); pH 7 is neutral. Example: lemon juice is acidic, soap solution is basic, pure water is neutral."),
+    (("periodic table", "element"), "The periodic table arranges all known chemical elements by atomic number (proton count) into groups with similar properties. Example: hydrogen is element 1, oxygen is 8, iron is 26."),
+    (("molecule",), "A molecule is two or more atoms bonded together - the smallest unit of a compound. Example: a water molecule H2O has two hydrogen atoms and one oxygen atom."),
+    (("ecosystem", "environment"), "An ecosystem is living things interacting with their non-living environment - air, water, soil and sunlight. Example: in a pond ecosystem, algae feed small fish, which feed bigger fish."),
+    (("heart", "human body"), "The human heart is a muscular pump with four chambers that circulates blood around the body, delivering oxygen and nutrients and removing waste. It beats roughly 100,000 times a day."),
+    (("moon",), "The Moon is Earth's only natural satellite, orbiting once every 27.3 days. Its gravity causes ocean tides, and its phases come from the changing angle of sunlight on its surface."),
+    (("sun",), "The Sun is the star at the centre of our solar system. Fusion in its core converts hydrogen into helium and releases the light and heat that sustain life on Earth."),
+    (("thermodynamics",), "Thermodynamics studies heat, temperature and energy transfer. First law: energy is conserved. Second law: total entropy (disorder) of an isolated system never decreases. Example: a heat engine converts heat into work, like a steam turbine."),
+    (("entropy",), "Entropy is a measure of disorder or randomness in a system. The second law of thermodynamics says the total entropy of an isolated system never decreases - heat naturally flows from hot to cold, not the reverse."),
     (("solar system", "planet"), "The solar system is the Sun and everything bound to it by gravity: 8 planets (Mercury to Neptune), moons, asteroids and comets. Earth is the third planet from the Sun and the only one known to support life."),
 ]
 
@@ -326,7 +357,8 @@ def ask(topic, question):
                 pass
     rag = _rag_answer(topic, question, hits) if hits else ""
     # Prefer a clean built-in definition for classic basics when RAG is thin or off-topic.
-    general = next((a for keys, a in GENERAL_KNOWLEDGE if any(k.strip() in q for k in keys)), "")
+    general = next((a for keys, a in GENERAL_KNOWLEDGE
+                    if any(re.search(r"(?<![a-z0-9])" + re.escape(k.strip()) + r"(?![a-z0-9])", q) for k in keys)), "")
     if general and (not rag or len(rag) < 120):
         return general
     if rag:
@@ -438,6 +470,7 @@ def main():
     fp = sub.add_parser("force", help="full AI + code self-debug with auto-fix"); fp.add_argument("--auto", action="store_true", help="auto-fix everything possible, including model download")
     f = sub.add_parser("fine-tune", help="expand training data for a topic/project path"); f.add_argument("path", nargs="?", default="")
     fs = sub.add_parser("finetune-status", help="check Kaggle fine-tune, download adapter when done"); fs.add_argument("--wait", action="store_true")
+    sub.add_parser("forget-keys", help="forget all API keys for this account")
     s = sub.add_parser("serve", help="local HTTP API for frontend integration"); s.add_argument("--port", type=int, default=8765); s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to allow other devices on same Wi-Fi")
     if "--help" in sys.argv or "-h" in sys.argv:
         show_help(); return
@@ -459,6 +492,12 @@ def _dispatch(args):
         kaggle_finetune()
     elif args.cmd == "finetune-status":
         check_finetune(wait=args.wait)
+    elif args.cmd == "forget-keys":
+        n = 0
+        for name in ("teacher_key", "kaggle_token", "groq_key", "openrouter_key"):
+            f = key_path(name)
+            if f.exists(): f.unlink(); n += 1
+        print(f"Forgotten {n} API key(s) for this account." if n else "No API keys saved for this account.")
     elif args.cmd == "serve": cmd_serve(args)
     else: menu()
 
@@ -660,7 +699,8 @@ def menu_test():
     print(f"Loading your '{topic}' AI ... Type exit to stop.\n")
     while True:
         q = ask_input("You: ").strip()
-        if q.lower() in {"exit", "quit", ""}: break
+        if q.lower() in {"exit", "quit"}: break
+        if not q: continue
         sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
         print(f"{C['cyan']}{C['b']}You:{C['reset']} {q}\n")
         print(f"{C['green']}{C['b']}Odin:{C['reset']} {ask(topic, q)}\n")
@@ -711,11 +751,15 @@ def show_help():
         "1. Make your own AI     system detect, model select, topic, auto build",
         "2. Connect frontend     start local API for your website/app",
         "3. Test your AI         chat with your AI, type exit to stop",
-        "4. Exit",
+        "4. My AIs               model, topic, fine-tuned status",
+        "5. Account              Google sign-in, API keys",
+        "6. Ongoing jobs         fine-tuning status",
+        "7. How your AI is made  visual walkthrough",
+        "8. Exit",
         "",
         "odin ask \"question\"     ask directly",
         "odin rag add file.pdf   add documents",
-        "odin fine-tune          automatic Kaggle LoRA (small/medium/large)",
+        "odin fine-tune          automatic Colab/Kaggle LoRA fine-tuning",
         "odin force --auto       full self-debug + auto-fix",
         "odin serve --host 0.0.0.0   API for phone/other devices",
         "odin system             system info + recommended model",
@@ -891,7 +935,9 @@ def menu():
             elif choice == "6": ongoing_jobs()
             elif choice == "7": how_ai_made()
             elif choice == "8": print("Bye."); return
-        except MenuExit:
+        except MenuExit as e:
+            if e.eof:
+                print("\nBye."); return
             print("\nBack to main menu.")
         else:
             if choice not in {"1", "2", "3", "4", "5", "6", "7", "8"}:
