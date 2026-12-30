@@ -572,7 +572,19 @@ def google_signin():
             token = (qs.get("code") or [""])[0]
             result["code"] = token
             pass
-            body = b"<h2>Signed in to ODIN CLI. You can close this tab.</h2>"
+            body = b"""<!doctype html><html><head><title>ODIN CLI</title><style>
+body{margin:0;background:#000;color:#fff;font-family:ui-monospace,monospace;display:grid;place-items:center;height:100vh}
+.card{text-align:center;animation:rise .8s ease both}
+.logo{width:150px;height:150px;margin:auto;border:10px solid #fff;display:grid;place-items:center;font-size:64px;animation:pulse 2s infinite}
+h1{letter-spacing:14px;margin:26px 0 6px;background:linear-gradient(90deg,#b45309,#facc15);-webkit-background-clip:text;color:transparent}
+p{color:#d4d4d8}.bar{width:260px;height:4px;background:#27272a;margin:24px auto;overflow:hidden}
+.bar i{display:block;height:100%;width:40%;background:#facc15;animation:slide 1.2s infinite}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1}}
+@keyframes pulse{50%{box-shadow:0 0 45px #facc1566}}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(280%)}}
+</style></head><body><div class="card"><div class="logo">&gt;_</div><h1>ODIN</h1>
+<p>make your own AI</p><div class="bar"><i></i></div>
+<p><b>Signed in successfully.</b><br>You can close this tab and return to the terminal.</p></div></body></html>"""
             self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(body)
     server = HTTPServer(("127.0.0.1", 8766), Handler); server.timeout = 180
     redirect = "http://127.0.0.1:8766/callback"
