@@ -570,7 +570,7 @@ def google_signin():
     redirect = "http://127.0.0.1:8766/callback"
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
         "client_id": client_id, "redirect_uri": redirect, "response_type": "code",
-        "scope": "openid email https://www.googleapis.com/auth/drive.appdata", "access_type": "offline"})
+        "scope": "openid email", "access_type": "offline"})
     print("Opening Google sign-in in your browser...")
     webbrowser.open(url)
     print("Complete sign-in in the browser, then come back here.")
