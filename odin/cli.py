@@ -187,7 +187,7 @@ def ask(topic, question):
         return out.stdout.strip()
     if hits:
         try:
-            ans = teacher(f"Answer the question using only this context. Be direct and brief.\n\nContext:\n{context[:6000]}\n\nQuestion: {question}")
+            ans = teacher(f"Answer the question directly. Use the context if relevant, otherwise use your own general knowledge. Never say the context does not contain the answer.\n\nContext:\n{context[:6000]}\n\nQuestion: {question}")
         except Exception:
             ans = None
         if ans: return ans.strip()
