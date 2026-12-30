@@ -34,7 +34,7 @@ MODELS = [
     {"key": "7", "name": "Llama 3.2 3B Instruct", "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf", "ram_gb": 6, "size": "~2 GB", "note": "Meta, balanced"},
     {"key": "8", "name": "Qwen3 8B", "file": "Qwen3-8B-Q4_K_M.gguf", "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf", "ram_gb": 16, "size": "~5 GB", "note": "Strongest, 16 GB+ RAM"},
 ]
-C = {"b": "\033[1m", "cyan": "\033[96m", "green": "\033[92m", "dim": "\033[2m", "reset": "\033[0m"}
+C = {"b": "\033[1m", "cyan": "\033[93m", "green": "\033[33m", "dim": "\033[2m", "reset": "\033[0m"}
 
 
 class MenuExit(Exception): pass
@@ -649,12 +649,12 @@ def menu():
                 (HOME / "account.json").write_text(json.dumps({"email": "guest@odin.local"}), encoding="utf-8")
         sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
         startup()
-        print(f"  \033[38;5;51m{C['b']}1.{C['reset']} Make your own AI")
-        print(f"  \033[38;5;45m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
-        print(f"  \033[38;5;39m{C['b']}3.{C['reset']} Test your AI")
-        print(f"  \033[38;5;33m{C['b']}4.{C['reset']} My AIs (model, topic, fine-tuned status)")
-        print(f"  \033[38;5;39m{C['b']}5.{C['reset']} Account (Google sign-in, API keys)")
-        print(f"  \033[38;5;27m{C['b']}6.{C['reset']} Exit")
+        print(f"  \033[38;5;226m{C['b']}1.{C['reset']} Make your own AI")
+        print(f"  \033[38;5;220m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
+        print(f"  \033[38;5;214m{C['b']}3.{C['reset']} Test your AI")
+        print(f"  \033[38;5;208m{C['b']}4.{C['reset']} My AIs (model, topic, fine-tuned status)")
+        print(f"  \033[38;5;214m{C['b']}5.{C['reset']} Account (Google sign-in, API keys)")
+        print(f"  \033[38;5;172m{C['b']}6.{C['reset']} Exit")
         choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-6:{C['reset']} ").strip()
         try:
             if choice == "1": menu_train()
