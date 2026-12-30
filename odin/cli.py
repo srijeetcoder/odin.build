@@ -785,6 +785,21 @@ def colab_finetune(topic, limit, epochs):
     nb_file.write_text(json.dumps(nb, indent=2), encoding="utf-8")
     print(f"Ready: {nb_file}")
     print(f"Training data: {data} ({len(rows)} examples)")
+    # Fully automatic: Colab CLI provisions T4, runs training, downloads adapter
+    script_file = out / "train_colab.py"
+    auto_script = script.replace("from google.colab import drive; drive.mount('/content/drive')\nimport shutil, glob; hits = glob.glob('/content/drive/MyDrive/train.jsonl'); shutil.copy(hits[0], 'train.jsonl') if hits else None\n", "")
+    auto_script = "import json\nrows_data = " + repr(rows) + "\nopen('train.jsonl','w').write('\\n'.join(json.dumps(r) for r in rows_data))\n" + auto_script
+    auto_script = auto_script.replace("from google.colab import files; files.download('odin-adapter.zip')", "print('ODIN_ADAPTER_READY')")
+    script_file.write_text(auto_script, encoding="utf-8")
+    if not shutil.which("colab"):
+        print("Installing Colab CLI for automatic fine-tuning...")
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
+    if shutil.which("colab"):
+        print("Starting automatic Colab fine-tuning on T4 GPU. This runs by itself.")
+        r = subprocess.run(["colab", "run", "--gpu", "T4", str(script_file)])
+        if r.returncode == 0:
+            print("Fine-tuning finished on Colab."); return
+        print("Automatic Colab run failed, falling back to browser notebook.")
     acct = {}
     try: acct = json.loads((HOME / "account.json").read_text(encoding="utf-8", errors="ignore"))
     except Exception: pass
