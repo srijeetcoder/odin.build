@@ -912,15 +912,35 @@ def kaggle_finetune():
 
 
 def how_ai_made():
+    print("\033[38;5;220m\033[1mHow an AI is made, in general\033[0m\n")
+    general = [
+        ("1. DATA", "Books, websites, code, conversations", "trillions of words"),
+        ("2. PRETRAINING", "The model reads and learns patterns", "next-word prediction, huge GPUs, months"),
+        ("3. BASE MODEL", "It now knows language and general facts", "the clay"),
+        ("4. FINE-TUNING", "Trained on examples for a job or topic", "question and answer pairs"),
+        ("5. ALIGNMENT", "Taught to be helpful and safe", "human feedback"),
+        ("6. USE", "You chat, it predicts the best answer", "inference"),
+    ]
+    for title, desc, note in general:
+        print(f"  \033[38;5;220m\033[1m{title}\033[0m")
+        print(f"  │  {desc}")
+        print(f"  │  \033[2m{note}\033[0m")
+        print("  ▼")
+    print("  \033[38;5;220m\033[1mAN AI\033[0m\n")
+    print("Do you want to see how we train your AI in Odin?")
+    print("  \033[38;5;220m\033[1m1.\033[0m Yes, show me")
+    print("  \033[38;5;220m\033[1m2.\033[0m No, back to menu")
+    if ask_input("Select 1-2 [Enter = 1]: ").strip() == "2":
+        return
+    print("\n\033[38;5;220m\033[1mHow Odin trains your AI\033[0m\n")
     steps = [
-        ("1. CLAY", "A pretrained base model already knows language and basics", "Qwen / Llama / Gemma"),
-        ("2. SHAPE", "Gemini reads your topic and writes knowledge chunks", "26 chunks + scrape"),
-        ("3. MEMORY", "Chunks go into a local RAG index on your PC", "offline, private"),
-        ("4. TRAIN", "LoRA fine-tuning on a free Colab T4 GPU", "adapter saved"),
-        ("5. TEST", "Automatic test and judge report", "proof for judges"),
+        ("1. CLAY", "Odin downloads a pretrained base model", "Qwen / Llama / Gemma, already knows basics"),
+        ("2. SHAPE", "Gemini reads your topic, writes knowledge chunks", "automated training, one call"),
+        ("3. MEMORY", "Chunks go into a local RAG index on your PC", "offline and private"),
+        ("4. TRAIN", "LoRA fine-tuning on a free Colab T4 GPU", "automatic, adapter downloaded"),
+        ("5. TEST", "Gemini asks questions and scores the answers", "judge report"),
         ("6. USE", "Local API connects your frontend", "POST /ask"),
     ]
-    print(f"\033[38;5;220m\033[1mHow your AI is made\033[0m\n")
     for title, desc, note in steps:
         print(f"  \033[38;5;220m\033[1m{title}\033[0m")
         print(f"  │  {desc}")
@@ -928,7 +948,6 @@ def how_ai_made():
         print("  ▼")
     print("  \033[38;5;220m\033[1mYOUR AI\033[0m  running locally, no API key needed to answer")
     ask_input("\nPress Enter to return: ")
-
 
 def ongoing_jobs():
     job_file = HOME / "finetune_job.json"
