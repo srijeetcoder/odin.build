@@ -602,6 +602,19 @@ def menu_account():
 
 def menu():
     while True:
+        if not account_email():
+            sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
+            startup()
+            print("  1. Sign in with Google\n  2. Continue without account")
+            first = ask_input("Select 1-2 [Enter = 1]: ").strip()
+            if first != "2":
+                menu_account()
+                if not account_email():
+                    print("Sign-in incomplete. Continuing without account.")
+                    (HOME / "account.json").write_text(json.dumps({"email": "guest@odin.local"}), encoding="utf-8")
+            else:
+                HOME.mkdir(parents=True, exist_ok=True)
+                (HOME / "account.json").write_text(json.dumps({"email": "guest@odin.local"}), encoding="utf-8")
         sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
         startup()
         print(f"  \033[38;5;51m{C['b']}1.{C['reset']} Make your own AI")
