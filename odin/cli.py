@@ -304,9 +304,24 @@ def box(title, lines):
         print(f"{C['cyan']}│{C['reset']} {l}{' ' * (width - len(l) - 3)}{C['cyan']}│{C['reset']}")
     print(f"{C['cyan']}╰{'─' * (width - 2)}╯{C['reset']}")
 
+def logo():
+    blues = ["\033[38;5;27m", "\033[38;5;33m", "\033[38;5;39m", "\033[38;5;45m", "\033[38;5;51m", "\033[38;5;87m"]
+    lines = [
+        "   ██████╗ ██████╗ ██╗███╗   ██╗",
+        "  ██╔═══██╗██╔══██╗██║████╗  ██║",
+        "  ██║   ██║██║  ██║██║██╔██╗ ██║",
+        "  ██║   ██║██║  ██║██║██║╚██╗██║",
+        "  ╚██████╔╝██████╔╝██║██║ ╚████║",
+        "   ╚═════╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝",
+    ]
+    print()
+    for color, line in zip(blues, lines):
+        print(f"{color}{C['b']}{line}{C['reset']}  \033[97m⚡{C['reset']}")
+    print(f"  \033[38;5;51m━━━🗡  ODIN SPEAR  ·  make your own AI  ⚡{C['reset']}")
+
 def startup():
     cfg = load_config(); info = system_info()
-    print()
+    logo()
     box("✦ Welcome to Odin", [
         "Make your own AI. Offline. No GPU. No API key.",
         "",
@@ -339,11 +354,11 @@ def show_help():
 def menu():
     startup()
     while True:
-        print("  1. Make your own AI")
-        print("  2. Connect to local frontend/backend (start API)")
-        print("  3. Test your AI")
-        print("  4. Exit")
-        choice = input("\nSelect 1-4: ").strip()
+        print(f"  \033[38;5;51m{C['b']}1.{C['reset']} Make your own AI")
+        print(f"  \033[38;5;45m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
+        print(f"  \033[38;5;39m{C['b']}3.{C['reset']} Test your AI")
+        print(f"  \033[38;5;33m{C['b']}4.{C['reset']} Exit")
+        choice = input(f"\n{C['cyan']}{C['b']}❯ Select 1-4:{C['reset']} ").strip()
         if choice == "1": menu_train()
         elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
         elif choice == "3": menu_test()
