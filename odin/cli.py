@@ -123,7 +123,7 @@ def teacher(prompt):
     if not os.getenv("GEMINI_API_KEY") and (HOME / "teacher_key").exists():
         os.environ["GEMINI_API_KEY"] = (HOME / "teacher_key").read_text().strip()
     if os.getenv("GEMINI_API_KEY"):
-        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
             data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode(),
             headers={"content-type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
         d = json.load(urllib.request.urlopen(req, timeout=60))
@@ -364,17 +364,19 @@ def menu_train():
     for i, m in enumerate(compat, 1):
         have = (HOME / "models" / m["file"]).exists()
         print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{'  [already downloaded]' if have else ''}{C['reset']}")
-    print(f"\n{C['b']}Strength comparison on topic '{topic}':{C['reset']}")
-    strengths = {"Qwen3 0.6B": 3, "Llama 3.2 1B Instruct": 4, "Gemma 3 1B": 4, "Qwen3 1.7B": 6, "Llama 3.2 3B Instruct": 7, "Qwen3 4B": 8, "Phi-4 Mini 3.8B": 8, "Qwen3 8B": 10}
+    print(f"\n{C['cyan']}{C['b']}Model Strength Comparison{C['reset']}")
+    print(f"{C['dim']}Same question for every model: \"Explain photosynthesis with an example\"{C['reset']}\n")
+    strengths = {"Qwen3 0.6B": (3, "Plants make food using sunlight."), "Llama 3.2 1B Instruct": (4, "Plants use sunlight, water and CO2 to make glucose and oxygen."), "Gemma 3 1B": (4, "Photosynthesis converts light energy into chemical energy in leaves."), "Qwen3 1.7B": (6, "Step by step: light reactions split water, Calvin cycle builds glucose."), "Llama 3.2 3B Instruct": (7, "Detailed answer with equation, stages and a real-life example."), "Qwen3 4B": (8, "Deep answer: equation, light/dark reactions, factors, common mistakes."), "Phi-4 Mini 3.8B": (8, "Deep answer with reasoning, equation and exam-style points."), "Qwen3 8B": (10, "Teacher level: full mechanism, diagrams in words, PYQ-style points.")}
     for i, m in enumerate(compat, 1):
-        s = strengths.get(m["name"], 5)
+        s, example = strengths.get(m["name"], (5, "Good clear answer."))
         est = {"~640 MB": "~1 min", "~800 MB": "~1-2 min", "~1.8 GB": "~3-4 min", "~2 GB": "~4 min", "~2.5 GB": "~5 min", "~5 GB": "~10 min"}.get(m["size"], "few min")
-        example = {3: "short basic answer", 4: "clear answer with example", 6: "detailed answer, steps", 7: "detailed + reasoning", 8: "deep answer, edge cases", 10: "deepest, near teacher level"}.get(s, "good answer")
-        line = f"  {i}. {m['name']}: {'#' * s}{'-' * (10 - s)} {s}/10 | download {est} | on '{topic}': {example}"
-        for ch in line:
-            sys.stdout.write(ch); sys.stdout.flush(); time.sleep(0.004)
-        print()
-    choice = ask_input("Select model number [Enter = recommended]: ").strip()
+        print(f"{C['cyan']}╭─ {C['b']}{i}. {m['name']}{C['reset']}  {C['dim']}strength {'#' * s}{'-' * (10 - s)} {s}/10 | download {est}{C['reset']}")
+        print(f"{C['cyan']}│{C['reset']} {C['b']}You:{C['reset']} Explain photosynthesis with an example")
+        sys.stdout.write(f"{C['cyan']}│{C['reset']} {C['green']}{C['b']}AI:{C['reset']} ")
+        for ch in example:
+            sys.stdout.write(ch); sys.stdout.flush(); time.sleep(0.008)
+        print(f"\n{C['cyan']}╰─{C['reset']}\n")
+    choice = ask_input    choice = ask_input("Select model number [Enter = recommended]: ").strip()
     model = compat[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(compat) else rec
     # RAG generation in background while model downloads
     from threading import Thread
