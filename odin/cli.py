@@ -126,10 +126,10 @@ def teacher(prompt):
         last_err = None
         for model_name in ["gemini-flash-latest", "gemini-2.5-flash-lite"]:
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
-                data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode(),
+                data=json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"thinkingConfig": {"thinkingBudget": 0}, "maxOutputTokens": 8192}}).encode(),
                 headers={"content-type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
             try:
-                d = json.load(urllib.request.urlopen(req, timeout=25))
+                d = json.load(urllib.request.urlopen(req, timeout=90))
                 return d["candidates"][0]["content"]["parts"][0]["text"]
             except urllib.error.HTTPError as e:
                 last_err = f"{model_name}: HTTP {e.code} {e.read().decode()[:200]}"
@@ -138,7 +138,7 @@ def teacher(prompt):
         req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
             data=json.dumps({"model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": prompt}]}).encode(),
             headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['GROQ_API_KEY']}"})
-        d = json.load(urllib.request.urlopen(req, timeout=25))
+        d = json.load(urllib.request.urlopen(req, timeout=90))
         return d["choices"][0]["message"]["content"]
     return None
 
