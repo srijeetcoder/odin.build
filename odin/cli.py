@@ -181,7 +181,7 @@ def ask(topic, question):
     model_path = cfg.get("model_path")
     llama = shutil.which("llama-cli") or shutil.which("llama")
     if model_path and Path(model_path).exists() and llama:
-        prompt = f"Answer using only this context. If not in context, say you do not know.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+        prompt = f"You are a helpful AI. Use the context if relevant, otherwise use your own general knowledge. Answer directly.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
         out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "300", "--no-display-prompt"],
                              capture_output=True, text=True, timeout=300)
         return out.stdout.strip()
@@ -214,6 +214,11 @@ def cmd_run(args):
     choice = ask_input("\nEnter 1-4 [Enter = recommended]: ").strip() or rec["key"]
     model = next((m for m in MODELS if m["key"] == choice), rec)
     topic = ask_input("What topic should your AI know? (e.g. physics, my-notes): ").strip().lower().replace(" ", "-") or "general"
+    if not (shutil.which("llama-cli") or shutil.which("llama")):
+        print("Installing llama.cpp so your AI can generate answers...")
+        for cmd in (["winget", "install", "-e", "--id", "ggml.llamacpp", "--accept-source-agreements", "--accept-package-agreements"], ["brew", "install", "llama.cpp"]):
+            if shutil.which(cmd[0]):
+                subprocess.run(cmd); break
     path = download(model)
     cfg = {"model": model["name"], "model_path": str(path), "topic": topic, "system": info}
     save_config(cfg)
