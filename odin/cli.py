@@ -842,14 +842,36 @@ trainer.save_model("/kaggle/working/odin-adapter")
 tok.save_pretrained("/kaggle/working/odin-adapter")
 print("Saved Odin adapter to /kaggle/working/odin-adapter")
 """
+def quality_rows(topic, limit):
+    rows = []
+    seen = set()
+    for batch in range(4):
+        if len(rows) >= limit: break
+        try:
+            out = teacher(f"Create {min(50, limit)} unique training examples for a local AI about '{topic}'. Mix definitions, explanations, examples, comparisons, common mistakes, and judge questions. Each example must teach one clear idea with a direct answer. Output only JSON lines, each exactly: {{\"instruction\": \"...\", \"output\": \"...\"}}. Batch {batch+1}, avoid repeats.")
+        except Exception:
+            out = None
+        if not out: break
+        for line in out.splitlines():
+            line = line.strip().strip(",")
+            if not line.startswith("{"): continue
+            try: row = json.loads(line)
+            except Exception: continue
+            key = row.get("instruction", "").lower()
+            if key and key not in seen and row.get("output"):
+                seen.add(key); rows.append({"instruction": row["instruction"], "output": row["output"]})
+    return rows[:limit]
+
+
 def colab_finetune(topic, limit, epochs):
     import zipfile, webbrowser
     auto_build(topic)
     folder = HOME / "topics" / topic
-    rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
-    while len(rows) < limit and rows:
-        rows += rows[:limit - len(rows)]
-    rows = rows[:limit]
+    print("Generating unique quality training examples...")
+    rows = quality_rows(topic, limit)
+    if len(rows) < 20:
+        rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
+    print(f"Unique examples: {len(rows)}")
     out = HOME / "colab"; out.mkdir(parents=True, exist_ok=True)
     data = out / "train.jsonl"
     data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
