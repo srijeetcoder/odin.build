@@ -673,15 +673,17 @@ def menu():
         print(f"  \033[38;5;214m{C['b']}3.{C['reset']} Test your AI")
         print(f"  \033[38;5;208m{C['b']}4.{C['reset']} My AIs (model, topic, fine-tuned status)")
         print(f"  \033[38;5;214m{C['b']}5.{C['reset']} Account (Google sign-in, API keys)")
-        print(f"  \033[38;5;172m{C['b']}6.{C['reset']} Exit")
-        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-6:{C['reset']} ").strip()
+        print(f"  \033[38;5;208m{C['b']}6.{C['reset']} Ongoing jobs (fine-tuning status)")
+        print(f"  \033[38;5;172m{C['b']}7.{C['reset']} Exit")
+        choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-7:{C['reset']} ").strip()
         try:
             if choice == "1": menu_train()
             elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
             elif choice == "3": menu_test()
             elif choice == "4": list_ais()
             elif choice == "5": menu_account()
-            elif choice == "6": print("Bye."); return
+            elif choice == "6": ongoing_jobs()
+            elif choice == "7": print("Bye."); return
         except MenuExit:
             print("\nBack to main menu.")
         else: print("Enter 1-[38;5;220m[1m6.[0m")
@@ -806,6 +808,25 @@ def kaggle_finetune():
         print("Odin will tell you when it finishes. Run: odin finetune-status --wait")
     else:
         print("Kaggle push failed. Check username, token, and phone verification on Kaggle.")
+
+
+def ongoing_jobs():
+    job_file = HOME / "finetune_job.json"
+    if not job_file.exists():
+        cfg = load_config(); topic = cfg.get("topic", "")
+        print("No tracked job on this PC. If a fine-tune is already running on Kaggle, enter its details once:")
+        username = ask_input("Kaggle username: ").strip()
+        topic = ask_input(f"Topic [{topic}]: ").strip() or topic
+        if username and topic:
+            job_file.write_text(json.dumps({"username": username, "topic": topic, "kernel": f"{username}/odin-{topic}-finetune"}), encoding="utf-8")
+    if job_file.exists():
+        job = json.loads(job_file.read_text(encoding="utf-8", errors="ignore"))
+        print(f"\033[38;5;220m\033[1mOngoing job:\033[0m {job['topic']} on Kaggle account {job['username']}")
+        print(f"Progress: https://www.kaggle.com/code/{job['kernel']}")
+        print("  \033[38;5;220m\033[1m1.\033[0m Check now\n  \033[38;5;220m\033[1m2.\033[0m Wait here until done (auto-download adapter)\n  \033[38;5;220m\033[1m3.\033[0m Back")
+        pick = ask_input("Select 1-3 [Enter = 1]: ").strip()
+        if pick == "2": check_finetune(wait=True)
+        elif pick != "3": check_finetune()
 
 
 def check_finetune(wait=False):
