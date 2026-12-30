@@ -315,7 +315,9 @@ def menu_train():
     info = system_info(); ram = info["ram_gb"] or 4
     print(f"\nSystem: {info['os']} | RAM {ram} GB | cores {info['cores']} | GPU {'yes' if info['gpu'] else 'no'}")
     print("Teacher API key first (Gemini/Groq) for automated training. Enter to skip, fallback works.")
-    key = ask_input("API key [Enter = skip]: ").strip()
+    import getpass
+    key = getpass.getpass("API key [Enter = skip]: ").strip()
+    if key: print("API key: " + "*" * min(len(key), 24))
     if key:
         HOME.mkdir(parents=True, exist_ok=True); (HOME / "teacher_key").write_text(key)
         os.environ["GEMINI_API_KEY"] = key; print("Teacher key saved locally only.")
