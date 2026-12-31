@@ -132,7 +132,7 @@ def rag_add(topic, paths):
             data["chunks"].append({"source": Path(path).name, "text": c}); added += 1
     rag_file(topic).parent.mkdir(parents=True, exist_ok=True)
     rag_file(topic).write_text(json.dumps(data))
-    print(f"{C['green']}Added {added} chunks{C['reset']} to topic '{topic}' (total {len(data['chunks'])})")
+    print(f"{C['green']}Added {added} chunk{'' if added == 1 else 's'}{C['reset']} to topic '{topic}' (total {len(data['chunks'])})")
 
 def rag_search(topic, query, k=3):
     if not rag_file(topic).exists(): return []
@@ -271,6 +271,93 @@ GENERAL_KNOWLEDGE = [
     (("sun",), "The Sun is the star at the centre of our solar system. Fusion in its core converts hydrogen into helium and releases the light and heat that sustain life on Earth."),
     (("thermodynamics",), "Thermodynamics studies heat, temperature and energy transfer. First law: energy is conserved. Second law: total entropy (disorder) of an isolated system never decreases. Example: a heat engine converts heat into work, like a steam turbine."),
     (("entropy",), "Entropy is a measure of disorder or randomness in a system. The second law of thermodynamics says the total entropy of an isolated system never decreases - heat naturally flows from hot to cold, not the reverse."),
+    (("largest planet", "biggest planet"), "Jupiter is the largest planet in the solar system - about 11 times wider than Earth, and more massive than all other planets combined. Its Great Red Spot is a storm bigger than Earth."),
+    (("capital of japan",), "The capital of Japan is Tokyo."),
+    (("capital of china",), "The capital of China is Beijing."),
+    (("capital of usa", "capital of america", "capital of united states"), "The capital of the United States is Washington, D.C."),
+    (("capital of uk", "capital of england", "capital of united kingdom"), "The capital of the United Kingdom is London."),
+    (("capital of australia",), "The capital of Australia is Canberra (not Sydney - a common mix-up)."),
+    (("capital of germany",), "The capital of Germany is Berlin."),
+    (("capital of russia",), "The capital of Russia is Moscow."),
+    (("romeo and juliet", "shakespeare"), "William Shakespeare wrote Romeo and Juliet, along with Hamlet, Macbeth and Othello. He is widely regarded as the greatest writer in the English language."),
+    (("boiling point",), "Pure water boils at 100 degrees Celsius (212 degrees Fahrenheit) at sea-level pressure. Higher up, where air pressure is lower, water boils at a lower temperature."),
+    (("freezing point",), "Pure water freezes at 0 degrees Celsius (32 degrees Fahrenheit) at standard pressure."),
+    (("quantum entanglement", "quantum mechanics", "quantum physics"), "Quantum mechanics describes nature at the smallest scales, where particles behave like both waves and particles and outcomes are probabilistic. Quantum entanglement links two particles so measuring one instantly tells you about the other, however far apart they are - Einstein called it 'spooky action at a distance'."),
+    (("speed of light",), "The speed of light in vacuum is about 3 x 10^8 metres per second (299,792 km/s) - nothing with mass can reach it. Light from the Sun takes about 8 minutes 20 seconds to reach Earth."),
+    (("water formula", "chemical formula of water", "h2o"), "The chemical formula of water is H2O: each molecule has two hydrogen atoms bonded to one oxygen atom."),
+    (("hello in hindi", "hello to hindi", "namaste meaning"), "Hello in Hindi is 'Namaste' (a respectful greeting, palms together). Informally, friends also just say 'hello' or 'hi'."),
+    (("make tea", "how to make chai", "make chai"), "To make tea: boil fresh water, add tea leaves or a tea bag, steep 3-5 minutes, then add milk and sugar if you like. For masala chai, simmer the water with crushed ginger and spices before adding the tea."),
+    (("joke",), "Why did the computer go to the doctor? Because it had a virus. (I am a small local AI - my jokes are still in training.)"),
+    (("first prime minister of india",), "The first Prime Minister of independent India was Jawaharlal Nehru, who took office on 15 August 1947."),
+    (("who invented the telephone", "invented telephone"), "Alexander Graham Bell is credited with inventing the first practical telephone, patented in 1876."),
+    (("how many bones", "bones in human"), "An adult human has 206 bones. Babies are born with about 300, many of which fuse together as they grow."),
+    (("black hole",), "A black hole is a region where gravity is so strong that nothing, not even light, can escape. It forms when a massive star collapses. Its boundary is called the event horizon."),
+    (("vaccine", "vaccination"), "A vaccine trains the immune system to recognise a germ without causing the disease, so the body can fight the real infection quickly. Example: the polio vaccine helped nearly eradicate polio worldwide."),
+    (("blockchain", "cryptocurrency", "bitcoin"), "A blockchain is a shared, append-only record kept by many computers, where each block of transactions is linked to the previous one, making tampering very hard. Bitcoin is a cryptocurrency that uses a blockchain instead of a central bank."),
+    (("photosynthesis equation",), "Photosynthesis equation: 6CO2 + 6H2O + sunlight -> C6H12O6 (glucose) + 6O2. Plants store light energy in glucose and release oxygen as a by-product."),
+    (("gandhi",), "Mahatma Gandhi (1869-1948) led India's freedom movement through non-violent civil disobedience - satyagraha. His Salt March of 1930 and Quit India movement of 1942 pressured British rule, and India became independent in 1947. He is called the Father of the Nation in India."),
+    (("india get independence", "india became independent", "india independence", "independence day of india"), "India became independent from British rule on 15 August 1947, celebrated every year as Independence Day. Jawaharlal Nehru became the first Prime Minister."),
+    (("capital of canada",), "The capital of Canada is Ottawa (not Toronto - a common mix-up)."),
+    (("capital of brazil",), "The capital of Brazil is Brasilia (not Rio de Janeiro, which was the capital until 1960)."),
+    (("capital of italy",), "The capital of Italy is Rome."),
+    (("capital of spain",), "The capital of Spain is Madrid."),
+    (("capital of pakistan",), "The capital of Pakistan is Islamabad."),
+    (("capital of bangladesh",), "The capital of Bangladesh is Dhaka."),
+    (("capital of nepal",), "The capital of Nepal is Kathmandu."),
+    (("capital of sri lanka",), "Sri Lanka has two capitals: Sri Jayawardenepura Kotte (legislative) and Colombo (executive/judicial, and the largest city)."),
+    (("hamlet", "macbeth", "othello"), "Hamlet, Macbeth and Othello are tragedies by William Shakespeare, the English playwright also known for Romeo and Juliet. Hamlet is famous for the line 'To be, or not to be'."),
+    (("largest ocean", "biggest ocean"), "The Pacific Ocean is the largest ocean on Earth, covering about a third of the planet's surface - bigger than all land area combined."),
+    (("longest river",), "The Nile in Africa is generally considered the longest river in the world at about 6,650 km, slightly ahead of the Amazon, which carries far more water."),
+    (("how many continents", "continents are there", "seven continents"), "There are seven continents: Asia, Africa, North America, South America, Antarctica, Europe and Australia (Oceania). Asia is the largest by both area and population."),
+    (("ohm",), "Ohm's law states V = I x R: voltage (V, in volts) equals current (I, in amperes) times resistance (R, in ohms). Example: 9V across a 3 ohm resistor gives a current of 3A."),
+    (("leap year",), "A leap year has 366 days, with an extra day on 29 February. It happens every 4 years, except century years not divisible by 400 - so 2000 was a leap year, but 1900 was not."),
+    (("symbol for gold", "chemical symbol of gold"), "The chemical symbol for gold is Au, from the Latin word 'aurum'. Other examples: silver is Ag, iron is Fe, sodium is Na."),
+    (("mona lisa",), "The Mona Lisa was painted by Leonardo da Vinci in the early 1500s. It hangs in the Louvre Museum in Paris and is famous for the subject's subtle smile."),
+    (("leonardo da vinci", "da vinci"), "Leonardo da Vinci (1452-1519) was an Italian artist, inventor and scientist of the Renaissance - he painted the Mona Lisa and The Last Supper, and sketched flying machines centuries before flight."),
+    (("haiku",), "Here is a haiku about rain:\nSoft rain on the roof,\nthe whole street smells of wet earth -\nmonsoon comes home.\nA haiku is a Japanese poem of 5-7-5 syllables."),
+    (("stack and queue", "stack vs queue"), "A stack is last-in-first-out (LIFO), like a pile of plates: you add and remove from the top. A queue is first-in-first-out (FIFO), like a line at a ticket counter: first to arrive is first served."),
+    (("powerhouse of the cell", "mitochondria"), "Mitochondria are called the powerhouse of the cell because they produce most of the cell's energy (ATP) by breaking down food molecules with oxygen - cellular respiration."),
+    (("why do we sleep", "why sleep", "importance of sleep"), "Sleep lets the brain consolidate memories, clear waste, and lets the body repair tissues and regulate hormones. Adults generally need 7-9 hours; too little sleep hurts concentration, mood and immunity."),
+    (("earthquake",), "Earthquakes happen when built-up stress in Earth's crust is suddenly released as rock slips along a fault, sending out seismic waves. Most occur at tectonic plate boundaries. Their strength is measured on the Richter/moment magnitude scale."),
+    (("inflation",), "Inflation is the general rise in prices over time, which reduces what money can buy. Example: at 6% inflation, something costing 100 rupees today costs about 106 rupees next year. Central banks try to keep inflation low and stable."),
+    (("wi-fi", "wifi", "how does wifi"), "Wi-Fi uses radio waves (usually 2.4 GHz or 5 GHz) to connect devices to a router without cables. The router forwards data to and from the internet; your device and router agree on a channel and encryption (like WPA2/WPA3) to keep the link private."),
+    (("compiler",), "A compiler translates source code written in a high-level language (like C or Java) into machine code the CPU can run directly. Example: gcc compiles C programs; an interpreter, by contrast, runs code line by line, like Python."),
+    (("meaning of life",), "That is philosophy's oldest question - there is no single agreed answer. A practical one: find work you care about, people you love, and keep learning. 42 is the joke answer from The Hitchhiker's Guide to the Galaxy."),
+    (("president of india",), "The President of India is the head of state, elected by an electoral college of MPs and MLAs for a 5-year term. (I run offline, so for the current office-holder please check a live source - my built-in knowledge does not update itself.)"),
+    (("tallest mountain", "mount everest", "highest mountain"), "Mount Everest in the Himalayas is the tallest mountain on Earth above sea level, at about 8,849 metres (29,032 feet), on the Nepal-China border."),
+    (("legs does a spider", "spider legs", "how many legs"), "A spider has 8 legs. Insects have 6 legs, which is one easy way to tell them apart - spiders are arachnids, not insects."),
+    (("photosynthesis in plants",), "Photosynthesis in plants happens mainly in leaves, inside chloroplasts. Using sunlight, water from the roots and carbon dioxide from the air, the plant makes glucose for energy and releases oxygen: 6CO2 + 6H2O + light -> C6H12O6 + 6O2."),
+    (("tallest building", "burj khalifa"), "The Burj Khalifa in Dubai is the tallest building in the world, at 828 metres (163 floors), completed in 2010."),
+    (("largest country", "biggest country"), "Russia is the largest country in the world by area, followed by Canada, then China and the United States. India is seventh by area and first by population."),
+    (("smallest planet",), "Mercury is the smallest planet in the solar system and also the closest to the Sun."),
+    (("red planet", "mars"), "Mars is called the Red Planet because iron oxide (rust) on its surface gives it a reddish colour. It has the tallest volcano in the solar system, Olympus Mons, and robotic rovers from Earth are exploring it."),
+    (("water boils", "boiling water"), "Water boils at 100 degrees Celsius at sea level. At high altitude, lower air pressure makes it boil at a lower temperature, so food cooks more slowly."),
+    (("rainbow",), "A rainbow forms when sunlight refracts and reflects inside raindrops, splitting white light into its colours - red on the outside, violet on the inside. You see it when the Sun is behind you and rain is ahead."),
+    (("seasons", "why seasons"), "Seasons are caused by Earth's axis being tilted about 23.5 degrees as it orbits the Sun. When your hemisphere tilts toward the Sun, days are longer and sunlight is more direct - that is summer; tilted away gives winter."),
+    (("javascript",), "JavaScript is the programming language of the web browser - it makes pages interactive. With Node.js it also runs on servers. Example: console.log('Hello') prints Hello."),
+    (("html",), "HTML (HyperText Markup Language) is the standard language for structuring web pages - headings, paragraphs, links and images. CSS styles it and JavaScript makes it interactive."),
+    (("binary",), "Binary is the base-2 number system using only 0 and 1, which is how computers store everything. Example: decimal 5 is 101 in binary (4 + 0 + 1). Each binary digit is a bit; 8 bits make a byte."),
+    (("prime number",), "A prime number is a whole number greater than 1 whose only divisors are 1 and itself: 2, 3, 5, 7, 11, 13... 1 is not prime, and 2 is the only even prime."),
+    (("pythagoras", "pythagorean"), "The Pythagoras theorem says that in a right-angled triangle, the square of the hypotenuse equals the sum of squares of the other two sides: a^2 + b^2 = c^2. Example: sides 3 and 4 give hypotenuse 5."),
+    (("quadratic equation",), "A quadratic equation has the form ax^2 + bx + c = 0. Its solutions are x = (-b +/- sqrt(b^2 - 4ac)) / 2a. The discriminant b^2 - 4ac tells how many real solutions exist."),
+    (("integration", "derivative", "calculus"), "Calculus studies change and accumulation. A derivative measures rate of change (slope of a curve); an integral measures accumulation (area under a curve). Example: derivative of x^2 is 2x; integral of 2x is x^2 + C."),
+    (("probability",), "Probability measures how likely an event is, from 0 (impossible) to 1 (certain): favourable outcomes divided by total outcomes. Example: rolling a 6 on a fair die has probability 1/6."),
+    (("who invented the light bulb", "invented the bulb", "thomas edison"), "Thomas Edison developed the first practical, long-lasting electric light bulb in 1879 and built the power system to run it, though many inventors contributed earlier designs."),
+    (("first man on the moon", "walked on the moon", "neil armstrong"), "Neil Armstrong was the first person to walk on the Moon, on 20 July 1969 during NASA's Apollo 11 mission, followed by Buzz Aldrin. His words: 'One small step for man, one giant leap for mankind.'"),
+    (("world war 2", "second world war", "world war ii"), "The Second World War (1939-1945) was fought between the Axis (Germany, Italy, Japan) and the Allies (including Britain, the USSR, the USA and India, whose soldiers served in large numbers). It ended in 1945 and led to the founding of the United Nations."),
+    (("constitution of india", "indian constitution"), "The Constitution of India came into force on 26 January 1950 (Republic Day). Drafted under Dr B. R. Ambedkar's committee chairmanship, it is one of the longest written constitutions in the world."),
+    (("ambedkar",), "Dr B. R. Ambedkar was the chief architect of the Indian Constitution and a leading voice for social justice and the rights of Dalits. He also served as India's first Law Minister."),
+    (("tagore", "rabindranath"), "Rabindranath Tagore was a Bengali poet and thinker who won the Nobel Prize in Literature in 1913 for Gitanjali. He wrote India's national anthem, Jana Gana Mana, and founded Visva-Bharati University at Santiniketan."),
+    (("vivekananda",), "Swami Vivekananda was an Indian monk and philosopher who introduced Vedanta and Yoga to the West, famously at the 1893 Parliament of Religions in Chicago, beginning 'Sisters and brothers of America'."),
+    (("cricket",), "Cricket is a bat-and-ball game between two teams of 11. The batting side scores runs; the bowling side tries to take 10 wickets. Formats: Test (5 days), ODI (50 overs a side) and T20 (20 overs a side)."),
+    (("football", "soccer"), "Football (soccer) is played between two teams of 11, aiming to score by getting the ball into the opponent's goal, mainly without using hands. The FIFA World Cup, held every 4 years, is its biggest tournament."),
+    (("olympics", "olympic games"), "The Olympic Games are an international multi-sport event held every 4 years (Summer and Winter alternating every 2 years), revived in Athens in 1896 from the ancient Greek games."),
+    (("vitamin",), "Vitamins are nutrients the body needs in small amounts: vitamin C (immunity, in citrus fruits), vitamin D (bones, from sunlight), vitamin A (vision), and B vitamins (energy metabolism). A varied diet usually covers them."),
+    (("protein",), "Proteins are large molecules made of amino acids; they build muscles, enzymes, hormones and antibodies. Good sources: eggs, milk, dal/lentils, soy, chicken and fish."),
+    (("heart attack",), "A heart attack happens when blood flow to part of the heart muscle is blocked, usually by a clot in a coronary artery. Warning signs: chest pain/pressure, breathlessness, pain spreading to arm or jaw. It is a medical emergency - call emergency services immediately."),
+    (("diabetes",), "Diabetes is a condition where blood sugar stays too high because the body makes too little insulin or cannot use it well. Type 1 is autoimmune; type 2 is linked to lifestyle and genetics. It is managed with diet, exercise, medication and monitoring."),
+    (("covid", "coronavirus"), "COVID-19 is a respiratory disease caused by the SARS-CoV-2 coronavirus, first identified in late 2019. It spread worldwide as a pandemic; vaccines greatly reduced severe illness."),
+    (("gravity on the moon", "moon gravity"), "Gravity on the Moon is about 1/6 of Earth's - roughly 1.6 m/s^2 versus 9.8 m/s^2. So you would weigh six times less and could jump much higher, though your mass stays the same."),
     (("solar system", "planet"), "The solar system is the Sun and everything bound to it by gravity: 8 planets (Mercury to Neptune), moons, asteroids and comets. Earth is the third planet from the Sun and the only one known to support life."),
 ]
 
@@ -282,8 +369,13 @@ def _clean_answer(text, prompt=""):
     return text.strip()
 
 def _rag_answer(topic, question, hits):
-    stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where","which","who","define","explain","give","me","about","with","example","examples","please","tell"}
-    qwords = [w for w in re.findall(r"[a-z0-9]+", question.lower()) if w not in stop]
+    stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where","which","who","define","explain","give","me","about","with","example","examples","please","tell","it","its","does","do","did","much","many","can","could","would","should","are","was","were","be","been","this","that","there","their","they","we","you","i","my","your","as","at","by","from","if","then","than","so","such","into","over","under"}
+    def stem(w):
+        for suf in ("ing", "edly", "ed", "es", "s", "e"):
+            if len(w) > len(suf) + 3 and w.endswith(suf):
+                return w[: -len(suf)]
+        return w
+    qwords = [stem(w) for w in re.findall(r"[a-z0-9]+", question.lower()) if w not in stop]
     if not qwords:
         return ""
     scored = []
@@ -292,7 +384,7 @@ def _rag_answer(topic, question, hits):
             sent = sent.strip()
             if len(sent) < 25:
                 continue
-            swords = re.findall(r"[a-z0-9]+", sent.lower())
+            swords = [stem(w) for w in re.findall(r"[a-z0-9]+", sent.lower())]
             score = sum(swords.count(w) for w in set(qwords))
             # a definition-style sentence for the asked term is the best opener
             if re.match(r"(?i)^" + re.escape(qwords[0]) + r"\b[^.]{0,60}\b(is|are|means)\b", sent):
@@ -304,29 +396,54 @@ def _rag_answer(topic, question, hits):
     best = max(sc[0] for sc in scored)
     picked, seen = [], set()
     for score, order, sent in sorted(scored, key=lambda x: -x[0]):
-        if score < max(2, best * 0.5) or sent.lower() in seen:
+        if score < max(1, best * 0.5) or sent.lower() in seen:
             continue
         seen.add(sent.lower()); picked.append((order, sent))
-        if len(picked) >= 3:
+        if len(picked) >= 2:
             break
     if not picked:
         picked = [(scored[0][1], max(scored, key=lambda x: x[0])[2])]
-    return " ".join(sent for _, sent in sorted(picked))[:900]
+    return " ".join(sent for _, sent in picked)[:900]  # best-matching sentence first
 
 def ask(topic, question):
-    q = question.strip().lower().strip("?!. ")
+    q = question.strip().lower().strip("?!. ").replace(",", "")
     if not q:
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
-    if q in {"hi", "hello", "hey", "hii", "hiii", "namaste", "yo", "hello odin", "hi odin"}:
-        return f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}."
+    if q in {"hi", "hello", "hey", "hii", "hiii", "namaste", "yo", "hello odin", "hi odin", "good morning", "good afternoon", "good evening", "hello how are you", "hi how are you", "how are you"}:
+        return ("Hello! I am Odin, running locally on this PC. Ask me anything." if topic in {"general","default",""} else f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}.")
     if q in {"bye", "goodbye", "see you"}:
         return "Bye! Your AI stays on this PC, ready whenever you are."
     if q in {"thanks", "thank you", "thankyou", "great", "nice", "good", "ok", "okay"}:
         return "Anytime. Ask me another question whenever you are ready."
-    if any(p in q for p in ("who are you", "your name", "what are you")):
-        return f"I am Odin - your own {topic} AI, built and running locally on this PC. No API key is needed for me to answer; my knowledge comes from my local model and the documents trained into me."
+    if any(p in q for p in ("who are you", "your name", "what are you", "about yourself", "who created you", "who made you", "introduce yourself")):
+        return ("I am Odin - your own AI, built and running locally on this PC. " if topic in {"general","default",""} else f"I am Odin - your own {topic} AI, built and running locally on this PC. ") + "No API key is needed for me to answer; my knowledge comes from my local model and the documents trained into me."
     if any(p in q for p in ("what can you do", "help me", "your features")):
         return f"I can answer questions about {topic}, explain concepts with examples, and work fully offline. Add documents with: odin rag add <file>, or connect me to your app with: odin serve."
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:%|percent)\s+of\s+([0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        pct, whole = float(m.group(1)), float(m.group(2)); val = pct * whole / 100
+        if val.is_integer(): val = int(val)
+        return f"{m.group(1)}% of {m.group(2)} = {val}"
+    m = re.search(r"square root of\s+([0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        val = math.sqrt(float(m.group(1)))
+        if val.is_integer(): val = int(val)
+        return f"Square root of {m.group(1)} = {val}"
+    m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:degrees?\s*)?(celsius|centigrade|c)\b.*\b(fahrenheit|f)\b", q)
+    if m:
+        c = float(m.group(1)); f = c * 9 / 5 + 32
+        return f"{m.group(1)} degrees Celsius = {int(f) if f.is_integer() else round(f, 2)} degrees Fahrenheit"
+    m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:degrees?\s*)?(fahrenheit|f)\b.*\b(celsius|centigrade|c)\b", q)
+    if m:
+        f = float(m.group(1)); c = (f - 32) * 5 / 9
+        return f"{m.group(1)} degrees Fahrenheit = {int(c) if c.is_integer() else round(c, 2)} degrees Celsius"
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:to the power(?: of)?|raised to(?: the power)?(?: of)?)\s*([0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        val = float(m.group(1)) ** float(m.group(2))
+        return f"{m.group(1)} to the power {m.group(2)} = {int(val) if float(val).is_integer() else val}"
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:divided by|/)\s*0(?:\.0+)?\b", q)
+    if m:
+        return "Division by zero is undefined - no number multiplied by 0 gives back " + m.group(1) + ", so " + m.group(1) + " / 0 has no answer."
     # simple arithmetic, answered exactly
     expr = re.sub(r"^(what is|calculate|compute|solve)\s+", "", q).replace("x", "*").replace("^", "**")
     if re.fullmatch(r"[0-9+\-*/(). ]+", expr) and any(c in expr for c in "+-*/"):
@@ -357,17 +474,24 @@ def ask(topic, question):
                 pass
     rag = _rag_answer(topic, question, hits) if hits else ""
     # Prefer a clean built-in definition for classic basics when RAG is thin or off-topic.
-    general = next((a for keys, a in GENERAL_KNOWLEDGE
-                    if any(re.search(r"(?<![a-z0-9])" + re.escape(k.strip()) + r"(?![a-z0-9])", q) for k in keys)), "")
+    _matches = [(len(k.strip()), a) for keys, a in GENERAL_KNOWLEDGE for k in keys
+                if re.search(r"(?<![a-z0-9])" + re.escape(k.strip()) + r"(?![a-z0-9])", q)]
+    general = max(_matches, key=lambda x: x[0])[1] if _matches else ""
     if general and (not rag or len(rag) < 120):
         return general
     if rag:
         return rag
     if general:
         return general
-    return (f"I do not have that in my {topic} knowledge yet. Try asking about {topic} itself, "
-            "add documents with: odin rag add <file>, or rebuild from the menu with a Gemini/Groq key "
-            "so automated training fills this topic. Once my local model is downloaded I can also use its general knowledge.")
+    if topic in {"general", "default", ""}:
+        return ("I do not know that yet - it is outside my built-in knowledge. "
+                "Try a science, maths, history or general-knowledge question, for example: 'What is gravity?' "
+                "You can also teach me by adding documents: odin rag add <file>. "
+                "Once my local model is downloaded I can use its general knowledge too.")
+    return (f"I do not know that yet - it is not in my {topic} knowledge. "
+            f"Try asking me about {topic} itself, for example: 'What is {topic.replace('-', ' ')}?' "
+            "You can also teach me by adding documents: odin rag add <file>. "
+            "Once my local model is downloaded I can use its general knowledge too.")
 
 def cmd_run(args):
     banner()
@@ -734,7 +858,7 @@ def startup():
     box("✦ Welcome to Odin", [
         "Make your own AI. Offline. No GPU. No API key.",
         "",
-        f"\033[38;5;220m\033[1mAccount:\033[0m {account_email() or 'not signed in'}",
+        f"\033[38;5;220m\033[1mAccount:\033[0m {account_email() if account_email() and account_email() != 'guest@odin.local' else ('not signed in (guest)' if account_email() else 'not signed in')}",
         f"Model: {cfg.get('model', 'not selected yet')}   Topic: {cfg.get('topic', 'none')}",
         f"System: {info['os']} · RAM {info['ram_gb']} GB · cores {info['cores']} · GPU {'yes' if info['gpu'] else 'no'}",
         "",
@@ -903,10 +1027,14 @@ def menu():
             sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
             startup()
             print("  [38;5;220m[1m1.[0m Sign in with Google  (recommended)\n  [38;5;220m[1m2.[0m Continue without account")
-            try:
-                first = ask_input("Select 1-2 [Enter = 1]: ").strip()
-            except MenuExit:
-                print("Bye."); return
+            first = None
+            while first not in {"", "1", "2"}:
+                try:
+                    first = ask_input("Select 1-2 [Enter = 1]: ").strip()
+                except MenuExit:
+                    print("Bye."); return
+                if first not in {"", "1", "2"}:
+                    print("Please enter 1 or 2.")
             if first != "2":
                 menu_account()
                 if not account_email():
@@ -926,7 +1054,10 @@ def menu():
         print(f"  \033[38;5;214m{C['b']}7.{C['reset']} How your AI is made (visual)")
         print(f"  \033[38;5;172m{C['b']}8.{C['reset']} Exit")
         try:
-            choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-8:{C['reset']} ").strip()
+            try:
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-8:{C['reset']} ").strip()
+            except MenuExit as e:
+                print("\nBye."); return
             if choice == "1": menu_train()
             elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
             elif choice == "3": menu_test()
