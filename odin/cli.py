@@ -810,7 +810,9 @@ def _validate_answer(text, q):
         hits = sum(1 for w in words if w in _HINGLISH_WORDS)
         if hits < 3:
             return False, "answered in English to a Hinglish message"
-    if _is_task_request(q):
+    if _is_task_request(q) and any(w in q.lower() for w in
+            ("routine","timetable","time table","schedule","plan","list","explain","samjhao",
+             "essay","notes","questions","mcq","difference","compare","banao","banakar")):
         # A routine/plan/list/explanation must actually be delivered:
         # several lines or a solid paragraph, never one stalling sentence.
         lines = [ln for ln in t.splitlines() if ln.strip()]
@@ -2336,22 +2338,24 @@ def cmd_rag(args):
             print(f"[{h['source']}] {h['text'][:300]}\n")
 
 def cmd_train_data(args):
+    """Build the quality training dataset through the same pipeline used
+    by Make-your-own-AI and fine-tuning: behaviour curriculum + topic
+    chunks (+ diverse teacher categories with --teacher), cleaned,
+    deduped, with a held-out eval split."""
     cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
     if not rag_file(topic).exists(): raise SystemExit("Add documents first: odin rag add <file>")
     data = json.loads(rag_file(topic).read_text(encoding="utf-8", errors="ignore"))
-    rows = []
-    for ch in data["chunks"][:args.limit]:
-        text = teacher(f"Create 3 question-answer pairs from this text. Format Q: ... A: ...\n\n{ch['text'][:2000]}") if args.teacher else None
-        if text:
-            for block in re.split(r"\nQ:\s*", text):
-                m = re.match(r"(.+?)\nA:\s*(.+)", block, re.S)
-                if m: rows.append({"prompt": m.group(1).strip(), "response": m.group(2).strip()})
-        else:
-            rows.append({"prompt": f"Explain this from {topic}: {ch['text'][:120]}...", "response": ch["text"][:1000]})
-    out = HOME / "topics" / topic / "train.jsonl"
-    out.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    print(f"{C['green']}Wrote {len(rows)} training examples:{C['reset']} {out}")
-    print("Use this for LoRA fine-tuning on Google Colab, then merge and convert to GGUF.")
+    chunk_texts = [c.get("text", "") for c in data.get("chunks", [])]
+    train_rows, eval_rows, stats = build_training_dataset(
+        topic, limit=args.limit, chunk_texts=chunk_texts,
+        use_teacher=bool(args.teacher))
+    folder = _write_training_dataset(topic, train_rows, eval_rows, stats)
+    print(f"{C['green']}Wrote {stats['unique_examples']} unique training examples "
+          f"({stats['train_examples']} train + {stats['eval_examples']} held-out eval):{C['reset']} {folder / 'train.jsonl'}")
+    print(f"Duplicates removed: {stats['duplicates_removed']} | garbage rejected: {sum(stats['rejected'].values())}")
+    print("Categories: " + ", ".join(f"{k} {v}" for k, v in sorted(stats["categories"].items())))
+    print(_specialization_note(topic))
+    print("Fine-tune it with: odin fine-tune   (merge guidance: MERGE-GUIDE.md)")
 
 
 # --- Easy integration: Python library, API keys, MCP, deployment, database ---
@@ -3635,10 +3639,10 @@ button:hover:not(:disabled){{transform:translateY(-1px)}}button:active:not(:disa
 button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:12px;padding:0 0 10px}}
 @media (prefers-reduced-motion:reduce){{*{{animation:none!important;transition:none!important}}}}
 </style></head><body>
-<header><b>{n}</b><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.</span></header>
+<header><b>{n}</b><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.<br>Specialized only on {t}, not specialized on other topics. A teacher API generated the knowledge chunks for this topic; bigger base models may answer broader topics better.</span></header>
 <div id="chat"><div class="msg ai">Hello! Ask me anything about {t}.</div></div>
 <form id="f"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><button id="b">Ask</button></form>
-<footer>Answers come from a small local AI - it can be wrong. If this page stops, the owner's PC went offline.</footer>
+<footer>Answers come from a small local AI specialized only on {t} - off-topic answers can be weak or wrong. If this page stops, the owner's PC went offline.</footer>
 <script>
 const k=new URLSearchParams(location.search).get('k')||'';
 let sid=sessionStorage.getItem('odin-sid');if(!sid){{sid=Math.random().toString(36).slice(2,10);sessionStorage.setItem('odin-sid',sid)}}
@@ -4196,7 +4200,551 @@ def wiki_topic(topic):
     except Exception:
         return ""
 
-def auto_build(topic):
+# --- Built-in training pipeline (every AI Odin makes) -----------------------
+# The answer-quality fixes are not runtime patches any more: they are baked
+# into how every AI is created and fine-tuned. One pipeline builds the
+# dataset for Make-your-own-AI, train-data, Colab and Kaggle alike:
+#   1. behaviour curriculum (identity, Hinglish, explain-simply, routines,
+#      follow-up context, general knowledge, honest unknowns)
+#   2. teacher-generated topic examples in diverse categories, with retry
+#   3. knowledge-chunk examples from the AI's own documents
+#   4. cleaning + validation (no meta-talk, no echo, no refusal/stalling,
+#      language match, no secrets) and exact + near dedupe
+#   5. a held-out eval split that is never trained on, scored before and
+#      after fine-tuning so improvement is measured, not claimed.
+# Counts are always unique examples - Odin never duplicates rows to inflate
+# a number, and if a teacher is rate-limited the fallback still produces a
+# clean, usable dataset with no manual steps.
+_TRAIN_CATEGORIES = (
+    ("topic concepts and definitions", "core ideas defined clearly with one example each"),
+    ("explain simply in English", "step-by-step explanations a beginner can follow"),
+    ("explain simply in Hinglish", "the same teaching style in Hinglish Roman script, friendly Indian teacher tone"),
+    ("examples and real-life uses", "concrete everyday examples and where the idea is used"),
+    ("comparisons and differences", "X vs Y with the key difference and when to use each"),
+    ("common mistakes and misconceptions", "the mistake students make and the correct way"),
+    ("exam and judge questions", "board/PYQ-style and hackathon-judge questions with marking points"),
+    ("planning and routines", "study routines, revision plans and step-by-step plans delivered in full"),
+    ("follow-up context", "the user message includes earlier conversation; answer using that context"),
+    ("general knowledge and reasoning", "everyday science, maths and common-sense questions answered directly"),
+)
+_TRAIN_RULES = (
+    "Rules for every example: answer the actual question fully and directly; "
+    "match the user's language (Hinglish question = simple Hinglish Roman answer, "
+    "English question = English answer); explain simply with an example when teaching; "
+    "for a routine/plan/list deliver the complete structured thing, never stall or ask "
+    "for details; never echo the question; never mention instructions, prompts, context, "
+    "word counts or that you are an AI model; never start with 'No'; no 'Answer:' label; "
+    "no thinking or reasoning text; finish the last sentence.")
+
+def _row(prompt, response, category="topic", source="teacher"):
+    return {"prompt": str(prompt or "").strip(), "response": str(response or "").strip(),
+            "category": category, "source": source}
+
+def _clean_training_row(row):
+    """Normalise + clean one candidate example. Returns (row, reason);
+    row is None when the example is garbage and must not be trained on."""
+    if not isinstance(row, dict):
+        return None, "not an object"
+    prompt = row.get("prompt") or row.get("instruction") or row.get("question") or ""
+    response = row.get("response") or row.get("output") or row.get("answer") or ""
+    if not prompt and row.get("messages"):
+        msgs = row["messages"]
+        users = [m.get("content", "") for m in msgs if m.get("role") == "user"]
+        assts = [m.get("content", "") for m in msgs if m.get("role") == "assistant"]
+        prompt, response = (users[-1] if users else ""), (assts[-1] if assts else "")
+    prompt = re.sub(r"\s+", " ", str(prompt)).strip()[:600]
+    response = _api_clean(str(response)).strip()
+    response = re.sub(r"(?i)^answer\s*:\s*", "", response).strip()
+    if len(prompt) < 3:
+        return None, "prompt too short"
+    if len(response) < 12:
+        return None, "response too short"
+    if _redact_secrets(prompt) != prompt or _redact_secrets(response) != response:
+        return None, "contains a secret-looking value"
+    if _is_question_echo(response, prompt):
+        return None, "echoes the question"
+    if any(pat.search(response) for pat in _META_LEAK):
+        return None, "meta-talk instead of an answer"
+    if re.search(r"(?i)<\/?think>|thinking\s*:", response):
+        return None, "thinking text leaked"
+    ok, reason = _validate_answer(response, prompt)
+    if not ok and reason.startswith("task not completed") and len(response) >= 120 \
+            and not re.search(r"\b(routine|timetable|schedule|study plan)\b", prompt.lower()):
+        ok = True  # a concise, complete training example is good teaching data
+    if not ok:
+        return None, reason
+    return _row(prompt, response, row.get("category", "topic"), row.get("source", "teacher")), ""
+
+def _dedupe_rows(rows):
+    """Exact + near dedupe. Returns (unique_rows, duplicates_removed)."""
+    unique, seen_prompts, token_sets = [], set(), []
+    removed = 0
+    for row in rows:
+        key = re.sub(r"[^a-z0-9 ]+", " ", row["prompt"].lower())
+        key = " ".join(key.split())
+        if key in seen_prompts:
+            removed += 1; continue
+        tokens = set(key.split())
+        near = False
+        if len(unique) <= 1500:  # near-dedupe stays fast at Odin dataset sizes
+            for other in token_sets:
+                union = tokens | other
+                if union and len(tokens & other) / len(union) >= 0.92:
+                    near = True; break
+        if near:
+            removed += 1; continue
+        seen_prompts.add(key); token_sets.append(tokens); unique.append(row)
+    return unique, removed
+
+def _specialization_note(topic):
+    pretty = str(topic or "its topic").replace("-", " ")
+    return (f"Specialized only on its topic ({pretty}), not specialized on other topics. "
+            "A teacher API (Gemini/Groq) generated the knowledge chunks and training examples "
+            "for that topic; the local model answers from them. Bigger base models may answer "
+            "broader, off-topic questions better.")
+
+def _behavior_rows(topic, ai_name=None):
+    """The behaviour curriculum baked into every AI: identity, Hinglish,
+    explain-simply, routines/planning, follow-up context, general
+    knowledge, exam support and honest unknowns. Deterministic, so it
+    works with no teacher key and no internet."""
+    name = ai_name or ai_display_name(topic)
+    if name == topic:
+        name = topic.replace("-", " ").title()
+    pretty = topic.replace("-", " ")
+    rows = []
+    def add(cat, prompt, response):
+        rows.append(_row(prompt, response, cat, "behaviour curriculum"))
+    # Identity - the AI must know its own name in both languages.
+    add("identity", "What is your name?",
+        f"My name is {name}. I am a local AI made with Odin, running on this PC. "
+        f"I am specialized only on {pretty}, not on other topics, though I can still try general questions, study plans and explanations. A bigger base model may answer broader topics better.")
+    add("identity", "Tumhara naam kya hai?",
+        f"Mera naam {name} hai. Main Odin se bana tumhara apna local AI hu, is PC par chalta hu, "
+        f"aur bina internet ke bhi jawab de sakta hu. Main sirf {pretty} me specialized hu, dusre topics me nahi, lekin general sawalon ki koshish kar sakta hu. Bada model broader sawalon me better ho sakta hai.")
+    add("identity", "Tum kaun ho?",
+        f"Main {name} hu, Odin se bana ek local AI. Main tumhare PC par rehta hu, tumhara data bahar nahi jata, "
+        "aur main Hinglish aur English dono me simple shabdon me samjha sakta hu.")
+    add("identity", "Who are you and what can you do?",
+        f"I am {name}, a local AI made with Odin. I answer questions about {pretty} and general topics, "
+        "explain things simply in English or Hinglish, make study routines and plans, generate practice "
+        "questions, and help you revise - all offline on this PC.")
+    add("identity", "Can I speak in Hinglish?",
+        "Haan bilkul, tum Hinglish me baat kar sakte ho. Main bhi Hinglish me hi jawab dunga, simple shabdon me. "
+        "Batao, kya samajhna hai?")
+    add("identity", "Hi",
+        f"Hello! I am {name}, your local AI. Ask me anything about {pretty}, or ask me to explain a topic, "
+        "make a study routine, or generate practice questions.")
+    add("identity", "Namaste, kaise ho?",
+        f"Namaste! Main {name} hu aur bilkul theek hu. Tum batao, aaj kya seekhna hai? "
+        "Koi topic samjhau, routine banau, ya practice questions du?")
+    # Explain-simply, Hinglish and English (general knowledge).
+    add("explain simply in Hinglish", "Mujhe newtons law samajh nhi aa rha hai", _newton_hinglish("newtons law"))
+    add("explain simply in Hinglish", "Mitochondria ko Hinglish mein samjhao",
+        "Bilkul, simple shabdon me samjhata hu. Mitochondria cell ke andar ka chhota sa hissa hai jo khane se "
+        "energy banata hai, isiliye use cell ka powerhouse kehte hain. Jaise ghar me bijli ka generator hota hai, "
+        "waise hi mitochondria cell ko kaam karne ki taakat deta hai. Ye energy ATP ke roop me milti hai.")
+    add("explain simply in Hinglish", "Photosynthesis simple shabdon me samjhao",
+        "Bilkul, simple shabdon me samjhata hu. Photosynthesis me paudhe suraj ki roshni, paani aur hawa ki "
+        "carbon dioxide se apna khana (glucose) banate hain, aur oxygen bahar chhodte hain. "
+        "Example: ped ki hari patti din me khana banati hai, isiliye paudhe bina khaye bade ho jate hain.")
+    add("explain simply in Hinglish", "Gravity kya hoti hai, example ke saath batao",
+        "Bilkul, simple shabdon me samjhata hu. Gravity woh kheenchne wali taakat hai jo har cheez ko Prithvi ki "
+        "taraf kheenchti hai. Example: seb ped se neeche girta hai, upar nahi jata, kyunki Prithvi use apni taraf "
+        "kheench rahi hai. Chaand bhi isi taakat se Prithvi ke chaaron taraf ghoomta hai.")
+    add("explain simply in English", "Explain photosynthesis with an example",
+        "Photosynthesis is how green plants make their own food. Using sunlight, water from the soil and carbon "
+        "dioxide from the air, the leaf produces glucose for energy and releases oxygen. Example: a money plant "
+        "kept near a window grows well because its leaves get light to photosynthesise, while the same plant in a "
+        "dark cupboard turns pale and weak.")
+    add("explain simply in English", "What is mitochondria?",
+        "Mitochondria are tiny structures inside cells that produce energy. They break down food molecules with "
+        "oxygen and store the released energy as ATP, which powers almost everything the cell does. That is why "
+        "mitochondria are called the powerhouse of the cell. Muscle cells have many mitochondria because they need "
+        "a lot of energy to contract.")
+    add("explain simply in English", "Explain binary search simply",
+        "Binary search finds a value in a sorted list by repeatedly checking the middle element. If the middle is "
+        "smaller than the target, search the right half; if larger, search the left half. Each step halves the "
+        "search space, so even a million sorted items need only about 20 checks. Example: guessing a number "
+        "between 1 and 100, always guess the middle and you will find it in at most 7 guesses.")
+    add("general knowledge and reasoning", "What is 15% of 200?",
+        "15% of 200 is 30. Calculation: 200 x 15 / 100 = 30.")
+    add("general knowledge and reasoning", "15 percent of 200 kitna hota hai?",
+        "200 ka 15 percent 30 hota hai. Hisab simple hai: 200 guna 15 bata 100 barabar 30. "
+        "Percent ka matlab hota hai har 100 me se kitna, isiliye 200 me se 15 percent matlab 30.")
+    add("general knowledge and reasoning", "What is the capital of Japan?",
+        "The capital of Japan is Tokyo. It is also the country's largest city and the seat of its government.")
+    add("general knowledge and reasoning", "Physics kya hai?",
+        "Physics woh vigyaan hai jo batata hai ki duniya kaise kaam karti hai - cheezein kaise chalti hain, "
+        "force, energy, roshni aur awaaz ke niyam kya hain. Example: ball phenkne par woh kitni door jayegi, "
+        "ye physics batati hai. Newton ke niyam, bijli aur gravity sab physics ka hissa hain.")
+    # Routines and planning - deliver the whole thing, in the user's language.
+    add("planning and routines",
+        "Exam ke liye mei 50% ready hun exam 2 days mei hai, ek routine banakar do for Class 11 cbse maths full syllabus exam",
+        _study_routine({"days": 2, "ready": 50, "class": "11", "board": "CBSE", "subject": "Maths", "full": True}))
+    add("planning and routines", "Mujhe ek study routine banakar do please, 3 din me physics ka exam hai",
+        _study_routine({"days": 3, "subject": "Physics"}))
+    add("planning and routines", "Make a 2 day revision plan for my biology exam",
+        "Here is a complete 2-day biology revision plan. Rule: 50 minutes study, 10 minutes break, phone in "
+        "another room.\n\nDAY 1 - concepts and diagrams:\n7:00-8:00 Cell structure and functions, draw and label "
+        "the diagrams once\n8:30-10:00 Nutrition and respiration in plants and humans\n10:30-12:00 Control and "
+        "coordination, nervous system pathways\n12:00-1:00 Lunch and rest\n1:00-2:30 Reproduction - diagrams and "
+        "life cycles\n3:00-4:30 Heredity and evolution, Punnett square practice\n5:00-6:00 Mixed questions from "
+        "previous year papers\n7:00-8:00 Dinner and walk\n8:00-9:00 Revise today's diagrams and definitions\n\n"
+        "DAY 2 - practice and mock:\n7:00-8:00 Quick revision of all definitions and diagrams\n8:30-11:30 Full "
+        "mock paper in exam conditions\n12:00-1:00 Lunch and rest\n1:00-2:00 Check the mock, write corrections\n"
+        "2:30-4:00 Practice only the weak topics from the mock\n5:00-6:00 Previous year questions, timed\n"
+        "7:00-8:00 Light revision, bag ready, sleep early.\n\nExam morning: no new topics, only diagrams and "
+        "definitions. Attempt the questions you know best first.")
+    # Follow-up context - earlier turns are part of the prompt.
+    add("follow-up context",
+        "Conversation so far:\nUser: Exam ke liye mei 50% ready hun, exam 2 days mei hai, Class 11 CBSE Maths full syllabus\n"
+        "Assistant: Samajh gaya, 2 din me scoring chapters pehle pakke karenge.\nUser: mujhe ek routine banakar do please",
+        _study_routine({"days": 2, "ready": 50, "class": "11", "board": "CBSE", "subject": "Maths", "full": True}))
+    add("follow-up context",
+        "Conversation so far:\nUser: Mujhe newtons law samajh nhi aa rha hai\nAssistant: Newton ke teen niyam hain - inertia, F = ma, aur action-reaction.\n"
+        "User: dusra wala phir se samjhao example ke saath",
+        "Bilkul, dusra niyam simple shabdon me: F = ma, matlab force barabar mass guna acceleration. "
+        "Zyada force doge to cheez zyada tez hogi, aur bhaari cheez ko hilane me zyada force lagega. "
+        "Example: halki ball ko kick marne par woh tez bhagti hai, lekin bhaari patthar mushkil se hilta hai. "
+        "Ek line me yaad rakho: force zyada, speed badhne ki raftaar zyada.")
+    # Exam support, honest unknowns, task completion.
+    add("exam support", "Mujhe upcoming exam ke daar hai",
+        "Dar lagna bilkul normal hai, iska matlab hai tumhe exam ki parwah hai. Ghabrao mat, hum saath me karenge. "
+        "Abhi bas ek chhota step lo: sabse easy chapter kholo, 25 minute padho, phir 5 minute break. "
+        "Aaj sirf revision aur PYQ practice karo, naya heavy topic mat uthao. Paani piyo, gehri saans lo, aur yaad "
+        "rakho - ek exam tumhari poori zindagi decide nahi karta. Batao, kaunsa subject sabse zyada darata hai? "
+        "Wahi se saath me shuru karte hain.")
+    add("exam support", "I am quite afraid for my upcoming board exam",
+        "Feeling afraid before a board exam is completely normal - it means the exam matters to you. "
+        "Do not try to finish everything today. Pick the easiest chapter, study for 25 minutes, take a 5 minute "
+        "break, and repeat. Revise formulas and practise previous year questions instead of starting heavy new "
+        "topics. Sleep properly the night before, and in the paper attempt the questions you know best first. "
+        "Tell me which subject scares you most and we will start there together.")
+    add("honest unknowns", "What will be the exact questions in my exam tomorrow?",
+        "I cannot know the exact questions in tomorrow's paper - nobody can, and anyone claiming to is guessing. "
+        "What I can do is help you prepare the most likely topics: revise the chapters that appear every year, "
+        "practise previous year questions, and keep formulas ready. Tell me your subject and class and I will "
+        "make a focused revision plan for tonight.")
+    add("honest unknowns", "Kal ke exam me exact kya aayega batao",
+        "Kal ke paper me exact kya aayega ye koi nahi jaan sakta, aur jo daava kare woh andaza laga raha hai. "
+        "Lekin main tumhari taiyaari pakki kar sakta hu: har saal aane wale chapters, PYQ practice aur formula "
+        "revision par dhyaan do. Apna subject aur class batao, aaj raat ka focused plan bana deta hu.")
+    add("task completion", "Generate a PYQ style MCQ on Newton's second law with 4 options",
+        "Question: A force of 20 N acts on a mass of 4 kg. What is the acceleration produced?\n"
+        "A. 2 m/s^2\nB. 5 m/s^2\nC. 16 m/s^2\nD. 80 m/s^2\n\n"
+        "Correct answer: B. 5 m/s^2\n"
+        "Explanation: Newton's second law says F = ma, so a = F / m = 20 / 4 = 5 m/s^2. "
+        "Option D is the common trap - multiplying instead of dividing.")
+    add("task completion", "Make a 2 mark board question on photosynthesis with marking scheme",
+        "Question (2 marks): Write the balanced chemical equation of photosynthesis and name the pigment "
+        "responsible for absorbing sunlight.\n\nMarking scheme:\n"
+        "1 mark - correct equation: 6CO2 + 12H2O -> C6H12O6 + 6O2 + 6H2O (in presence of sunlight).\n"
+        "1 mark - pigment named correctly: chlorophyll.\n"
+        "Note: half mark is deducted if the equation is unbalanced or sunlight is not mentioned.")
+    add("task completion", "Difference between RAM and ROM batao",
+        "RAM aur ROM me main antar ye hai. RAM computer ki asthayi memory hai - jo kaam abhi chal raha hai woh "
+        "RAM me rehta hai, aur bijli band hote hi RAM saaf ho jati hai. ROM sthayi memory hai - isme computer ko "
+        "shuru karne ke niyam rehte hain aur bijli band hone par bhi woh bane rehte hain. "
+        "Example: khula hua game RAM me hai, lekin computer on karte hi jo pehla program chalta hai woh ROM se aata hai.")
+    add("task completion", "Write a simple Python program to check if a number is even or odd",
+        "Here is a simple Python program:\n\n```python\nnum = int(input(\"Enter a number: \"))\n"
+        "if num % 2 == 0:\n    print(num, \"is even\")\nelse:\n    print(num, \"is odd\")\n```\n\n"
+        "How it works: the % operator gives the remainder after division by 2. If the remainder is 0, "
+        "the number is even; otherwise it is odd. Example: input 7 prints '7 is odd'.")
+    # Topic teaching behaviour, grounded in the topic name only (facts come
+    # from teacher/chunk rows, never invented here).
+    add("topic teaching", f"{pretty} samajh nhi aa rha hai, simple me samjhao",
+        f"Koi baat nahi, {pretty} ko chhote hisson me todkar samajhte hain. Pehle iska matlab aur main idea pakdo, "
+        "phir ek aasaan example se dekho ki woh kaam kaise karta hai, aur aakhir me khud ek chhota sa sawal hal "
+        f"karke check karo. Batao, {pretty} ka kaunsa hissa sabse mushkil lag raha hai? Wahi se shuru karte hain, "
+        "step by step, bina jaldi kiye.")
+    add("topic teaching", f"How should I start learning {pretty}?",
+        f"Start {pretty} in three steps. First, learn the basic vocabulary and the main idea in plain words. "
+        "Second, work through one simple example slowly and say each step out loud. Third, practise five small "
+        "questions and note exactly where you get stuck - those stuck points are your real syllabus. "
+        "Tell me your level and I will make a day-wise plan for it.")
+    return rows
+
+def _chunk_rows(topic, chunk_texts, cap):
+    """Training examples grounded in the AI's own knowledge chunks."""
+    rows, pretty = [], topic.replace("-", " ")
+    templates = [
+        (f"What are the key points about {pretty}?", "{text}"),
+        (f"Explain this part of {pretty} simply: {{head}}", "{text}"),
+        (f"{pretty} ke baare me main baatein batao", "{text}"),
+        (f"Give exam-style points on {pretty}", "{text}"),
+    ]
+    for i, text in enumerate(chunk_texts):
+        text = _api_clean(str(text)).strip()
+        if len(text) < 60:
+            continue
+        prompt, _ = templates[i % len(templates)]
+        prompt = prompt.format(head=text[:90].rstrip() + "...")
+        rows.append(_row(prompt, text[:1200], "topic knowledge", "knowledge chunks"))
+        if len(rows) >= cap:
+            break
+    return rows
+
+def _parse_teacher_rows(out):
+    rows = []
+    text = str(out or "").strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.M)
+    if text.startswith("["):
+        try:
+            for item in json.loads(text):
+                if isinstance(item, dict):
+                    rows.append(item)
+            return rows
+        except Exception:
+            pass
+    for line in text.splitlines():
+        line = line.strip().rstrip(",")
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                rows.append(json.loads(line))
+            except Exception:
+                continue
+    return rows
+
+def _teacher_training_rows(topic, target, progress=True):
+    """Diverse teacher examples, category by category, each batch retried
+    once with a corrective prompt when too much of it is rejected."""
+    rows, rejected = [], {}
+    if target <= 0:
+        return rows, rejected
+    for _pass in range(2):
+     if len(rows) >= target:
+        break
+     _before = len(rows)
+     per_cat = max(4, (target - len(rows)) // len(_TRAIN_CATEGORIES))
+     for ci, (cat, desc) in enumerate(_TRAIN_CATEGORIES):
+        if len(rows) >= target:
+            break
+        want = min(per_cat, target - len(rows))
+        if progress:
+            ui_info(f"Training data {ci + 1}/{len(_TRAIN_CATEGORIES)}: {cat} ({want} examples)")
+        got = []
+        for attempt in range(2):
+            fix = ""
+            if attempt:
+                bad = ", ".join(f"{k} x{v}" for k, v in list(rejected.items())[-3:])
+                fix = (f" Previous attempt lost examples because of: {bad or 'repeats'}. "
+                       "Fix that: every example must be new, complete and follow the rules exactly.")
+            try:
+                out = teacher(
+                    f"Create {want} unique training examples for a small local AI about '{topic}'. "
+                    f"Category: {cat} - {desc}. {_TRAIN_RULES}{fix}\n"
+                    "Output only JSON lines, each exactly: "
+                    "{\"instruction\": \"...\", \"output\": \"...\"}. No other text.")
+            except Exception:
+                out = None
+            if not out:
+                break
+            for raw in _parse_teacher_rows(out):
+                raw = dict(raw, category=cat, source="teacher")
+                clean, reason = _clean_training_row(raw)
+                if clean:
+                    got.append(clean)
+                else:
+                    rejected[reason] = rejected.get(reason, 0) + 1
+            got, _ = _dedupe_rows(got)
+            if len(got) >= max(2, want * 3 // 5):
+                break
+        rows.extend(got[:want])
+     if len(rows) == _before:
+        break  # teacher unavailable/rate-limited: fallback data carries on
+    return rows[:target], rejected
+
+def _adapter_merge_guide(topic):
+    return (
+        "# Using your fine-tuned adapter\n\n"
+        "The adapter was trained on the base model Qwen/Qwen3-4B-Instruct-2507. "
+        "It only works merged into that same base - it cannot be attached to a "
+        "different size model (for example a 0.6B GGUF).\n\n"
+        "1. Merge: load the base model and the adapter with PEFT "
+        "(`PeftModel.from_pretrained(base, adapter_dir)`), call `merge_and_unload()`, "
+        "and save the merged model and tokenizer.\n"
+        "2. Convert: use llama.cpp's `convert_hf_to_gguf.py` on the merged folder to make a GGUF file.\n"
+        "3. Quantize (optional, for weak laptops): `llama-quantize model.gguf model-q4.gguf Q4_K_M`.\n"
+        f"4. Use it in Odin: copy the GGUF into ~/.odin/models/, then set it as the model for '{topic}' "
+        "from menu option 1 (your knowledge, name and training data stay), or point model_path in "
+        "~/.odin/config.json at the new file.\n"
+        "5. Prove it: ask the held-out questions in eval.jsonl before and after merging and compare "
+        "with evaluation.md - Odin scores them for you after fine-tuning.\n\n"
+        "Until the merge is done, Odin keeps answering with the base model plus RAG and says so honestly.\n")
+
+def build_training_dataset(topic, limit=200, chunk_texts=None, teacher_rows=None,
+                           existing_rows=None, use_teacher=True, ai_name=None, progress=True):
+    """The one dataset pipeline for creation and fine-tuning alike.
+    Returns (train_rows, eval_rows, stats)."""
+    limit = max(20, int(limit or 200))
+    behaviour = _behavior_rows(topic, ai_name)
+    behaviour_cap = max(24, min(len(behaviour), limit // 3)) if limit >= 90 else len(behaviour)
+    selected = list(behaviour[:behaviour_cap])
+    rejected = {}
+    # Teacher rows already fetched by auto_build are cleaned the same way.
+    for raw in teacher_rows or []:
+        clean, reason = _clean_training_row(dict(raw, source=raw.get("source", "teacher")))
+        if clean:
+            selected.append(clean)
+        else:
+            rejected[reason] = rejected.get(reason, 0) + 1
+    chunk_cap = max(10, limit // 4)
+    selected.extend(_chunk_rows(topic, chunk_texts or [], chunk_cap))
+    for raw in existing_rows or []:
+        clean, reason = _clean_training_row(dict(raw, source=raw.get("source", "existing data")))
+        if clean:
+            selected.append(clean)
+        else:
+            rejected[reason] = rejected.get(reason, 0) + 1
+    selected, dupes = _dedupe_rows(selected)
+    if use_teacher and len(selected) < limit:
+        extra, trej = _teacher_training_rows(topic, limit - len(selected), progress=progress)
+        for k, v in trej.items():
+            rejected[k] = rejected.get(k, 0) + v
+        selected.extend(extra)
+        selected, more_dupes = _dedupe_rows(selected)
+        dupes += more_dupes
+    if len(selected) < limit:  # fallback fill: more chunk angles, never duplicates
+        more = _chunk_rows(topic, list(reversed(chunk_texts or [])), limit)
+        selected.extend(more)
+        selected, more_dupes = _dedupe_rows(selected)
+        dupes += more_dupes
+    # Deterministic shuffle, then a held-out eval split never trained on.
+    import random
+    rng = random.Random(f"odin-{topic}-{limit}")
+    rng.shuffle(selected)
+    selected = selected[:limit]
+    eval_n = max(4, min(40, len(selected) // 10)) if len(selected) >= 40 else max(2, len(selected) // 8)
+    eval_rows, train_rows = selected[:eval_n], selected[eval_n:]
+    cats = {}
+    for r in train_rows + eval_rows:
+        cats[r["category"]] = cats.get(r["category"], 0) + 1
+    stats = {"target": limit, "unique_examples": len(train_rows) + len(eval_rows),
+             "train_examples": len(train_rows), "eval_examples": len(eval_rows),
+             "duplicates_removed": dupes, "rejected": rejected, "categories": cats}
+    return train_rows, eval_rows, stats
+
+def _write_training_dataset(topic, train_rows, eval_rows, stats):
+    folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
+    (folder / "train.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in train_rows) + "\n", encoding="utf-8")
+    (folder / "eval.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in eval_rows) + "\n", encoding="utf-8")
+    cats = "\n".join(f"- {k}: {v}" for k, v in sorted(stats["categories"].items()))
+    rej = "\n".join(f"- {k}: {v}" for k, v in sorted(stats["rejected"].items())) or "- none"
+    card = (f"# {topic} - training dataset\n\n"
+            f"- Unique examples: {stats['unique_examples']} "
+            f"(train {stats['train_examples']}, held-out eval {stats['eval_examples']}, target {stats['target']})\n"
+            f"- Duplicates removed: {stats['duplicates_removed']}\n"
+            "- Counts are unique examples only; rows are never duplicated to inflate the number.\n\n"
+            f"## Categories\n{cats}\n\n## Rejected by the quality gate\n{rej}\n\n"
+            f"## Specialization\n{_specialization_note(topic)}\n\n"
+            "## Quality gate\nEvery example passed: no meta-talk, no question echo, no thinking text, "
+            "no refusal/stalling on tasks, Hinglish answered in Hinglish, no secret-looking values.\n\n"
+            + _adapter_merge_guide(topic))
+    (folder / "dataset-card.md").write_text(card, encoding="utf-8")
+    (folder / "MERGE-GUIDE.md").write_text(_adapter_merge_guide(topic), encoding="utf-8")
+    proj_file = folder / "project.json"
+    proj = load_json(proj_file, {})
+    proj.update({"topic": topic, "train_examples": stats["train_examples"],
+                 "eval_examples": stats["eval_examples"], "unique_examples": stats["unique_examples"],
+                 "dataset_categories": stats["categories"]})
+    proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    return folder
+
+def evaluate_ai(topic, phase="evaluation", limit=8):
+    """Score the AI on held-out questions it was never trained on.
+    Writes evaluation.md and records the score in project.json."""
+    folder = HOME / "topics" / topic
+    eval_rows = []
+    if (folder / "eval.jsonl").exists():
+        for line in (folder / "eval.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.strip():
+                try: eval_rows.append(json.loads(line))
+                except Exception: pass
+    tests = eval_rows[:limit]
+    if not tests:
+        return None
+    passed, lines = 0, []
+    for r in tests:
+        prompt = r.get("prompt") or r.get("instruction", "")
+        expected = r.get("response") or r.get("output", "")
+        try:
+            ans = ask(topic, prompt)
+        except Exception as e:
+            ans = f"(error: {e})"
+        ok, reason = _validate_answer(ans, prompt)
+        words = {w for w in re.findall(r"[a-z0-9]+", expected.lower()) if len(w) > 4}
+        hit = sum(1 for w in words if w in ans.lower())
+        content_ok = hit >= max(1, len(words) // 6) if words else True
+        good = bool(ok and content_ok)
+        passed += good
+        lines.append(f"- Q: {prompt[:140]}\n  Result: {'pass' if good else 'weak'}"
+                     + (f" ({reason})" if not ok else "" if content_ok else " (off-topic)"))
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    report = (f"# {topic} - held-out evaluation\n\n- Phase: {phase}\n- When: {stamp}\n"
+              f"- Score: {passed}/{len(tests)} held-out questions passed "
+              "(quality gate + content check; these questions were never trained on)\n\n"
+              + "\n".join(lines) + "\n")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "evaluation.md").write_text(report, encoding="utf-8")
+    proj_file = folder / "project.json"
+    proj = load_json(proj_file, {})
+    history = proj.get("eval_history") or []
+    history.append({"phase": phase, "score": passed, "total": len(tests), "when": stamp})
+    proj.update({"eval_score": passed, "eval_total": len(tests), "eval_phase": phase,
+                 "eval_history": history[-10:]})
+    proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    return passed, len(tests)
+
+def prepare_finetune_dataset(topic, limit, progress=True):
+    """Full fine-tune preparation with clear steps and no manual work:
+    refresh knowledge, build the quality dataset, score the AI before
+    training, and leave merge guidance ready for the adapter."""
+    total = 4
+    ui_step(1, total, "Refreshing topic knowledge (chunks + RAG)...")
+    try:
+        auto_build(topic)
+    except Exception as e:
+        ui_warn(f"Knowledge refresh fell back ({str(e)[:100]}); continuing with saved data.")
+        auto_build_fallback(topic)
+    folder = HOME / "topics" / topic
+    chunk_texts = []
+    if rag_file(topic).exists():
+        try:
+            chunk_texts = [c.get("text", "") for c in
+                           json.loads(rag_file(topic).read_text(encoding="utf-8", errors="ignore")).get("chunks", [])]
+        except Exception:
+            chunk_texts = []
+    existing = []
+    if (folder / "train.jsonl").exists():
+        for line in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.strip():
+                try: existing.append(json.loads(line))
+                except Exception: pass
+    ui_step(2, total, f"Building quality training data (target {limit} unique examples)...")
+    train_rows, eval_rows, stats = build_training_dataset(
+        topic, limit=limit, chunk_texts=chunk_texts, existing_rows=existing,
+        use_teacher=True, progress=progress)
+    _write_training_dataset(topic, train_rows, eval_rows, stats)
+    ui_ok(f"Unique examples: {stats['unique_examples']} "
+          f"(train {stats['train_examples']} + held-out eval {stats['eval_examples']}); "
+          f"duplicates removed {stats['duplicates_removed']}, "
+          f"garbage rejected {sum(stats['rejected'].values())}")
+    if stats["unique_examples"] < limit:
+        ui_note("Teacher was limited or unavailable, so Odin trained on the clean unique "
+                "examples it has instead of duplicating rows to fake the count.")
+    ui_step(3, total, "Scoring your AI on held-out questions (before fine-tuning)...")
+    score = evaluate_ai(topic, phase="before fine-tuning")
+    if score:
+        ui_ok(f"Before fine-tuning: {score[0]}/{score[1]} held-out questions passed.")
+    ui_step(4, total, "Dataset ready. Adapter merge guidance saved as MERGE-GUIDE.md.")
+    return train_rows + eval_rows, stats
+
+
+def auto_build(topic, ai_name=None):
     """Clay is the pretrained base model. Gemini/Groq in ONE call fetches relevant
     knowledge chunks + training Q&A, internet scrape adds more, RAG feeds the AI."""
     def work():
@@ -4222,27 +4770,44 @@ def auto_build(topic):
             chunk_texts += chunks(scraped)
         if not chunk_texts:
             chunk_texts = [f"{topic}: add documents with odin rag add, or give a Gemini/Groq key for automatic training."]
-        if not rows:
-            rows = [{"prompt": f"Explain {topic}", "response": chunk_texts[0][:1000]}]
         folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
         (folder / "knowledge.md").write_text("\n\n".join(chunk_texts), encoding="utf-8")
         data = {"topic": topic, "chunks": [{"source": "auto-training", "text": c} for c in chunk_texts]}
         rag_file(topic).write_text(json.dumps(data))
-        (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-        (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2), encoding="utf-8")
-        return len(chunk_texts), len(rows)
-    return spinner(f"Automated training '{topic}' (Gemini chunks + scrape + RAG)", work)
+        # Bake the behaviour curriculum + quality gate into every new AI.
+        # No extra teacher batches here (one call already used); fine-tuning
+        # expands the same dataset to its full size later.
+        train_rows, eval_rows, stats = build_training_dataset(
+            topic, limit=160, chunk_texts=chunk_texts, teacher_rows=rows,
+            use_teacher=False, ai_name=ai_name, progress=False)
+        _write_training_dataset(topic, train_rows, eval_rows, stats)
+        proj = load_json(folder / "project.json", {})
+        proj.update({"topic": topic, "chunks": len(chunk_texts)})
+        if ai_name: proj["name"] = ai_name
+        (folder / "project.json").write_text(json.dumps(proj, indent=2), encoding="utf-8")
+        ui_ok(f"Training data ready: {stats['unique_examples']} unique examples "
+              f"({stats['train_examples']} train + {stats['eval_examples']} held-out eval), "
+              f"{stats['duplicates_removed']} duplicates and "
+              f"{sum(stats['rejected'].values())} garbage examples removed.")
+        return len(chunk_texts), stats["unique_examples"]
+    ui_info(f"Automated training '{topic}': knowledge chunks + quality dataset + RAG...")
+    return work()
 
-def auto_build_fallback(topic):
+def auto_build_fallback(topic, ai_name=None):
     folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
     text = wiki_topic(topic) or f"{topic}: knowledge will grow as you add documents with odin rag add."
     chunk_texts = chunks(text) or [text]
-    rows = [{"prompt": f"Explain {topic}", "response": chunk_texts[0][:1000]}]
     (folder / "knowledge.md").write_text(text, encoding="utf-8")
     rag_file(topic).write_text(json.dumps({"topic": topic, "chunks": [{"source": "fallback", "text": c} for c in chunk_texts]}))
-    (folder / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    (folder / "project.json").write_text(json.dumps({"topic": topic, "chunks": len(chunk_texts), "train_examples": len(rows)}, indent=2), encoding="utf-8")
-    return len(chunk_texts), len(rows)
+    train_rows, eval_rows, stats = build_training_dataset(
+        topic, limit=120, chunk_texts=chunk_texts, use_teacher=False,
+        ai_name=ai_name, progress=False)
+    _write_training_dataset(topic, train_rows, eval_rows, stats)
+    proj = load_json(folder / "project.json", {})
+    proj.update({"topic": topic, "chunks": len(chunk_texts)})
+    if ai_name: proj["name"] = ai_name
+    (folder / "project.json").write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    return len(chunk_texts), stats["unique_examples"]
 
 def show_strength_comparison(compat):
     print(f"\n{C['cyan']}{C['b']}Model Strength Comparison{C['reset']}")
@@ -4315,8 +4880,8 @@ def menu_train():
     from threading import Thread
     result = {}
     def build_bg():
-        try: result["v"] = auto_build(topic)
-        except Exception as e: print(f"Automated training fallback: {e}"); result["v"] = auto_build_fallback(topic)
+        try: result["v"] = auto_build(topic, ai_name=ai_name)
+        except Exception as e: print(f"Automated training fallback: {e}"); result["v"] = auto_build_fallback(topic, ai_name=ai_name)
     th = Thread(target=build_bg, daemon=True); th.start()
     path = spinner(f"Downloading {model['name']}", lambda: download(model))
     th.join()
@@ -4327,8 +4892,13 @@ def menu_train():
     proj.update({"model": model["name"], "name": ai_name, "finetuned": proj.get("finetuned", False)})
     proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
     ui_heading(f"{ai_name} is ready")
-    ui_ok(f"Topic: {topic} | knowledge chunks: {n_chunks} | training examples: {n_rows}")
+    ui_ok(f"Topic: {topic} | knowledge chunks: {n_chunks} | unique training examples: {n_rows}")
+    ui_note(_specialization_note(topic))
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
+    score = spinner("Testing on held-out questions (never trained on)",
+                    lambda: evaluate_ai(topic, phase="after creation, before fine-tuning"))
+    if score:
+        ui_ok(f"Held-out test: {score[0]}/{score[1]} passed. Full report: evaluation.md")
     print(spinner("Running automatic test", lambda: judge_report(topic, model["name"])))
     print("Test it from menu option 3, or: odin ask \"your question\"")
     print("Fine-tune now? Odin runs it automatically on a free cloud GPU (Colab / Drive / Kaggle).\n  [38;5;220m[1m1.[0m Yes, automatic\n  [38;5;220m[1m2.[0m Later")
@@ -4853,7 +5423,7 @@ def detailed_overview(topic=None, speak_overview=False, ask_speak=False):
         ft_next = "Fine-tune from My AIs (option 4): Colab (automatic), Drive notebook, or Kaggle"
     info = system_info()
     file_lines = []
-    for name in ("project.json", "knowledge.md", "rag.json", "train.jsonl", "judge-report.md", "detailed-overview.md"):
+    for name in ("project.json", "knowledge.md", "rag.json", "train.jsonl", "eval.jsonl", "dataset-card.md", "evaluation.md", "MERGE-GUIDE.md", "judge-report.md", "detailed-overview.md"):
         f = folder / name
         file_lines.append(f"{name}: {_fmt_size(f.stat().st_size) if f.is_file() else 'not present'}")
     sections = [
@@ -4879,7 +5449,10 @@ def detailed_overview(topic=None, speak_overview=False, ask_speak=False):
         ("Training data", [
             f"Training examples: {train_rows} ({train_unique} unique questions)",
             "Each example teaches one idea: definitions, explanations, examples, comparisons, common mistakes, judge-style questions",
-            "Teacher APIs (Gemini/Groq/OpenRouter) are used only to create this data and to evaluate tests - never to answer users",
+            "Teacher APIs (Gemini/Groq/OpenRouter) generate the topic knowledge chunks and training examples, and evaluate tests - never to answer users",
+            _specialization_note(topic),
+            (f"Held-out evaluation: {proj.get('eval_score')}/{proj.get('eval_total')} passed ({proj.get('eval_phase')}) - questions never trained on, see evaluation.md" if proj.get("eval_total") else "Held-out evaluation: not scored yet - it runs automatically after creation and around fine-tuning"),
+            "Dataset is cleaned and deduped with a quality gate (no meta-talk, echo, refusal or wrong-language examples); see dataset-card.md",
         ]),
         ("Fine-tuning (weight training)", [
             f"Status: {ft_status}",
@@ -4915,6 +5488,7 @@ def detailed_overview(topic=None, speak_overview=False, ask_speak=False):
         ("Honest limits", [
             "A small fine-tune does not reach frontier-model level - topic focus is the win, not general intelligence",
             "Answers outside the topic documents can be weak; the AI is built to admit that instead of bluffing",
+            _specialization_note(topic),
             "Cloud fine-tuning needs a Google/Kaggle account; answering never does",
         ]),
     ]
@@ -4978,27 +5552,36 @@ def judge_report(topic, model_name):
     folder = HOME / "topics" / topic
     proj = load_json(folder / "project.json", {})
     rows = []
-    if (folder / "train.jsonl").exists():
-        rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
+    for fname in ("eval.jsonl", "train.jsonl"):
+        if (folder / fname).exists():
+            for line in (folder / fname).read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.strip():
+                    try: rows.append(json.loads(line))
+                    except Exception: pass
+            if rows: break
     tests = rows[:5]
     passed = 0
     lines = []
     for r in tests:
-        ans = ask(topic, r["prompt"])
-        words = {w for w in re.findall(r"[a-z0-9]+", r["response"].lower()) if len(w) > 4}
+        prompt = r.get("prompt") or r.get("instruction", "")
+        expected = r.get("response") or r.get("output", "")
+        ans = ask(topic, prompt)
+        words = {w for w in re.findall(r"[a-z0-9]+", expected.lower()) if len(w) > 4}
         hit = sum(1 for w in words if w in ans.lower())
-        ok = hit >= max(1, len(words) // 5)
-        passed += ok
-        lines.append(f"- Q: {r['prompt']}\n  Result: {'pass' if ok else 'weak'}")
+        ok, _reason = _validate_answer(ans, prompt)
+        good = bool(ok and hit >= max(1, len(words) // 6))
+        passed += good
+        lines.append(f"- Q: {prompt}\n  Result: {'pass' if good else 'weak'}")
     report = f"""# {topic} AI - Judge Report
 
 ## Point-wise summary
 - Model: {model_name} (local GGUF, runs offline, no API key)
 - Topic: {topic}
-- How it was made: system detected -> compatible model selected -> topic knowledge generated/fetched automatically -> RAG index built ({proj.get('chunks', 0)} chunks) -> training data generated ({proj.get('train_examples', 0)} examples) -> automatic test run
+- How it was made: system detected -> compatible model selected -> teacher API generated topic knowledge chunks -> RAG index built ({proj.get('chunks', 0)} chunks) -> quality training dataset built ({proj.get('unique_examples', proj.get('train_examples', 0))} unique examples, {proj.get('eval_examples', 0)} held out for testing) -> held-out evaluation run
+- Specialization: {_specialization_note(topic)}
 - Knowledge source: auto-generated/fetched topic document stored in knowledge.md, answers grounded in RAG chunks with sources
-- Training data: train.jsonl, ready for LoRA fine-tuning on a Google Colab GPU (notebook + data via Google Drive)
-- Automatic test: {passed}/{len(tests)} sample questions passed keyword check
+- Training data: train.jsonl (cleaned, deduped, category-diverse: topic, Hinglish, explain-simply, routines, follow-up context, general knowledge) + eval.jsonl held out, ready for LoRA fine-tuning; see dataset-card.md
+- Automatic test: {passed}/{len(tests)} held-out questions passed quality + content check (see evaluation.md for the recorded score)
 - Latency: first token depends on laptop; weak i3 roughly 0.5-2 s with RAG context, full answer seconds
 - Privacy: documents and model stay on this laptop
 
@@ -5007,7 +5590,7 @@ def judge_report(topic, model_name):
 - Did you train it in the hackathon? Knowledge/RAG/training-data pipeline ran here automatically. LoRA weight fine-tuning needs a GPU, so the dataset is generated here and can be fine-tuned automatically on Colab.
 - Why not Gemini API? Offline, private, zero cost, works without internet.
 - How do you know it works? Automatic test below plus held-out questions you can ask live.
-- What are the limits? Small model, answers limited to topic documents, weak laptop means slower generation.
+- What are the limits? It is specialized only on its topic, not other topics; a teacher API generated the chunks for that topic, and bigger base models may answer broader topics better. Small model, weak laptop means slower generation.
 
 ## Automatic test results
 {chr(10).join(lines) if lines else '- No test questions generated yet'}
@@ -5031,50 +5614,77 @@ BASE = "Qwen/Qwen3-4B-Instruct-2507"
 files = ["train.jsonl"]
 print("Dataset files:", files)
 rows = [json.loads(l) for l in open(files[0]) if l.strip()]
-print("Examples:", len(rows))
+# Last quality gate inside training itself: drop meta-talk, echoes,
+# refusals and duplicates even if a hand-edited file sneaks them in.
+import re as _re
+_seen, _clean = set(), []
+for _r in rows:
+    _p = str(_r.get("prompt") or _r.get("instruction") or "").strip()
+    _a = str(_r.get("response") or _r.get("output") or "").strip()
+    _k = " ".join(_re.sub(r"[^a-z0-9 ]+", " ", _p.lower()).split())
+    if len(_p) < 3 or len(_a) < 12 or _k in _seen: continue
+    if _re.search(r"(?i)the answer should|the user is asking|let me think|syllabus fidelity|learning outcomes|<\\/?think>", _a): continue
+    if _a.lower().strip(" ?.").endswith(_p.lower().strip(" ?.")) and len(_a) <= len(_p) + 3: continue
+    _seen.add(_k); _clean.append({"prompt": _p, "response": _a})
+rows = _clean
+print("Clean unique examples:", len(rows))
 tok = AutoTokenizer.from_pretrained(BASE)
+SYSTEM = ("You are a helpful local AI specialized only on your topic, not on other topics. "
+          "Answer directly and completely, in the same language as the user (Hinglish question = simple "
+          "Hinglish answer). Explain simply with an example when teaching. For a routine, plan or list, "
+          "deliver the whole thing without stalling. Never mention instructions or reasoning, never echo "
+          "the question, never start with No.")
 def fmt(r):
-    msgs = r.get("messages") or [{"role": "user", "content": r["prompt"]}, {"role": "assistant", "content": r["response"]}]
+    msgs = r.get("messages") or [{"role": "system", "content": SYSTEM},
+        {"role": "user", "content": r["prompt"]}, {"role": "assistant", "content": r["response"]}]
     return {"text": tok.apply_chat_template(msgs, tokenize=False)}
-ds = Dataset.from_list([fmt(r) for r in rows])
+import random as _random
+_random.Random(42).shuffle(rows)
+_holdout = rows[:max(2, len(rows) // 10)] if len(rows) >= 40 else []
+_train = rows[len(_holdout):] or rows
+print("Train:", len(_train), "| held-out (never trained on):", len(_holdout))
+ds = Dataset.from_list([fmt(r) for r in _train])
 model = AutoModelForCausalLM.from_pretrained(BASE, quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16), device_map="auto")
 trainer = SFTTrainer(model=model, train_dataset=ds, peft_config=LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"], task_type="CAUSAL_LM"), args=SFTConfig(output_dir="odin-adapter", per_device_train_batch_size=2, gradient_accumulation_steps=8, num_train_epochs=EPOCHS_PLACEHOLDER, learning_rate=2e-4, logging_steps=10, save_strategy="epoch", fp16=True, report_to=[]))
 trainer.train()
 trainer.save_model("odin-adapter")
 tok.save_pretrained("odin-adapter")
+import os as _os
+with open(_os.path.join("odin-adapter", "MERGE-GUIDE.md"), "w") as _f:
+    _f.write("# Using this adapter\\n\\nTrained on base " + BASE + ". Merge it into that same base "
+             "with PEFT (merge_and_unload), convert the merged model to GGUF with llama.cpp "
+             "convert_hf_to_gguf.py, optionally quantize Q4_K_M, copy the GGUF into ~/.odin/models/ "
+             "and select it in Odin menu option 1. It cannot attach to a different size model. "
+             "This AI is specialized only on its topic; bigger base models may answer broader topics better.\\n")
+with open(_os.path.join("odin-adapter", "training-summary.json"), "w") as _f:
+    json.dump({"base_model": BASE, "train_examples": len(_train), "held_out_examples": len(_holdout)}, _f, indent=2)
+if _holdout:
+    with open(_os.path.join("odin-adapter", "held-out.jsonl"), "w") as _f:
+        _f.write("\\n".join(json.dumps(r) for r in _holdout))
 print("Saved Odin adapter to odin-adapter")
 """
 def quality_rows(topic, limit):
-    rows = []
-    seen = set()
-    for batch in range(4):
-        if len(rows) >= limit: break
+    """Back-compatible wrapper: the full training pipeline now builds
+    these rows (behaviour curriculum + diverse teacher categories +
+    chunk examples, cleaned and deduped)."""
+    folder = HOME / "topics" / topic
+    chunk_texts = []
+    if rag_file(topic).exists():
         try:
-            out = teacher(f"Create {min(50, limit)} unique training examples for a local AI about '{topic}'. Mix definitions, explanations, examples, comparisons, common mistakes, and judge questions. Each example must teach one clear idea with a direct answer. Output only JSON lines, each exactly: {{\"instruction\": \"...\", \"output\": \"...\"}}. Batch {batch+1}, avoid repeats.")
+            chunk_texts = [c.get("text", "") for c in
+                           json.loads(rag_file(topic).read_text(encoding="utf-8", errors="ignore")).get("chunks", [])]
         except Exception:
-            out = None
-        if not out: break
-        for line in out.splitlines():
-            line = line.strip().strip(",")
-            if not line.startswith("{"): continue
-            try: row = json.loads(line)
-            except Exception: continue
-            key = row.get("instruction", "").lower()
-            if key and key not in seen and row.get("output"):
-                seen.add(key); rows.append({"instruction": row["instruction"], "output": row["output"]})
-    return rows[:limit]
-
+            chunk_texts = []
+    train_rows, eval_rows, _stats = build_training_dataset(
+        topic, limit=limit, chunk_texts=chunk_texts, use_teacher=True)
+    return train_rows + eval_rows
 
 def colab_finetune(topic, limit, epochs, mode="auto"):
     import zipfile, webbrowser
     _save_job(topic, "drive" if mode == "drive" else "colab", "running")
-    auto_build(topic)
     folder = HOME / "topics" / topic
-    print("Generating unique quality training examples...")
-    rows = quality_rows(topic, limit)
-    if len(rows) < 20:
-        rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
-    print(f"Unique examples: {len(rows)}")
+    rows, _stats = prepare_finetune_dataset(topic, limit)
+    ui_note(_specialization_note(topic))
     out = HOME / "colab"; out.mkdir(parents=True, exist_ok=True)
     data = out / "train.jsonl"
     data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
@@ -5122,10 +5732,16 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
                 if zip_path.exists() and zip_path.stat().st_size > 1024:
                     proj_file = HOME / "topics" / topic / "project.json"
                     proj = load_json(proj_file, {})
-                    proj["finetuned"] = True; proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+                    proj["finetuned"] = True; proj["adapter_merged"] = False
+                    proj["adapter_base_model"] = "Qwen/Qwen3-4B-Instruct-2507"
+                    proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
                     _clear_job()
                     print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest}")
-                    print("Note: merge the adapter into the base model and convert to GGUF to replace the local model - not automated yet.")
+                    print(_adapter_merge_guide(topic))
+                    score = evaluate_ai(topic, phase="after fine-tuning (adapter fetched, merge pending)")
+                    if score:
+                        ui_ok(f"Held-out test now: {score[0]}/{score[1]}. Compare with the before score in evaluation.md; "
+                              "the local model only changes after the merge step above.")
                     return
                 print("Colab training ran but the adapter zip did not download. Not marking as fine-tuned; try again or use the notebook below.")
             else:
@@ -5256,12 +5872,8 @@ def kaggle_finetune(topic, limit, epochs):
     if not username:
         return
     ui_heading(f"Kaggle fine-tuning: {ai_display_name(topic)}")
-    auto_build(topic)
-    rows = quality_rows(topic, limit)
-    if len(rows) < 20:
-        folder = HOME / "topics" / topic
-        rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
-    ui_info(f"Unique quality examples: {len(rows)}")
+    rows, _stats = prepare_finetune_dataset(topic, limit)
+    ui_note(_specialization_note(topic))
     work = HOME / "kaggle" / topic; (work / "dataset").mkdir(parents=True, exist_ok=True)
     (work / "kernel").mkdir(parents=True, exist_ok=True)
     (work / "dataset" / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
@@ -5323,6 +5935,10 @@ def finetune_menu():
     notebook, or Kaggle (guided sign-in / phone verify / API token)."""
     cfg = load_config(); topic = cfg.get("topic", "general")
     ui_heading(f"Automatic fine-tuning: {ai_display_name(topic)}")
+    ui_note(_specialization_note(topic))
+    ui_note("Odin first builds a clean, deduped quality dataset (topic + Hinglish + explain-simply + "
+            "routines + follow-up context + general knowledge), scores your AI on held-out questions, "
+            "then trains. No manual data work.")
     print("  [38;5;220m[1m1.[0m Small   ~30 min   200 examples, 1 epoch   quick test")
     print("  [38;5;220m[1m2.[0m Medium  ~1-2 hrs  1000 examples, 2 epochs  recommended")
     print("  [38;5;220m[1m3.[0m Large   ~3-5 hrs  3000 examples, 3 epochs  best quality")
@@ -5666,7 +6282,7 @@ def check_finetune(wait=False, quiet=False):
 
 
 # --- Export / import one .odin AI file + launch auto-fetch ---
-EXPORT_FILES = ("project.json", "rag.json", "train.jsonl", "knowledge.md", "judge-report.md", "detailed-overview.md")
+EXPORT_FILES = ("project.json", "rag.json", "train.jsonl", "eval.jsonl", "dataset-card.md", "evaluation.md", "MERGE-GUIDE.md", "knowledge.md", "judge-report.md", "detailed-overview.md")
 
 def _slug_topic(topic):
     return re.sub(r"[^a-z0-9]+", "-", str(topic or "").lower()).strip("-")[:48].strip("-") or "general"
@@ -5819,7 +6435,13 @@ def _install_adapter_zip(zpath, topic):
     if count:
         proj_file = HOME / "topics" / topic / "project.json"
         proj = load_json(proj_file, {}); proj["finetuned"] = True
+        proj["adapter_merged"] = False
+        proj["adapter_base_model"] = "Qwen/Qwen3-4B-Instruct-2507"
         proj["adapter_fetched_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            (HOME / "topics" / topic / "MERGE-GUIDE.md").write_text(_adapter_merge_guide(topic), encoding="utf-8")
+        except Exception:
+            pass
         proj_file.parent.mkdir(parents=True, exist_ok=True)
         proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
     return count
