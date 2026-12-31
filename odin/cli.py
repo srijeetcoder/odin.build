@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "basics-improve-1"  # visible stamp: proves which build served a page
+BUILD = "polish-2"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -3570,6 +3570,20 @@ def _resolve_followup(question, history):
     very_short = len(words) <= 4 and not own_new
     if own_new and not pronoun:
         return question, []
+    # A full question naming its own subject ("Photosynthesis kya hota
+    # hai, simple shabdon me samjhao") is a NEW topic even when it uses
+    # follow-up-ish words like samjhao/explain/how: only pronoun or
+    # shared-subject questions inherit the previous entity.
+    _generic = {"simple", "shabdon", "words", "explain", "samjhao", "batao",
+                "detail", "details", "example", "examples", "more", "aur",
+                "kya", "hota", "hoti", "hai", "kaise", "kyun", "why", "how",
+                "what", "define", "meaning", "short", "brief", "me", "mein",
+                "second", "third", "first", "one", "again", "next", "wala",
+                "wali", "dusra", "teesra", "pehla"}
+    own_terms = {t for t in _meaningful_terms(ql)
+                 if t not in shared and t not in _generic}
+    if not pronoun and own_terms and len(words) >= 4:
+        return question, []
     # A complete new question sharing nothing with the last turn is a new
     # topic ("What is gravity?" after NaCl), not a follow-up.
     if (not pronoun and not shared and len(words) >= 3
@@ -5266,8 +5280,16 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     if _web and _answer_quality(_web, question, q)[0]:
         return _web
     _local = _best_fallback([_local, _web], question, q, history)
-    if _local and not _REFUSAL_RE.search(_local):
-        return _local  # partial fallback only after model + web both tried
+    # Partial fallback only after model + web both tried, and only when
+    # it actually covers a fair share of the question: an off-topic
+    # definition that shares one word ("temperature") is worse than an
+    # honest unknown.
+    _hing_match = _looks_hinglish(q) and sum(
+        1 for w in re.findall(r"[a-z]+", _local.lower())
+        if w in _HINGLISH_WORDS) >= 3
+    if _local and not _REFUSAL_RE.search(_local) and (
+            _answer_quality(_local, question, q)[2] >= 0.25 or _hing_match):
+        return _local
     _tried = " I could not verify it just now." if _web_enabled(web) and _searchable(question, q) else ""
     if _looks_hinglish(q):
         _tried_hi = " Ye abhi verify nahi ho paya." if _tried else ""
@@ -8650,9 +8672,9 @@ def _share_page(name, topic, key=""):
 <title>{n} - made with Odin</title>
 <style>
 *{{box-sizing:border-box}}body{{margin:0;background:#0a0a0a;color:#f5f0dc;font-family:system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}}
-header{{padding:14px 16px;border-bottom:2px solid #f5c518;animation:fadeDown .5s ease both}}header b{{color:#ffd700;font-size:20px;letter-spacing:2px}}
+header{{padding:16px;border-bottom:1px solid #4a3f14;max-width:860px;width:100%;margin:0 auto;animation:fadeDown .5s ease both}}header b{{color:#ffd700;font-size:20px;letter-spacing:2px}}
 header span{{display:block;color:#b8a86a;font-size:13px;margin-top:2px}}
-#chat{{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}}
+#chat{{flex:1;overflow-y:auto;padding:16px;max-width:860px;width:100%;margin:0 auto;scrollbar-width:thin;scrollbar-color:#4a3f14 transparent}}::selection{{background:#f5c518;color:#111}}#chat::-webkit-scrollbar{{width:8px}}#chat::-webkit-scrollbar-thumb{{background:#4a3f14;border-radius:8px}}.spear{{height:3px;margin:6px 0 8px;border-radius:2px;background:linear-gradient(90deg,#ffe27a,#f5c518 55%,transparent)}}.msg{{box-shadow:0 6px 20px rgba(0,0,0,.28)}}display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}}
 .msg{{max-width:85%;padding:10px 13px;border-radius:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word;animation:msgIn .35s cubic-bezier(.2,.9,.3,1.2) both}}
 .you{{align-self:flex-end;background:#f5c518;color:#111;border-bottom-right-radius:4px}}.ai{{align-self:flex-start;background:#1c1a12;border:1px solid #4a3f14;border-bottom-left-radius:4px}}
 @keyframes msgIn{{from{{opacity:0;transform:translateY(14px) scale(.97)}}to{{opacity:1;transform:none}}}}
@@ -8665,7 +8687,7 @@ header span{{display:block;color:#b8a86a;font-size:13px;margin-top:2px}}
 .process div{{animation:msgIn .3s ease both}}.process .done{{color:#8a7d4d}}
 .process a{{color:#f5c518;text-decoration:none;word-break:break-all}}
 @keyframes blink{{50%{{opacity:0}}}}
-form{{display:flex;gap:8px;padding:12px;border-top:1px solid #333}}
+form{{display:flex;gap:8px;padding:12px 16px;border-top:1px solid #2a2510;max-width:860px;width:100%;margin:0 auto}}button:focus-visible,input:focus-visible{{outline:2px solid #ffd700;outline-offset:2px}}@media (max-width:560px){{.msg{{max-width:94%}}header b{{font-size:18px}}}}
 input{{flex:1;padding:12px;border-radius:10px;border:1px solid #4a3f14;background:#141310;color:#f5f0dc;font-size:16px;transition:border-color .2s,box-shadow .2s}}
 input:focus{{outline:none;border-color:#f5c518;box-shadow:0 0 0 3px rgba(245,197,24,.18)}}
 button{{padding:12px 18px;border:0;border-radius:10px;background:#f5c518;color:#111;font-weight:700;font-size:16px;cursor:pointer;transition:transform .15s,opacity .2s}}
@@ -8673,7 +8695,7 @@ button:hover:not(:disabled){{transform:translateY(-1px)}}button:active:not(:disa
 button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:12px;padding:0 0 10px}}
 @media (prefers-reduced-motion:reduce){{*{{animation:none!important;transition:none!important}}}}
 </style></head><body>
-<header><b>{n}</b><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.<br>Specialized only on {t}, not specialized on other topics. A teacher API generated the knowledge chunks for this topic; bigger base models may answer broader topics better.</span></header>
+<header><b>{n}</b><div class="spear"></div><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.<br>Specialized only on {t}, not specialized on other topics. A teacher API generated the knowledge chunks for this topic; bigger base models may answer broader topics better.</span></header>
 <div id="chat"><div class="msg ai">Hello! Ask me anything about {t}.</div></div>
 <form id="f" onsubmit="return false"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><label style="align-self:center;font-size:13px;color:#b8a86a;white-space:nowrap"><input type="checkbox" id="src" style="width:auto"> Sources</label><button id="b" type="submit">Ask</button></form>
 <footer>Answers come from a small local AI specialized only on {t} - off-topic answers can still be weak or wrong. If this page stops, the owner's PC went offline.<br>Odin {VERSION} build {BUILD}</footer>
@@ -11586,8 +11608,7 @@ def menu():
     while True:
         notices = auto_fetch_on_launch(announce=False)
         if not account_email():  # guest already chose to continue; do not nag every loop
-            sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
-            startup()
+            startup()  # no screen clear: scrollback stays free
             print("  [38;5;220m[1m1.[0m Sign in with Google  (recommended)\n  [38;5;220m[1m2.[0m Continue without account")
             first = None
             while first not in {"", "1", "2"}:
@@ -11605,8 +11626,7 @@ def menu():
             else:
                 HOME.mkdir(parents=True, exist_ok=True)
                 (HOME / "account.json").write_text(json.dumps({"email": "guest@odin.local"}), encoding="utf-8")
-        sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
-        startup()
+        startup()  # no screen clear: scrollback stays free
         if notices:
             for line in notices:
                 print(line)

@@ -44,6 +44,11 @@ _FACT_PATTERNS = [
     # "Alex owns a red car" / "Alex has a blue bike"
     (re.compile(r"\b([A-Z][a-z]+)\s+(?:owns|has|have)\s+an?\s+(\w+)\s+(\w+)", re.I),
      lambda m: (m.group(1), m.group(3), m.group(2))),
+    # "my favourite subject is physics" / "mera favourite subject physics hai"
+    (re.compile(r"\bmy\s+(?:favourite|favorite)\s+(\w+)\s+is\s+([\w ]+?)(?:\.|$)", re.I),
+     lambda m: ("my", "favourite " + m.group(1), m.group(2).strip())),
+    (re.compile(r"\bmera\s+(?:favourite|favorite)\s+(\w+)\s+([\w ]+?)\s+hai\b", re.I),
+     lambda m: ("my", "favourite " + m.group(1), m.group(2).strip())),
     # "Alex's car is red" / "my favourite colour is green"
     (re.compile(r"\b([A-Z][a-z]+|'s|my)\s*'?s?\s+(\w+)\s+is\s+(\w+)", re.I),
      lambda m: (m.group(1), m.group(2), m.group(3))),
@@ -99,6 +104,12 @@ def _memory_answer(question, history):
         value = facts.get((owner, thing))
         if value:
             return f"{m.group(1)}'s {thing} is {value}."
+    # "What is my favourite subject?" / "Which subject did I say is my favourite?"
+    fm = re.search(r"favourite\s+(\w+)", ql) or re.search(r"which\s+(\w+).*favourite", ql)
+    if fm and facts:
+        value = facts.get(("my", "favourite " + fm.group(1)))
+        if value:
+            return f"Your favourite {fm.group(1)} is {value}."
     if facts and re.search(r"\b(colour|color|rang)\b", ql):
         for (owner, thing), value in facts.items():
             if owner in ql and thing in ql:
@@ -283,10 +294,87 @@ def _algebra_answer(question):
             f"rupees. Check: {fmt(smaller)} + {fmt(bigger)} = {fmt(total)}.")
 
 
+def _fmt_num(v):
+    return str(int(v)) if float(v).is_integer() else str(round(float(v), 4))
+
+
+def _quadratic_answer(question):
+    """Solve ax^2 + bx + c = 0 exactly (real or complex roots)."""
+    q = str(question or "").replace(" ", "").lower()
+    m = re.search(r"(-?\d*(?:\.\d+)?)x(?:\^2|²)([+-]\d*(?:\.\d+)?)x([+-]\d+(?:\.\d+)?)=0", q)
+    if not m:
+        m2 = re.search(r"(-?\d*(?:\.\d+)?)x(?:\^2|²)([+-]\d+(?:\.\d+)?)=0", q)
+        if not m2:
+            return None
+        a = float(m2.group(1)) if m2.group(1) not in ("", "-") else (-1.0 if m2.group(1) == "-" else 1.0)
+        b, c = 0.0, float(m2.group(2))
+    else:
+        a = float(m.group(1)) if m.group(1) not in ("", "-") else (-1.0 if m.group(1) == "-" else 1.0)
+        b = float(m.group(2)) if m.group(2) not in ("+", "-") else (1.0 if m.group(2) == "+" else -1.0)
+        c = float(m.group(3))
+    if a == 0:
+        return None
+    disc = b * b - 4 * a * c
+    head = f"For {_fmt_num(a)}x^2 {'+' if b >= 0 else '-'} {_fmt_num(abs(b))}x {'+' if c >= 0 else '-'} {_fmt_num(abs(c))} = 0, discriminant D = b^2 - 4ac = {_fmt_num(disc)}. "
+    if disc < 0:
+        real, imag = -b / (2 * a), ((-disc) ** 0.5) / abs(2 * a)
+        return head + f"D < 0, so the roots are complex: x = {_fmt_num(real)} + {_fmt_num(imag)}i and x = {_fmt_num(real)} - {_fmt_num(imag)}i."
+    root = disc ** 0.5
+    r1, r2 = (-b + root) / (2 * a), (-b - root) / (2 * a)
+    if disc == 0:
+        return head + f"D = 0, so there is one repeated root: x = {_fmt_num(r1)}."
+    return head + f"Roots: x = {_fmt_num(r1)} or x = {_fmt_num(r2)}."
+
+
+def _motion_answer(question):
+    """Speed/distance/time word problems, solved exactly with units."""
+    q = str(question or "").lower()
+    dist = re.search(r"(\d+(?:\.\d+)?)\s*(km|kilometres?|kilometers?|m|metres?|meters?)\b", q)
+    times = re.findall(r"(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|seconds?|secs?|s)\b", q)
+    if not dist or not times or not re.search(r"\b(speed|far|distance|travel|train|car|bus|cyclist|runner)\b", q):
+        return None
+    d, dunit = float(dist.group(1)), "km" if dist.group(2).startswith("k") else "m"
+    def hours(v, u):
+        return v if u.startswith("h") else (v / 60 if u.startswith("m") else v / 3600)
+    t1 = hours(float(times[0][0]), times[0][1])
+    if t1 <= 0:
+        return None
+    speed = d / t1
+    sunit = "km/h" if dunit == "km" else "m/s"
+    shown_speed = speed if dunit == "km" else d / (t1 * 3600)
+    out = (f"Speed = distance / time = {_fmt_num(d)} {dunit} / {_fmt_num(float(times[0][0]))} {times[0][1]} "
+           f"= {_fmt_num(shown_speed)} {sunit}.")
+    if len(times) > 1 and re.search(r"\b(how far|distance in|travel in|cover in)\b", q):
+        t2 = hours(float(times[1][0]), times[1][1])
+        out += (f" In {_fmt_num(float(times[1][0]))} {times[1][1]} it covers "
+                f"{_fmt_num(shown_speed)} x {_fmt_num(float(times[1][0]))} = {_fmt_num(speed * t2)} {dunit}.")
+    return out
+
+
+def _interest_answer(question):
+    """Simple interest word problems, solved exactly."""
+    q = str(question or "").lower()
+    if "simple interest" not in q and not re.search(r"\binterest\b.*\bper (?:annum|year)\b", q):
+        return None
+    nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", q)]
+    rate = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|percent)", q)
+    years = re.search(r"(\d+(?:\.\d+)?)\s*(?:years?|yrs?)", q)
+    if len(nums) < 3 or not rate or not years:
+        return None
+    principal = max(nums)
+    si = principal * float(rate.group(1)) * float(years.group(1)) / 100
+    return (f"Simple interest = P x R x T / 100 = {_fmt_num(principal)} x {_fmt_num(float(rate.group(1)))} x "
+            f"{_fmt_num(float(years.group(1)))} / 100 = {_fmt_num(si)}. "
+            f"Total amount = {_fmt_num(principal)} + {_fmt_num(si)} = {_fmt_num(principal + si)}.")
+
+
 def plan(question, history=None):
     """Exact-task answer before the model, or None for open questions."""
     return (_safety_answer(question)
             or _memory_answer(question, history)
+            or _quadratic_answer(question)
+            or _motion_answer(question)
+            or _interest_answer(question)
             or _algebra_answer(question)
             or _note_answer(question)
             or _tool_answer(question)

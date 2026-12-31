@@ -118,3 +118,30 @@ class SafetyAlgebraTest(unittest.TestCase):
             "A bat and ball cost 110 rupees in total. The bat costs 100 "
             "more than the ball. What does the ball cost?")
         self.assertIn("5 rupees", out)
+
+
+class PolishRound2Test(unittest.TestCase):
+    def test_quadratic_roots(self):
+        out = basics.plan("Solve x^2 - 5x + 6 = 0")
+        self.assertIn("x = 3", out); self.assertIn("x = 2", out)
+
+    def test_quadratic_complex(self):
+        self.assertIn("complex", basics.plan("Solve x^2 + 1 = 0"))
+
+    def test_speed_word_problem(self):
+        out = basics.plan("A train travels 240 km in 3 hours. What is its "
+                          "speed, and how far in 5 hours?")
+        self.assertIn("80 km/h", out); self.assertIn("400 km", out)
+
+    def test_simple_interest(self):
+        out = basics.plan("Find simple interest on 5000 at 6% per annum "
+                          "for 2 years")
+        self.assertIn("= 600", out); self.assertIn("5600", out)
+
+    def test_favourite_subject_context(self):
+        history = [{"question": "My favourite subject is physics.",
+                    "answer": "Nice."}]
+        self.assertIn("physics", basics.plan(
+            "Which subject did I say is my favourite?", history))
+        self.assertIn("physics", basics.plan(
+            "What is my favourite subject?", history))
