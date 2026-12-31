@@ -7,6 +7,18 @@ export interface OdinClientOptions {
   timeoutMs?: number;
 }
 
+export interface HistoryTurn {
+  question: string;
+  answer: string;
+}
+
+export interface AskOptions {
+  /** Earlier turns, so short follow-ups keep the previous entity. */
+  history?: HistoryTurn[];
+  /** Force web search on/off for this question. */
+  web?: boolean;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
@@ -16,7 +28,7 @@ export class OdinClient {
   constructor(baseUrl?: string, options?: OdinClientOptions);
   readonly baseUrl: string;
   /** Ask your local AI one question. Returns the answer text. */
-  ask(question: string): Promise<string>;
+  ask(question: string, options?: AskOptions): Promise<string>;
   /** OpenAI-style chat completion. Returns the reply text. */
   chat(messages: ChatMessage[], model?: string): Promise<string>;
   health(): Promise<Record<string, unknown>>;
@@ -24,6 +36,6 @@ export class OdinClient {
 }
 
 /** Ask with defaults from ODIN_BASE_URL / ODIN_API_KEY. */
-export function ask(question: string, options?: OdinClientOptions): Promise<string>;
+export function ask(question: string, options?: OdinClientOptions & AskOptions): Promise<string>;
 
 export const version: string;

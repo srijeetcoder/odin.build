@@ -17,7 +17,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "auto-merge-1"  # visible stamp: proves which build served a page
+BUILD = "context-deploy-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -1084,7 +1084,7 @@ GENERAL_KNOWLEDGE = [
     (("import odin", "use odin as a library", "odin as a library", "python library", "use odin in my python", "use odin in python", "odinai", "from odin import"), "Yes - Odin is also a Python library, no server needed: from odin import OdinAI, then ai = OdinAI() uses your current AI (or OdinAI('pyq-gen-ai') for a specific one), and print(ai.ask('What is physics?')). You can also ai.add_documents(['notes.pdf']), ai.search('binary search'), ai.connect_database('app.db') and ai.query_database('SELECT ...'). Install once with: pip install git+https://github.com/srijeetcoder/odin.build.git - answers still come from your local model, fully offline. Full guide: run 'odin integrate'."),
     (("create an api key", "api key for odin", "odin api key", "make an api key", "generate api key"), "Run: odin api-key create my-app - Odin prints a key like odin_sk_... once; copy it then, because Odin stores only its hash and cannot show it again. Start the API with: odin serve --require-key, and send the key as 'Authorization: Bearer odin_sk_...' (or X-Odin-Api-Key header). Manage keys with: odin api-key list and odin api-key revoke <name>. This key protects YOUR Odin API; it is separate from teacher keys (Gemini/Groq), which are only for training."),
     (("mcp", "model context protocol", "connect odin to claude", "odin in cursor", "odin in claude"), "MCP (Model Context Protocol) is the standard plug that lets AI apps like Claude Desktop and Cursor call tools. Odin ships an MCP server: run 'odin mcp --config' and paste the printed JSON into your app's MCP settings. Then Claude/Cursor can call odin_ask (ask your local AI), odin_list_ais, odin_search_knowledge and odin_query_database - your model and documents stay on this PC, the other app only sends the question."),
-    (("deploy odin", "deploy online", "put odin online", "host odin", "odin on render", "odin on railway", "deploy my ai online", "online deployment"), "Run: odin deploy --write - Odin creates an odin-deploy folder with a Dockerfile, docker-compose.yml, render.yaml, fly.toml, .env.example and a step-by-step DEPLOY.md for Docker, Render, Railway, Fly.io and a plain VPS. Set ODIN_API_KEY and ODIN_ENV=production on the host so only key holders can ask, and the server binds 0.0.0.0:$PORT automatically. Honest note: a free host may not have RAM for a big model, and your topic data must be copied there (odin export / import) - for a quick demo from your own PC, 'odin share --public' is simpler."),
+    (("deploy odin", "deploy online", "put odin online", "host odin", "odin on render", "odin on railway", "deploy my ai online", "online deployment"), "Run: odin deploy THOR (your AI name) - Odin creates an odin-deploy-<topic> folder with JS/Python clients and your .odin file, plus with a Dockerfile, docker-compose.yml, render.yaml, fly.toml, .env.example and a step-by-step DEPLOY.md for Docker, Render, Railway, Fly.io and a plain VPS. Set ODIN_API_KEY and ODIN_ENV=production on the host so only key holders can ask, and the server binds 0.0.0.0:$PORT automatically. Honest note: a free host may not have RAM for a big model, and your topic data must be copied there (odin export / import) - for a quick demo from your own PC, 'odin share --public' is simpler."),
     (("connect odin to a database", "connect to a database", "database connection", "read my sqlite", "sqlite database", "connect my database", "odin database", "postgres", "mysql"), "Yes: run 'odin db add app.db' to connect a SQLite database (built in, nothing to install), then 'odin db tables', 'odin db query \"SELECT name FROM students LIMIT 5\"' (read-only - Odin refuses INSERT/UPDATE/DELETE), and 'odin db learn students' to teach your AI from a table's rows. In Python: ai.connect_database('app.db'); ai.query_database('SELECT ...'). For Postgres/MySQL set ODIN_DATABASE_URL and install the driver (pip install psycopg, or mysql-connector-python); the password stays in the environment, never in Odin's files."),
     (("openai compatible", "openai-compatible", "chat completions", "v1/chat"), "Yes - 'odin serve' also speaks the OpenAI chat format: POST /v1/chat/completions with {\"model\": \"odin\", \"messages\": [{\"role\": \"user\", \"content\": \"What is physics?\"}]} and GET /v1/models. So tools that accept a custom OpenAI base URL can point at http://127.0.0.1:8765/v1 with your Odin API key (odin api-key create) as the key. The simple POST /ask {\"question\": ...} endpoint still works too."),
     (("sdk", "rust", "php", "typescript", "golang", "snippet", "snippets", "use odin from", "odin in my app language"), "Run: odin sdk - ready-made client snippets for JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL/PowerShell. Print one with 'odin sdk rust' (or php, typescript...), or write them all into an odin-sdk folder with 'odin sdk all --write'. Each snippet calls POST /ask on your Odin API (start it with: odin serve --require-key) and reads the key from the ODIN_API_KEY environment variable, so no real key is hardcoded. Deployed online? Add --base-url https://your-odin.example.com."),
@@ -2772,6 +2772,9 @@ def _web_answer(question, hinglish=False, status=None):
     core = _search_intent(question)
     terms = _meaningful_terms(core)
     distinctive = _distinctive_terms(core, terms)
+    # Named entities/formulas in the core are REQUIRED in a cited source:
+    # "conductance of NaCl" must never cite stomatal conductance.
+    required = {e.lower() for e in _context_entities(question)} & set(terms)
     if len(set(terms)) <= 5:
         # Short core: every non-generic term is part of the asked entity
         # (Bhutan in "capital of Bhutan"), so sentences about other
@@ -2836,6 +2839,14 @@ def _web_answer(question, hinglish=False, status=None):
         coverage = len(present) / len(set(terms)) if terms else 0.0
         if distinctive and not (distinctive & present):
             continue  # the asked entity is not even mentioned: irrelevant
+        if required and not (required & present):
+            continue  # named entity missing: wrong entity, however topical
+        if required and snippet:
+            # The result itself (title/snippet) must name the entity, so a
+            # wrong-entity page is never cited for a stray matching line.
+            head_words = set(re.findall(r"[a-z0-9]+", (title + " " + snippet).lower()))
+            if not any(_term_present(t, head_words) for t in required):
+                continue
         if len(set(terms)) >= 2 and len(present) < 2:
             continue  # one stray common word is not coverage
         if terms and coverage < (0.5 if len(set(terms)) <= 4 else 0.4):
@@ -2852,6 +2863,9 @@ def _web_answer(question, hinglish=False, status=None):
             if distinctive and not (distinctive & covered) and not (
                     title_has_distinctive and len(covered) >= 2):
                 continue  # sentence about some other entity on the page
+            if required and not (required & covered) and not (
+                    required & title_words and len(covered) >= 2):
+                continue  # sentence never mentions the asked entity
             bonus = 0
             if core.lower() in sent.lower():
                 bonus += 3  # exact core phrase, e.g. "first vice president of india"
@@ -3010,6 +3024,110 @@ def _try_web_fallback(question, q, web, status=None):
                  if _looks_hinglish(q) else
                  "I do not have this locally with confidence - checking the web...")
     return _web_answer(question, hinglish=_looks_hinglish(q), status=status)
+
+
+# --- Conversation context: short follow-ups keep the previous entity ---
+# "What is the conductance of NaCl?" -> "what is the conductance" must
+# still mean NaCl, on every surface (chat, voice, share, API, library).
+# The resolved question feeds study/general/RAG/web/model alike, so the
+# web relevance gate sees the entity and rejects unrelated pages (the
+# stomatal-conductance bug). A new explicit topic is never contaminated.
+_FOLLOWUP_PRONOUN_RE = re.compile(
+    r"\b(it|its|this|that|they|them|their|those|these|uska|uski|uske|iska|iski|iske|"
+    r"usme|isme|unka|inka|woh|yeh|ye|wo|usko|isko|unhe|inhe)\b")
+_FOLLOWUP_PHRASE_RE = re.compile(
+    r"\b(more|elaborate|detail|details|example|examples|again|continue|aur|"
+    r"samjhao|batao|explain|why|how|kaise|kyun|kyu|formula|second|third|first|"
+    r"pehla|dusra|teesra|wala|wali|next|uske baad|iske baad)\b")
+
+def _history_turns(history):
+    turns = []
+    for h in list(history or [])[-6:]:
+        if isinstance(h, dict):
+            uq, ua = str(h.get("question", "")), str(h.get("answer", ""))
+        elif isinstance(h, (list, tuple)) and len(h) >= 2:
+            uq, ua = str(h[0]), str(h[1])
+        else:
+            continue
+        if uq.strip():
+            turns.append((uq.strip(), ua.strip()))
+    return turns
+
+def _context_entities(text):
+    """Entities worth carrying into a follow-up: chemical formulas,
+    acronyms, quoted names and capitalised phrases. Order = priority."""
+    text = str(text or "")
+    out = []
+    def add(e):
+        e = e.strip(" .,;:?!()[]{}\"'")
+        if len(e) >= 2 and e.lower() not in {x.lower() for x in out}:
+            out.append(e)
+    for e in re.findall(r"\b[A-Z][a-z]?\d*(?:[A-Z][a-z]?\d*)+\b", text):  # NaCl, H2SO4
+        add(e)
+    for e in re.findall(r"[\'\"]([^\'\"]{2,40})[\'\"]", text):
+        add(e)
+    for e in re.findall(r"\b[A-Z]{2,}\b", text):  # RAG, CBSE, DNA
+        add(e)
+    for e in re.findall(r"(?<!^)(?<![.!?] )\b[A-Z][a-z]+(?: [A-Z][a-z]+)*\b", text):
+        add(e)
+    return out
+
+def _resolve_followup(question, history):
+    """Return (effective_question, carried_entities). Only short or
+    clearly-referring follow-ups inherit the previous turn's entity;
+    a question naming its own new entity/concept stays standalone."""
+    turns = _history_turns(history)
+    if not turns:
+        return question, []
+    ql = str(question or "").lower()
+    words = re.findall(r"[a-z0-9']+", ql)
+    if not words:
+        return question, []
+    last_q, last_a = turns[-1]
+    entities = _context_entities(last_q)
+    pronoun = bool(_FOLLOWUP_PRONOUN_RE.search(ql))
+    if pronoun and not entities:
+        entities = _context_entities(last_a)
+    missing = [e for e in entities if e.lower() not in ql]
+    # A new explicit entity in this question = new topic, unless the
+    # question also refers back with a pronoun.
+    own = [e for e in _context_entities(question)
+           if e.lower() not in last_q.lower() and e.lower() not in ql[:0]]
+    own_new = [e for e in own if e.lower() not in {x.lower() for x in entities}]
+    shared = set(_meaningful_terms(ql)) & set(_meaningful_terms(last_q.lower()))
+    phrase = bool(_FOLLOWUP_PHRASE_RE.search(ql))
+    short_generic = len(words) <= 7 and bool(shared)
+    very_short = len(words) <= 4 and not own_new
+    if own_new and not pronoun:
+        return question, []
+    # A complete new question sharing nothing with the last turn is a new
+    # topic ("What is gravity?" after NaCl), not a follow-up.
+    if (not pronoun and not shared and len(words) >= 3
+            and re.match(r"^(what|who|where|when|which|how|why|define|explain)\b", ql)
+            and not re.search(r"\b(more|again|second|third|first|pehla|dusra)\b", ql)):
+        return question, []
+    if not (pronoun or phrase or short_generic or very_short):
+        return question, []
+    if not missing and not (pronoun or phrase):
+        return question, []
+    core = _search_intent(last_q) or last_q
+    carried = missing[:2] or entities[:2]
+    base = str(question).strip().rstrip("?!. ")
+    # Natural reconstruction first: "its capital" -> "capital of Japan",
+    # "what is the conductance" -> "what is the conductance of NaCl".
+    m = re.match(r"(?i)^(its|uska|uski|uske|iska|iski|iske|unka|inka)\s+(\w+)(.*)$", base)
+    if m and carried:
+        return f"{m.group(2)} of {carried[0]}{m.group(3)}", carried
+    if carried and re.match(r"(?i)^(what|who|where|when|which|how)\b", base) \
+            and carried[0].lower() not in ql:
+        return f"{base} of {carried[0]}", carried
+    suffix = core if core.lower() not in ql else ", ".join(carried)
+    if not suffix:
+        return question, []
+    if carried:
+        suffix = suffix + "; " + ", ".join(carried)
+    resolved = base + f" (about {suffix})"
+    return resolved, carried
 
 def _ai_models_answer(q):
     """Honest deterministic answers about Claude/ChatGPT/Gemini - the small
@@ -4440,6 +4558,10 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     _identity = _identity_answer(topic, q)
     if _identity:
         return _identity
+    # Short follow-ups inherit the previous entity everywhere below
+    # (web, general, RAG, model), never just the model prompt.
+    question, _carried = _resolve_followup(question, history)
+    q = question.strip().lower().strip("?!. ").replace(",", "")
     if _web_enabled(web) and re.search(r"https?://", question):
         return _scrape_answer(question, hinglish=_looks_hinglish(q), status=status)
     if web is True or (_web_enabled(web) and _wants_web(q)):
@@ -6431,6 +6553,7 @@ def voice_chat(topic, speak_answers=True, typed=False):
     misses = 0
     brief = False
     last_answer = ""
+    history = []
     while True:
         try:
             if use_typed:
@@ -6541,7 +6664,8 @@ def voice_chat(topic, speak_answers=True, typed=False):
             say_line("Okay, short answers from now on." if brief else "Okay, detailed answers from now on.")
             continue
         q = normalize_voice_question(q)
-        ans = ask_with_process(topic, q, voice=True, brief=brief)
+        ans = ask_with_process(topic, q, voice=True, brief=brief, history=history)
+        history.append({"question": q, "answer": ans})
         last_answer = ans
         print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}\n")
         if speak_answers:
@@ -7150,8 +7274,9 @@ class OdinAI:
         cfg = load_config()
         self.topic = topic or cfg.get("topic", "general")
         self.name = ai_display_name(self.topic)
-    def ask(self, question, web=None, status=None):
-        return _api_clean(ask(self.topic, str(question), web=web, status=status))
+    def ask(self, question, web=None, status=None, history=None):
+        return _api_clean(ask(self.topic, str(question), web=web, status=status,
+                              history=history))
     def web_search(self, query, limit=5):
         """Search the web: [(title, url, snippet)] with sources."""
         return web_search(str(query), limit=limit)
@@ -7159,11 +7284,21 @@ class OdinAI:
         """Scrape one public page safely (private/local URLs refused)."""
         return scrape_page(str(url))
     def chat(self, messages):
-        """OpenAI-style messages list -> answer string (last user message)."""
-        for m in reversed(list(messages or [])):
-            if isinstance(m, dict) and m.get("role") == "user" and str(m.get("content", "")).strip():
-                return self.ask(str(m["content"]))
-        raise ValueError("messages must contain a user message with content")
+        """OpenAI-style messages list -> answer string (last user message,
+        with the earlier turns as context so follow-ups keep their entity)."""
+        msgs = [m for m in list(messages or []) if isinstance(m, dict)
+                and str(m.get("content", "")).strip()]
+        history, pending, last_user = [], "", ""
+        for m in msgs:
+            if m.get("role") == "user":
+                pending = last_user = str(m["content"]).strip()
+            elif m.get("role") == "assistant" and pending:
+                history.append({"question": pending,
+                                "answer": str(m["content"]).strip()})
+                pending = ""
+        if not last_user:
+            raise ValueError("messages must contain a user message with content")
+        return self.ask(last_user, history=history)
     def add_documents(self, paths):
         if isinstance(paths, (str, Path)): paths = [paths]
         rag_add(self.topic, [str(p) for p in paths]); return self
@@ -7194,10 +7329,10 @@ class OdinAI:
                 "knowledge_chunks": len(data.get("chunks", [])), "local": True,
                 "databases": list(_load_databases())}
 
-def ask_ai(question, topic=None, web=None, status=None):
+def ask_ai(question, topic=None, web=None, status=None, history=None):
     """One-line library call: from odin import ask_ai; ask_ai('What is physics?')
     Pass status=callable to watch thinking/searching/reading/writing live."""
-    return OdinAI(topic).ask(question, web=web, status=status)
+    return OdinAI(topic).ask(question, web=web, status=status, history=history)
 
 class OdinClient:
     """Talk to a running/deployed Odin API from Python (stdlib only).
@@ -7221,9 +7356,10 @@ class OdinClient:
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "ignore")
             raise RuntimeError(f"Odin API error {e.code}: {body[:300]}") from None
-    def ask(self, question, web=None):
+    def ask(self, question, web=None, history=None):
         payload = {"question": str(question)}
         if web is not None: payload["web"] = bool(web)
+        if history: payload["history"] = list(history)[-8:]
         return self._call("POST", "/ask", payload).get("answer", "")
     def chat(self, messages, model="odin"):
         data = self._call("POST", "/v1/chat/completions", {"model": model, "messages": messages})
@@ -7235,7 +7371,7 @@ class OdinClient:
 def _mcp_tools():
     return [
         {"name": "odin_ask", "description": "Ask the user's local Odin AI a question. It can search the web and scrape public pages with cited sources for recent/external facts; set web=false to force offline.",
-         "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}, "topic": {"type": "string"}, "web": {"type": "boolean"}}, "required": ["question"]}},
+         "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}, "topic": {"type": "string"}, "web": {"type": "boolean"}, "history": {"type": "array", "items": {"type": "object"}}}, "required": ["question"]}},
         {"name": "odin_web_search", "description": "Search the web and return titles, URLs and snippets (sources).",
          "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
         {"name": "odin_scrape", "description": "Scrape one public web page safely and return its readable text blocks. Private/local URLs are refused.",
@@ -7254,7 +7390,8 @@ def _mcp_call_tool(name, args):
     args = args or {}
     if name == "odin_ask":
         web = args.get("web") if isinstance(args.get("web"), bool) else None
-        return OdinAI(args.get("topic") or None).ask(str(args.get("question", "")), web=web)
+        hist = args.get("history") if isinstance(args.get("history"), list) else None
+        return OdinAI(args.get("topic") or None).ask(str(args.get("question", "")), web=web, history=hist)
     if name == "odin_web_search":
         return json.dumps([{"title": t, "url": u, "snippet": sn}
                            for t, u, sn in web_search(str(args.get("query", "")))], indent=2)
@@ -7424,21 +7561,119 @@ key = your Odin API key, model = odin.
     return {"Dockerfile": dockerfile, "docker-compose.yml": compose, "render.yaml": render,
             "fly.toml": fly, ".env.example": env_example, "DEPLOY.md": guide}
 
+def _deploy_guide(name, topic, model):
+    """One clear page: every way to deploy THIS AI, exact commands."""
+    big = bool(re.search(r"\b(4B|8B|3\.8B|3B)\b", model or ""))
+    ram = ("Your model is " + (model or "not set") + ": online it needs roughly "
+           + ("8 GB+ RAM for comfortable answers - free 512 MB tiers will fail or crawl. "
+              if big else "2 GB+ RAM. ")
+           + "For a hackathon demo, the share link from your own PC is the honest fast path.")
+    return f"""# Deploy {name} ({topic})
+
+Model: {model or "not set"} (local GGUF, fine-tuned adapter travels in the .odin file)
+{ram}
+
+## 1. Share link right now (demo, friends, judges) - one command
+    odin share {name} --public
+Prints one private link. Friends open it on phone/PC browser, nothing to
+install. Answers run on THIS PC, so keep it on while sharing. Ctrl+C stops.
+Same Wi-Fi only: `odin share {name}`.
+
+## 2. API on this PC (your frontend/backend calls it)
+    odin api-key create my-app
+    odin serve --topic {topic} --require-key
+API: http://127.0.0.1:8765  -  POST /ask {{"question": "...", "history": [...]}}
+OpenAI-style too: POST /v1/chat/completions (base URL http://127.0.0.1:8765/v1,
+key = your Odin API key, model = odin). Follow-ups keep context when you
+send history/messages - short questions like "what is the conductance"
+still know the previous entity.
+
+## 3. JavaScript / Node
+This folder has client.js ready:
+    set ODIN_API_KEY=<your key>          (PowerShell: $env:ODIN_API_KEY="<your key>")
+    node client.js
+Or in your own project: `npm install odin-ai`, then
+    const {{ OdinClient }} = require("odin-ai");
+    const client = new OdinClient("http://127.0.0.1:8765", {{ apiKey: process.env.ODIN_API_KEY }});
+    console.log(await client.ask("What is physics?", {{ history }}));
+Deployed online? Point ODIN_BASE_URL at your server URL. Never ship the
+real key in public browser code - call Odin from your backend.
+
+## 4. Python
+Offline library, no server (same PC):
+    pip install git+https://github.com/srijeetcoder/odin.build.git
+    from odin import OdinAI
+    ai = OdinAI("{topic}")
+    print(ai.ask("What is physics?"))
+    print(ai.ask("aur example do", history=[{{"question": "What is gravity?",
+          "answer": "..."}}]))   # follow-ups keep context
+This folder also has client.py for calling a running/deployed API:
+    python client.py
+
+## 5. Online server (Docker / Render / Railway / Fly / VPS)
+This folder is ready: Dockerfile, docker-compose.yml, render.yaml,
+fly.toml, .env.example and {topic}.odin (your AI: knowledge + adapter,
+no API keys, no base weights).
+    docker build -t odin-{topic} .
+    docker run -d -p 8765:8765 -e ODIN_ENV=production -e ODIN_API_KEY=<your key> -v odin-data:/root/.odin odin-{topic}
+Then load your AI on the server once: copy {topic}.odin there and run
+`odin import {topic}.odin` (import fetches the base model if missing),
+then serve with `odin serve --topic {topic} --host 0.0.0.0 --require-key`.
+Render: push this folder to GitHub -> Render -> New -> Blueprint -> pick
+the repo (render.yaml is read automatically; copy the generated
+ODIN_API_KEY from the Environment tab).
+Railway: New Project -> Deploy from GitHub repo; add ODIN_ENV=production
+and ODIN_API_KEY; PORT is set for you.
+Fly.io: `fly launch --no-deploy`, `fly secrets set ODIN_API_KEY=<your key>`,
+`fly deploy`.
+Test it:
+    curl https://your-odin.example.com/health
+Production refuses to start without ODIN_API_KEY - never expose it open.
+"""
+
 def cmd_deploy(args):
+    """One command deploys one AI: `odin deploy THOR` writes a ready
+    folder (Docker/Render/Railway/Fly files, JS + Python clients, the
+    .odin export, and a guide with exact share/API/online commands)."""
     files = _deploy_files()
-    if getattr(args, "write", False):
-        out = Path(getattr(args, "out", "") or "odin-deploy")
+    wanted = str(getattr(args, "ai", "") or "").strip()
+    if wanted or getattr(args, "write", False):
+        cfg = load_config()
+        topic = resolve_ai_topic(wanted) if wanted else cfg.get("topic", "")
+        if wanted and not topic:
+            ui_warn(f"No AI named '{wanted}' on this PC. Your AIs: "
+                    + (", ".join(ai_display_name(t) for t in list_ai_topics()) or "none yet"))
+            ui_note("Build one with menu option 1, or check My AIs (option 4).")
+            return
+        topic = topic or "general"
+        name = ai_display_name(topic)
+        proj = load_json(HOME / "topics" / topic / "project.json", {})
+        model = proj.get("model") or cfg.get("model", "")
+        out = Path(getattr(args, "out", "") or f"odin-deploy-{topic}")
         out.mkdir(parents=True, exist_ok=True)
-        for name, content in files.items():
-            target = out / name
+        files = dict(files)
+        files["DEPLOY.md"] = _deploy_guide(name, topic, model)
+        for lang, fname in (("javascript", "client.js"), ("python", "client.py")):
+            snippet = SDK_SNIPPETS[lang][3].replace("__ODIN_BASE_URL__", "http://127.0.0.1:8765")
+            files[fname] = snippet
+        for fname, content in files.items():
+            target = out / fname
             if target.exists() and not getattr(args, "force", False):
                 ui_warn(f"Kept existing {target} (use --force to overwrite)"); continue
             target.write_text(content, encoding="utf-8"); ui_ok(f"Wrote {target}")
-        ui_note(f"Next: read {out / 'DEPLOY.md'} - Docker, Render, Railway, Fly.io and VPS steps are inside.")
+        exported = export_ai(topic, str(out / f"{topic}.odin")) if topic != "general" else None
+        ui_heading(f"Deploy {name} - pick one")
+        ui_option(1, "Share link now (demo/judges)", f"odin share {name} --public")
+        ui_option(2, "API on this PC", f"odin api-key create my-app  then  odin serve --topic {topic} --require-key")
+        ui_option(3, "JavaScript", f"node {out / 'client.js'}  (set ODIN_API_KEY first)")
+        ui_option(4, "Python library (offline)", f'from odin import OdinAI; OdinAI("{topic}").ask("...")')
+        ui_option(5, "Online server", f"push {out} to GitHub -> Render Blueprint, or docker build in that folder")
+        ui_note(f"Full exact steps: {out / 'DEPLOY.md'}"
+                + (f" | Your AI file: {exported}" if exported else ""))
         return
-    ui_heading("Deploy Odin online")
-    ui_note("Generate ready files (Dockerfile, compose, Render, Fly, .env.example, guide):")
-    print("    odin deploy --write\n")
+    ui_heading("Deploy your AI")
+    ui_note("One command for a trained AI (share link, API, JS, Python, online):")
+    print("    odin deploy THOR\n")
     print(files["DEPLOY.md"])
 
 # --- SDK snippets for every language: one local AI, called from any stack.
@@ -7896,9 +8131,10 @@ def integration_guide():
      Postgres/MySQL: set ODIN_DATABASE_URL + pip install psycopg
      (or mysql-connector-python). Password stays in the environment.
 
-  5. DEPLOY ONLINE
-       odin deploy --write                 # Docker/Render/Railway/Fly/VPS files + guide
-       odin deploy                         # read the guide here
+  5. DEPLOY YOUR AI (one command, e.g. THOR)
+       odin deploy THOR                    # ready folder: share/API/JS/Python/online
+       odin share THOR --public            # demo link right now (this PC stays on)
+       odin serve --topic offline-exam-doubt-solver --require-key   # API on this PC
      Production refuses to start without ODIN_API_KEY. For a quick demo
      from this PC instead: odin share --public.
 
@@ -8685,8 +8921,9 @@ def menu_connect():
     ui_option(4, "Create an API key", "(protect your Odin API)")
     ui_option(5, "Connect a database", "(SQLite / Postgres / MySQL, read-only)")
     ui_option(6, "SDK snippets for every language", "(JS, TS, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL)")
-    ui_option(7, "Back to main menu")
-    choice = ask_input("Select 1-7 [Enter = 1]: ").strip()
+    ui_option(7, "Deploy my AI", "(one command: share/API/JS/Python/online folder)")
+    ui_option(8, "Back to main menu")
+    choice = ask_input("Select 1-8 [Enter = 1]: ").strip()
     if choice in ("", "1"):
         public = ask_input("Public link for friends outside your Wi-Fi too? (y/N): ").strip().lower() in {"y", "yes"}
         cmd_share(argparse.Namespace(topic="", port=8765, public=public, choose=True))
@@ -8707,6 +8944,10 @@ def menu_connect():
         pick = ask_input("Language name to print (Enter = back): ").strip()
         if pick:
             cmd_sdk(argparse.Namespace(language=pick, write=False, out="", base_url=""))
+    elif choice == "7":
+        topic = choose_ai_topic("deploy")
+        if topic:
+            cmd_deploy(argparse.Namespace(ai=topic, write=True, out="", force=False))
 
 def main():
     p = argparse.ArgumentParser(prog="odin", description="Build your own local AI from the terminal")
@@ -8756,7 +8997,7 @@ def main():
     sdk.add_argument("--out", default="", help="folder for --write")
     sdk.add_argument("--base-url", default="", help="API base URL baked into snippets (default http://127.0.0.1:8765)")
     mc = sub.add_parser("mcp", help="MCP server for Claude Desktop / Cursor (stdio)"); mc.add_argument("--config", action="store_true", help="print the config JSON to paste into the app")
-    dp = sub.add_parser("deploy", help="online deployment guide (Docker/Render/Railway/Fly/VPS)"); dp.add_argument("--write", action="store_true", help="write deployment files"); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true")
+    dp = sub.add_parser("deploy", help="deploy one AI: odin deploy THOR (share/API/JS/Python/online, ready folder)"); dp.add_argument("ai", nargs="?", default="", help="AI name or topic, e.g. THOR"); dp.add_argument("--write", action="store_true", help="write deployment files"); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true")
     db = sub.add_parser("db", help="connect a database (SQLite built in, Postgres/MySQL via ODIN_DATABASE_URL)"); db.add_argument("action", choices=["add", "list", "tables", "query", "learn", "remove"], nargs="?", default="list"); db.add_argument("rest", nargs="*"); db.add_argument("--name", default=""); db.add_argument("--topic"); db.add_argument("--limit", type=int, default=100)
     sh = sub.add_parser("share", help="share a try-link: friends chat with your AI in a phone/PC browser, no install (this PC stays on)")
     sh.add_argument("topic", nargs="?", default="", help="which AI to share (topic or AI name); omit to pick from your AIs")
@@ -8971,10 +9212,21 @@ def cmd_benchmark(args):
         ("which model are you running on", ("model",)),
         ("explain recursion and binary search in brief", ("recursion", "binary search")),
         ("operating system kya hai samjhao", ("operating system",)),
+        # Context follow-ups: short question keeps the previous entity.
+        ("what is the conductance", ("nacl",),
+         [{"question": "what is the conductance of NaCl?", "answer": "Example given."}]),
+        ("its capital?", ("tokyo",),
+         [{"question": "Tell me about Japan", "answer": "Japan is an island country."}]),
+        ("explain the second one", ("rag",),
+         [{"question": "types of RAG available in market", "answer": "Naive, multi-query, hybrid."}]),
+        ("What is gravity?", ("gravity", "9.8"),
+         [{"question": "what is the conductance of NaCl?", "answer": "Example given."}]),
     ]
     results = []
-    for q, keys in tests:
-        a = str(ask(topic, q, web=False))
+    for entry in tests:
+        q, keys = entry[0], entry[1]
+        hist = entry[2] if len(entry) > 2 else None
+        a = str(ask(topic, q, web=False, history=hist))
         ok = all(k in a.lower() for k in keys) and "i do not know" not in a.lower()
         results.append({"question": q, "passed": bool(ok), "answer": a})
     passed = sum(1 for r in results if r["passed"])
@@ -10520,13 +10772,15 @@ def menu_test():
         print(f"\n{C['b']}Automated test result:{C['reset']}\n{verdict or 'No teacher key, answers shown above for manual check.'}")
         return
     print(f"\n  Loading {ai_display_name(topic)} ... Type exit to return to the main menu.")
+    history = []
     while True:
         q = ask_input("You: ").strip()
         if q.lower() in {"exit", "quit"}: break
         if not q: continue
         if q.lower() in {"/voice", "voice chat"}:
             voice_chat(topic); continue
-        ans = ask_with_process(topic, q)
+        ans = ask_with_process(topic, q, history=history)
+        history.append({"question": q, "answer": ans})
         print_answer("Odin:", ans)
 
 def box(title, lines):

@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/Pixel Terminal O Logo.png" width="180" alt="Odin logo"></p>
+<p align="center"><img src="docs/logo.svg" width="180" alt="Odin logo"></p>
 
 <h1 align="center">ODIN</h1>
 <p align="center"><b>make your own AI</b></p>
@@ -113,7 +113,7 @@ odin api-key create     # make a key that protects your Odin API
 odin serve --require-key # API only key holders can ask (OpenAI-style too)
 odin mcp --config       # add Odin to Claude Desktop / Cursor (MCP)
 odin db add app.db      # connect a database (read-only queries)
-odin deploy --write     # online deployment files + guide
+odin deploy THOR        # deploy one AI: share/API/JS/Python/online ready folder
 odin voice              # voice chat: speak to your AI, it speaks back
 odin voice --check      # check voice + microphone engines on this PC
 odin voice --install-dictation  # live dictation: local whisper + mic (one time)
@@ -354,11 +354,24 @@ Tools: `odin_ask`, `odin_list_ais`, `odin_search_knowledge`,
 via `ODIN_DATABASE_URL` + `pip install psycopg` (or
 `mysql-connector-python`); the password stays in the environment.
 
-**Deploy online**: `odin deploy --write` generates a Dockerfile,
-docker-compose.yml, render.yaml, fly.toml, .env.example and a
-step-by-step DEPLOY.md (Docker / Render / Railway / Fly.io / VPS).
-Production refuses to start without `ODIN_API_KEY` and binds
-`0.0.0.0:$PORT` automatically.
+**Deploy your AI - one command**: `odin deploy THOR` (your AI's name)
+writes `odin-deploy-<topic>/` with a Dockerfile, docker-compose.yml,
+render.yaml, fly.toml, .env.example, ready `client.js` + `client.py`,
+your `<topic>.odin` export (knowledge + adapter, no keys/weights) and a
+DEPLOY.md with exact commands for every path: share link now
+(`odin share THOR --public`), API on this PC
+(`odin serve --topic <topic> --require-key`), JavaScript/Python clients,
+and online Docker / Render / Railway / Fly.io / VPS. Production refuses
+to start without `ODIN_API_KEY` and binds `0.0.0.0:$PORT` automatically.
+Honest sizing: a 4B model wants ~8 GB+ RAM online; free 512 MB tiers
+will fail or crawl, so demo from your own PC with the share link.
+
+**Conversation context**: short follow-ups keep the previous entity on
+every surface (terminal, voice, share link, API, Python/JS library).
+After "What is the conductance of NaCl?", asking "what is the
+conductance" still means NaCl - web results about other entities are
+rejected. API/library callers pass `history: [{question, answer}]` or
+OpenAI-style `messages`; a new explicit topic is never contaminated.
 
 ## Advanced RAG architecture
 

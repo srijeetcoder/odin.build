@@ -53,9 +53,16 @@ class OdinClient {
     return data;
   }
 
-  /** Ask your local AI one question. Returns the answer text. */
-  async ask(question) {
-    const data = await this._call("POST", "/ask", { question: String(question) });
+  /** Ask your local AI one question. Returns the answer text.
+   *  options.history: [{question, answer}, ...] earlier turns, so short
+   *  follow-ups ("what is the conductance") keep the previous entity. */
+  async ask(question, options = {}) {
+    const payload = { question: String(question) };
+    if (Array.isArray(options.history) && options.history.length) {
+      payload.history = options.history.slice(-8);
+    }
+    if (typeof options.web === "boolean") payload.web = options.web;
+    const data = await this._call("POST", "/ask", payload);
     return data.answer || "";
   }
 
@@ -70,7 +77,7 @@ class OdinClient {
 }
 
 async function ask(question, options = {}) {
-  return new OdinClient(options.baseUrl, options).ask(question);
+  return new OdinClient(options.baseUrl, options).ask(question, options);
 }
 
 module.exports = { OdinClient, ask, version: "0.2.0" };
