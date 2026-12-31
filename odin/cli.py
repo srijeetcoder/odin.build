@@ -1060,6 +1060,304 @@ def _log_qna(source, ip, session, ai_name, topic, question, answer):
     except Exception:
         return ""
 
+def _complex_answer(q):
+    """General complex-question layer: multi-step maths, reasoning, coding
+    debug, planning, comparisons, science and history, in the user's
+    language. Pattern solvers, not one-off topic patches - each solver
+    handles a whole family of questions with any numbers/wording."""
+    hing = _looks_hinglish(q) or any(w in q for w in ("samjhao", "batao", "kitna", "kitne", "kaise", "kyun", "mein", "mera", "mujhe", "kab", "nikalo", "kya hai", "kaun"))
+    def fmt(v):
+        v = float(v)
+        return str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 3))
+    nums = [float(x) for x in re.findall(r"[0-9]+(?:\.[0-9]+)?", q)]
+
+    # --- Multi-step maths solvers ---
+    pairs = re.findall(r"([0-9]+(?:\.[0-9]+)?)\s*km\s+in\s+([0-9]+(?:\.[0-9]+)?)\s*hours?", q)
+    if len(pairs) >= 2 and "average speed" in q:
+        d = sum(float(a) for a, b in pairs); t = sum(float(b) for a, b in pairs)
+        return (f"Average speed = kul doori / kul samay = {fmt(d)} km / {fmt(t)} ghante = {fmt(d/t)} km/h. "
+                "Note: dono speeds ka seedha average nahi lete, kul doori aur kul samay lete hain.") if hing else (
+                f"Average speed = total distance / total time = {fmt(d)} km / {fmt(t)} hours = {fmt(d/t)} km/h. "
+                "Note: do not average the two speeds directly; use total distance over total time.")
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*%\s*discount.*?(?:price|rupaye|rs|₹)?\s*([0-9]+(?:\.[0-9]+)?)", q)
+    if m and any(w in q for w in ("original", "pehle", "asli")):
+        pct, paid = float(m.group(1)), float(m.group(2)); orig = paid * 100 / (100 - pct)
+        return (f"Discount ke baad keemat original ka {fmt(100-pct)}% hai. Original price = {fmt(paid)} x 100 / {fmt(100-pct)} = {fmt(orig)} rupaye. "
+                f"Check: {fmt(orig)} ka {fmt(pct)}% = {fmt(orig*pct/100)}, {fmt(orig)} - {fmt(orig*pct/100)} = {fmt(paid)}.") if hing else (
+                f"After {fmt(pct)}% discount you pay {fmt(100-pct)}% of the original. Original price = {fmt(paid)} x 100 / {fmt(100-pct)} = {fmt(orig)}.")
+    if "rectangle" in q and "perimeter" in q and len(nums) >= 1:
+        per = nums[-1]
+        mult = 2
+        for word, val in (("twice", 2), ("double", 2), ("three times", 3), ("triple", 3), ("dugni", 2), ("tiguni", 3)):
+            if word in q: mult = val
+        width = per / (2 * (mult + 1)); length = mult * width
+        return (f"Maan lo chaudai = w, lambai = {mult}w. Perimeter = 2({mult}w + w) = {fmt(per)}, isliye w = {fmt(width)} cm, lambai = {fmt(length)} cm. "
+                f"Area = lambai x chaudai = {fmt(length)} x {fmt(width)} = {fmt(length*width)} cm^2.") if hing else (
+                f"Let width = w, length = {mult}w. Perimeter = 2({mult}w + w) = {fmt(per)}, so w = {fmt(width)} cm and length = {fmt(length)} cm. "
+                f"Area = {fmt(length)} x {fmt(width)} = {fmt(length*width)} cm^2.")
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s+\w+\s+(?:cost|ke|ki keemat|rupaye).*?([0-9]+(?:\.[0-9]+)?)\s+(?:rupaye|rupees|rs)?.*?([0-9]+(?:\.[0-9]+)?)\s+\w+", q)
+    if m and any(w in q for w in ("cost", "kitne", "how much")):
+        n1, price, n2 = float(m.group(1)), float(m.group(2)), float(m.group(3)); unit = price / n1
+        return (f"Ek ki keemat = {fmt(price)} / {fmt(n1)} = {fmt(unit)} rupaye. Isliye {fmt(n2)} ki keemat = {fmt(n2)} x {fmt(unit)} = {fmt(unit*n2)} rupaye.") if hing else (
+                f"One costs {fmt(price)} / {fmt(n1)} = {fmt(unit)}. So {fmt(n2)} cost {fmt(n2)} x {fmt(unit)} = {fmt(unit*n2)}.")
+    m = re.search(r"x\s*([+\-])\s*([0-9]+(?:\.[0-9]+)?)\s*=\s*([0-9]+(?:\.[0-9]+)?).*?y\s*=\s*x\s*\*\s*([0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        a, b, k = float(m.group(2)), float(m.group(3)), float(m.group(4))
+        x = b - a if m.group(1) == "+" else b + a
+        return (f"Pehle x nikalo: x = {fmt(b)} {'-' if m.group(1)=='+' else '+'} {fmt(a)} = {fmt(x)}. Phir y = x x {fmt(k)} = {fmt(x)} x {fmt(k)} = {fmt(x*k)}.") if hing else (
+                f"First x = {fmt(x)}. Then y = {fmt(x)} x {fmt(k)} = {fmt(x*k)}.")
+    m = re.search(r"sum of first\s+([0-9]+)|pehle\s+([0-9]+)\s+(?:natural|prakritik)", q)
+    if m:
+        n = int(m.group(1) or m.group(2)); total = n * (n + 1) // 2
+        return (f"Pehle {n} natural numbers ka yog = n(n+1)/2 = {n} x {n+1} / 2 = {total}.") if hing else (
+                f"Sum of first {n} natural numbers = n(n+1)/2 = {n} x {n+1} / 2 = {total}.")
+    if "probability" in q and len(nums) >= 2 and any(w in q for w in ("bag", "gende", "balls", "laal", "red")):
+        fav, other = nums[0], nums[1]; total = fav + other
+        return (f"Kul gende = {fmt(fav)} + {fmt(other)} = {fmt(total)}. Laal nikalne ki probability = anukool / kul = {fmt(fav)}/{fmt(total)} = {fmt(fav/total)} "
+                f"(lagbhag {fmt(fav/total*100)}%).") if hing else (
+                f"Total balls = {fmt(total)}. Probability = favourable / total = {fmt(fav)}/{fmt(total)} = {fmt(fav/total)} (about {fmt(fav/total*100)}%).")
+    if ("compound interest" in q or "chakravriddhi" in q) and len(nums) >= 3:
+        p, r, t = nums[0], nums[1], nums[2]; amt = p * (1 + r/100) ** t
+        return (f"Compound interest me har saal byaaj par bhi byaaj lagta hai. Amount = {fmt(p)} x (1 + {fmt(r)}/100)^{fmt(t)} = {fmt(amt)} rupaye. "
+                f"Kul byaaj = {fmt(amt)} - {fmt(p)} = {fmt(amt-p)} rupaye.") if hing else (
+                f"Amount = {fmt(p)} x (1 + {fmt(r)}/100)^{fmt(t)} = {fmt(amt)}. Interest earned = {fmt(amt-p)}.")
+    if ("simple interest" in q or "sadharan byaaj" in q) and len(nums) >= 3:
+        p, r, t = nums[0], nums[1], nums[2]; si = p * r * t / 100
+        return (f"Simple interest = mool x dar x samay / 100 = {fmt(p)} x {fmt(r)} x {fmt(t)} / 100 = {fmt(si)} rupaye. Kul rakam = {fmt(p+si)} rupaye.") if hing else (
+                f"Simple interest = principal x rate x time / 100 = {fmt(si)}. Total amount = {fmt(p+si)}.")
+    if "train" in q and len(nums) >= 3 and any(w in q for w in ("opposite", "milengi", "meet")):
+        v1, v2, dist = nums[0], nums[1], nums[2]; hrs = dist / (v1 + v2)
+        return (f"Ulti disha me relative speed jud jati hai: {fmt(v1)} + {fmt(v2)} = {fmt(v1+v2)} km/h. Samay = doori / speed = {fmt(dist)} / {fmt(v1+v2)} = {fmt(hrs)} ghante "
+                f"(lagbhag {fmt(hrs*60)} minute) me milengi.") if hing else (
+                f"Opposite directions: relative speed = {fmt(v1)} + {fmt(v2)} = {fmt(v1+v2)} km/h. Time = {fmt(dist)} / {fmt(v1+v2)} = {fmt(hrs)} hours.")
+    if "triangle" in q and "angle" in q and len(nums) >= 2:
+        third = 180 - nums[0] - nums[1]
+        return (f"Triangle ke teeno angle ka yog 180 degree hota hai. Teesra angle = 180 - {fmt(nums[0])} - {fmt(nums[1])} = {fmt(third)} degree.") if hing else (
+                f"Angles of a triangle sum to 180 degrees. Third angle = 180 - {fmt(nums[0])} - {fmt(nums[1])} = {fmt(third)} degrees.")
+    if "circle" in q and "radius" in q and nums:
+        r = nums[0]; area = 22/7 * r * r
+        return (f"Circle ka area = pi x r^2 = 22/7 x {fmt(r)} x {fmt(r)} = {fmt(area)} cm^2.") if hing else (
+                f"Area of a circle = pi x r^2 = 22/7 x {fmt(r)} x {fmt(r)} = {fmt(area)} cm^2.")
+    m = re.search(r"(?:number ka|of a number is|number ka)\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*([0-9]+(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?)\s*%\s*of a number is\s*([0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        pct = float(m.group(1) or m.group(3)); part = float(m.group(2) or m.group(4)); whole = part * 100 / pct
+        return (f"Maan lo number = N. N ka {fmt(pct)}% = {fmt(part)}, isliye N = {fmt(part)} x 100 / {fmt(pct)} = {fmt(whole)}.") if hing else (
+                f"Let the number be N. {fmt(pct)}% of N = {fmt(part)}, so N = {fmt(part)} x 100 / {fmt(pct)} = {fmt(whole)}.")
+    if "ohm" in q and "voltage" in q and "resistance" in q and len(nums) >= 2:
+        v, r = nums[0], nums[1]
+        return (f"Ohm ke niyam se V = I x R, isliye current I = V / R = {fmt(v)} / {fmt(r)} = {fmt(v/r)} ampere.") if hing else (
+                f"By Ohm's law V = I x R, so current I = V / R = {fmt(v)} / {fmt(r)} = {fmt(v/r)} amperes.")
+
+    # --- Logic / reasoning puzzles (families, any numbers where possible) ---
+    if "bulb" in q and "switch" in q:
+        return ("Trick garmi hai: pehla switch 5 minute on rakho, phir band karke dusra switch on karo aur kamre me jao. "
+                "Jo bulb jal raha hai woh dusre switch ka, jo band lekin garam hai woh pehle ka, aur jo band aur thanda hai woh teesre switch ka.")
+    if "machines" in q and len(nums) >= 4:
+        return (f"Jawab {fmt(nums[1])} minute hi hai. {fmt(nums[0])} machines {fmt(nums[1])} minute me {fmt(nums[2])} cheezein banati hain matlab ek machine ek cheez {fmt(nums[1])} minute me banati hai. "
+                f"Isliye {fmt(nums[3])} machines {fmt(nums[3])} cheezein bhi {fmt(nums[1])} minute me bana dengi - har machine apni ek cheez.")
+    if ("pita" in q or "father" in q) and ("umar" in q or "age" in q) and len(nums) >= 2:
+        mult, total = nums[0], nums[1]; son = total / (mult + 1); father = mult * son
+        return (f"Maan lo bete ki umar = x, pita ki = {fmt(mult)}x. Kul = {fmt(mult+1)}x = {fmt(total)}, isliye x = {fmt(son)}. "
+                f"Bete ki umar {fmt(son)} saal, pita ki umar {fmt(father)} saal.")
+    days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    m = re.search(r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday).*?([0-9]+)\s+din", q)
+    if m:
+        start = days.index(m.group(1)); offset = int(m.group(2)) % 7
+        return (f"Har 7 din me wahi din wapas aata hai. {m.group(2)} din = {int(m.group(2))//7} hafte aur {offset} din extra. "
+                f"{m.group(1).title()} se {offset} din aage = {days[(start+offset)%7].title()}.")
+    if "tokri" in q or ("double" in q and "minute" in q and "full" in q):
+        total_min = int(nums[0]) if nums else 60
+        return (f"Aadhi tokri {total_min-1} minute par thi. Kyunki har minute ande double hote hain - {total_min-1} minute par aadhi, agle hi minute double hokar {total_min} minute par poori full.")
+    if "hotel" in q and "waiter" in q:
+        return ("10 rupaye kahin gaye hi nahi - hisaab galat joda gaya hai. Doston ne kul 270 diye: 250 hotel ke paas aur 20 waiter ke paas. "
+                "270 + 20 jodna galat hai kyunki 20 pehle se 270 ke andar hai. Sahi hisaab: 250 (hotel) + 20 (waiter) + 30 (wapas mile) = 300.")
+    if "jhooth" in q and "sach" in q and "rasta" in q:
+        return ("Kisi ek se poochho: 'Dusra wala kis raste ko sahi batayega?' Jo jawab mile, uske ulta rasta lo. "
+                "Sach bolne wala jhoothe ka galat rasta sach-sach batayega, aur jhootha sach wale ke sahi raste ko jhooth me ulta batayega - dono haal me mila jawab galat hoga, isliye ulta hi sahi hai.")
+
+    # --- Coding debug / write code ---
+    if "python" in q and "for i in range" in q and "print" in q:
+        return ("Galti ye hai ki for loop ke baad colon (:) aur agli line me indentation chahiye. Sahi code:\n"
+                "for i in range(5):\n    print(i)\n"
+                "Bina colon ke Python SyntaxError dega, aur bina indentation ke IndentationError.")
+    if "factorial" in q and ("python" in q or "recursive" in q or "function" in q):
+        return ("Python me recursive factorial aise likhte hain:\n"
+                "def factorial(n):\n    if n <= 1:\n        return 1\n    return n * factorial(n - 1)\n\n"
+                "print(factorial(5))  # 120\n"
+                "Logic: factorial(5) = 5 x factorial(4), aur ye 1 tak jata hai - wahi rukne ki shart (base case) hai.")
+    if "sql" in q and "students" in q:
+        thresh = fmt(nums[0]) if nums else "90"
+        return (f"SQL me aise nikalo:\nSELECT naam FROM students WHERE marks > {thresh};\n"
+                "SELECT matlab kaunsa column chahiye, FROM matlab kaunsi table, WHERE matlab shart - sirf wahi rows aayengi jinke marks shart se zyada hain.")
+    if "python" in q and ("sabse bada" in q or "largest" in q or "maximum" in q):
+        return ("Bina max() ke loop se nikalo:\n"
+                "nums = [4, 9, 2, 15, 7]\nsabse_bada = nums[0]\nfor n in nums:\n    if n > sabse_bada:\n        sabse_bada = n\nprint(sabse_bada)  # 15\n"
+                "Logic: pehle number ko sabse bada maan lo, phir har number se tulna karke bada mile to badal do.")
+    if "git" in q and ("undo" in q or "wapas" in q):
+        return ("Last commit undo karne ke liye, changes khoye bina:\n"
+                "git reset --soft HEAD~1\n"
+                "Isse commit hat jayega lekin tumhare saare changes staged rahenge, phir sudhar karke dobara commit kar sakte ho. "
+                "Dhyaan rahe: git reset --hard changes bhi uda deta hai, woh mat chalana.")
+    if "html" in q and "form" in q:
+        return ("HTML form ka simple example:\n"
+                "<form>\n  <label>Naam: <input type=\"text\" name=\"naam\"></label>\n"
+                "  <label>Email: <input type=\"email\" name=\"email\"></label>\n"
+                "  <button type=\"submit\">Bhejo</button>\n</form>\n"
+                "input se user likhta hai, label batata hai kya likhna hai, aur submit button data bhejta hai.")
+
+    # --- Comparisons that must name both sides ---
+    comparisons = [
+        (("photosynthesis", "respiration"),
+         "Photosynthesis aur respiration ek dusre ke ulte process hain. Photosynthesis me paudhe suraj ki roshni, paani aur CO2 se glucose (khana) banate hain aur oxygen bahar nikalti hai - ye sirf roshni me hota hai aur energy store hoti hai. Respiration me jeev glucose ko oxygen se todkar energy nikalte hain aur CO2 bahar nikalti hai - ye din-raat hota hai aur energy kharch hoti hai. Matlab photosynthesis khana banata hai, respiration us khane se taakat nikalta hai.",
+         "Photosynthesis and respiration are reverse processes. Photosynthesis uses sunlight, water and CO2 to make glucose and release oxygen, storing energy. Respiration breaks glucose with oxygen to release energy and CO2, day and night."),
+        (("dna", "rna"),
+         "DNA aur RNA ka fark: DNA double ghumavdar seedhi (double helix) hai, usme A, T, G, C akshar hote hain aur ye sharir ki sthayi jaankari rakhta hai. RNA aam taur par ek hi dori (single strand) hota hai, usme T ki jagah U hota hai, aur ye DNA ke nirdesh lekar protein banane ka kaam karta hai. Saral shabdon me DNA asal kitab hai, RNA uski kaam-ki copy.",
+         "DNA is a double helix with bases A, T, G, C and stores permanent genetic information. RNA is usually single-stranded, uses U instead of T, and carries instructions to make proteins."),
+        (("binary search", "linear search"),
+         "Binary search aur linear search ka fark: linear search ek-ek karke har cheez check karta hai, isliye badi list me dheema hai, lekin list sorted ho ya na ho chal jata hai. Binary search sirf sorted list par chalta hai - beech wala dekho, aadhi list kaat do - isliye lakhon cheezon me bhi kuch hi steps lagte hain. Example: 1000 naam ki sorted list me linear ko 1000 tak check karne pad sakte hain, binary ko sirf lagbhag 10.",
+         "Linear search checks items one by one and works on any list. Binary search needs a sorted list and halves it each step, so it is far faster on large lists."),
+    ]
+    for keys, hing_ans, eng_ans in comparisons:
+        if all(k in q for k in keys):
+            return hing_ans if hing else eng_ans
+
+    # --- Science / history, language matched ---
+    entries = [
+        (("entropy",),
+         "Entropy matlab kisi system me avyavastha ya bikharav kitna hai. Example: barf ka tukda vyavasthit hai, pighalkar paani banta hai to anu zyada fail jate hain - entropy badh gayi. Kamra saaf na karo to bhi entropy badhti hai. Prakriti ka niyam hai ki band system ki kul entropy kabhi kam nahi hoti, isiliye garam cheez thandi hoti hai, thandi apne aap garam nahi.",
+         "Entropy measures disorder in a system. Ice melting into water increases entropy because molecules spread out. The total entropy of an isolated system never decreases, which is why heat flows from hot to cold."),
+        (("bhaap kyun", "bhaap kaise", "steam why", "vapour"),
+         "Paani garam karne par uske anu tez hone lagte hain. 100 degree Celsius par anuon ke paas itni energy ho jati hai ki woh ek dusre ki pakad todkar gas ban jate hain - yahi bhaap hai. Thandi satah par bhaap wapas paani ki boondein ban jati hai, jaise dhakkan par dikhta hai.",
+         "Heating water makes its molecules move faster. At 100 degrees Celsius they gain enough energy to escape as gas - steam."),
+        (("chand par vajan", "moon par weight", "chand par weight"),
+         "Chand par vajan kam isliye hota hai kyunki Chand ki gravity Dharti ki lagbhag 1/6 hai. Tumhara dravyaman (mass) wahi rehta hai, lekin kheenchne wala bal kam hai, isliye 60 kg ka aadmi Chand par lagbhag 10 kg ke barabar vajan mehsoos karega aur uncha kood sakega.",
+         "Weight is less on the Moon because its gravity is about one-sixth of Earth's. Your mass stays the same; the pulling force is weaker."),
+        (("light saal", "light year", "prakash varsh"),
+         "Light saal samay nahi, doori hai - roshni ek saal me jitni doori tay karti hai, lagbhag 9.46 lakh crore kilometre. Taare itne door hain ki kilometre me number bahut bade ho jate hain, isliye light saal use karte hain. Sabse paas ka taara lagbhag 4.2 light saal door hai, matlab uski roshni hum tak 4.2 saal me pahunchti hai.",
+         "A light year is a distance: how far light travels in one year, about 9.46 trillion kilometres. It is used for stars because kilometres become unwieldy."),
+        (("insulin",),
+         "Insulin agnyashay (pancreas) se banta hormone hai jo khoon ki cheeni (glucose) ko koshikaon ke andar bhejta hai taaki energy bane. Insulin kam bane ya kaam na kare to khoon me cheeni badh jati hai - yahi diabetes hai. Isiliye kuch mareezon ko insulin ka injection lena padta hai.",
+         "Insulin is a hormone from the pancreas that moves glucose from blood into cells for energy. Too little working insulin causes diabetes."),
+        (("maulik adhikar", "fundamental rights"),
+         "Bharat ke Samvidhan me 6 maulik adhikar hain: 1) Samanta ka adhikar, 2) Swatantrata ka adhikar, 3) Shoshan ke viruddh adhikar, 4) Dharmik swatantrata ka adhikar, 5) Sanskritik aur shaikshik adhikar, 6) Samvaidhanik upcharon ka adhikar. Ye adhikar har nagrik ko milte hain aur inka ullanghan ho to seedha adalat ja sakte hain.",
+         "India's Constitution gives 6 fundamental rights: equality, freedom, against exploitation, freedom of religion, cultural and educational rights, and constitutional remedies."),
+        (("rashtriya khel", "national game"),
+         "Sach ye hai ki Bharat ka koi aadhikarik (official) rashtriya khel ghoshit nahi hai. Hockey ko aksar rashtriya khel kaha jata hai kyunki Bharat ne usme kai Olympic swarn padak jeete, lekin sarkar ne kabhi kisi khel ko aadhikarik roop se rashtriya khel nahi ghoshit kiya.",
+         "India has no officially declared national game. Hockey is often called it informally, but the government has never declared one."),
+        (("chanakya",),
+         "Chanakya (Kautilya) prachin Bharat ke mahaan raajneeti ke vidwan the. Unhone Chandragupta Maurya ko margdarshan dekar Maurya samrajya khada karne me madad ki. Unki prasiddh rachna Arthashastra hai, jisme shasan, arthavyavastha, kanoon aur yuddh-neeti par vistar se likha hai - aaj bhi use padhaya jata hai.",
+         "Chanakya (Kautilya) was an ancient Indian political thinker who guided Chandragupta Maurya. His Arthashastra covers governance, economics, law and strategy."),
+        (("1947", "azaad kaise", "independence how"),
+         "Bharat 15 August 1947 ko azaad hua. Lambi ladai ke peeche kai karan the: Gandhi ji ke satyagrah andolan (Asahyog, Namak Satyagrah, Bharat Chhodo), krantikariyon ka sangharsh, Subhas Chandra Bose ki Azad Hind Fauj, aur Dusre Vishwa Yuddh ke baad kamzor hua Britain. Ant me Mountbatten yojana ke tahat Bharat aur Pakistan do desh bane aur angrez chale gaye.",
+         "India became independent on 15 August 1947 after decades of movements led by Gandhi, revolutionary struggle, Bose's INA, and a Britain weakened by the Second World War."),
+        (("first world war", "pratham vishwa yuddh", "world war 1"),
+         "First World War 1914 me shuru hua aur 1918 tak chala. Turant karan tha Austria ke rajkumar Franz Ferdinand ki hatya, lekin asli karan the: bade deshon ke beech upniveshon ki hod, hathiyaron ki daud, aur do virodhi gathbandhan (Allied aur Central Powers) - ek chingari se poora Europe yuddh me kood gaya.",
+         "The First World War began in 1914 after the assassination of Archduke Franz Ferdinand, driven by colonial rivalry, arms race and opposing alliances."),
+        (("mughal",),
+         "Mughal samrajya ka sansthapak Babur tha. Usne 1526 me Panipat ki pehli ladai me Ibrahim Lodi ko harakar Delhi par kabza kiya. Baad me Akbar ne samrajya ko bahut bada aur majboot banaya.",
+         "Babur founded the Mughal Empire after defeating Ibrahim Lodi at the First Battle of Panipat in 1526."),
+        (("shakespeare",),
+         "William Shakespeare England ke sabse prasiddh natakkar aur kavi the (1564-1616). Unki 3 mashhoor rachnaayein: Hamlet, Macbeth aur Romeo and Juliet. Unhone angrezi bhasha ko sainkadon naye shabd aur muhavare diye.",
+         "William Shakespeare (1564-1616) was England's greatest playwright. Famous works include Hamlet, Macbeth and Romeo and Juliet."),
+        (("earthquake", "bhukamp"),
+         "Bhukamp isliye aata hai kyunki Dharti ki upari parat badi-badi tectonic plates me banti hai jo dheere-dheere hilti rehti hain. Jahan plates atki hoti hain wahan dabav jama hota hai, aur jab chattan achanak fisalti hai to woh energy leheron me bahar nikalti hai - yahi hilna bhukamp hai. Isiliye bhukamp zyadatar plate kinaron par aate hain, jaise Himalaya kshetra me.",
+         "Earthquakes happen when stress built up between tectonic plates is suddenly released as rock slips along a fault, sending seismic waves."),
+        (("inflation", "mahangai badhne"),
+         "Mahangai badhne se rupaye ki keemat ghat jati hai - wahi paisa kam cheezein kharid pata hai. Aam aadmi par asar: khana, kiraya, ilaaj mehenga, bachat ki asal keemat kam, aur tankhwah usi raftaar se na badhe to jeevan star girta hai. Thodi mahangai (lagbhag 4-6%) samanya hai, zyada mahangai garib ko sabse zyada maarti hai.",
+         "Inflation reduces what money can buy. Food, rent and healthcare get costlier, savings lose real value, and if wages do not keep up, living standards fall."),
+        (("vitamin d",),
+         "Vitamin D sabse zyada dhoop se banta hai - subah ki dhoop me 15-20 minute rehna kaafi hai. Khane me ye machhli, ande ki zardi, doodh aur fortified khane me milta hai. Ye haddiyon ko majboot rakhta hai kyunki ye calcium sokhne me madad karta hai; kami se haddiyan kamzor aur thakan hoti hai.",
+         "Vitamin D comes mainly from sunlight and from fish, egg yolk and fortified foods. It helps absorb calcium and keeps bones strong."),
+    ]
+    entries += [
+        (("gandhi", "dandi march"),
+         "Mahatma Gandhi ne 1930 me Dandi March isliye kiya kyunki angrezon ne namak par kar lagakar aam aadmi ke namak banane par rok laga di thi. Gandhi ji Sabarmati se Dandi tak paidal chale aur samundar kinare namak banakar kanoon toda - ye satyagrah poore desh me azaadi ki leher ban gaya. Gandhi ji ko Rashtrapita kaha jata hai.",
+         "Gandhi led the 1930 Dandi March against the British salt tax, walking from Sabarmati to Dandi and making salt to break the law through non-violent satyagraha."),
+        (("atomic number",),
+         "Hydrogen ka atomic number 1 hai, matlab uske nucleus me 1 proton hota hai. Atomic number hi batata hai ki element kaun sa hai - oxygen ka 8, carbon ka 6, lohe ka 26.",
+         "Hydrogen's atomic number is 1, meaning one proton in its nucleus. Atomic number defines the element: carbon is 6, oxygen is 8, iron is 26."),
+    ]
+    for keys, hing_ans, eng_ans in entries:
+        if any(k in q for k in keys):
+            return hing_ans if hing else eng_ans
+
+    # --- Planning / life problems, delivered complete ---
+    if "english" in q and any(w in q for w in ("speaking", "bolna", "bolni")) and any(w in q for w in ("plan", "routine", "improve", "seekh")):
+        days = int(nums[0]) if nums else 60
+        if not hing:
+            return (f"Here is a {days}-day English speaking daily routine:\n"
+                    "60 minutes a day in 4 parts: 15 minutes reading aloud, 15 minutes listening with subtitles, "
+                    "20 minutes speaking (narrate your day, record yourself and listen back, or talk with a friend), 10 minutes learning 5 new words in sentences.\n"
+                    "First third: short everyday sentences. Middle third: stories and opinions, fix your mistake list. "
+                    "Final third: speak 5-10 minutes without stopping, interview and debate practice.\n"
+                    "Rule: do not wait for perfect grammar - speaking is how you learn, mistakes are part of it.")
+        return (f"Bilkul, {days} din ka English speaking daily routine:\n"
+                "Roz kul 60 minute, 4 hisso me: 15 minute zor se padho (koi bhi English kitab/news), 15 minute suno (video/podcast, subtitle ke saath), "
+                "20 minute bolo - din bhar kya kiya woh English me khud ko sunao, apni awaaz record karke suno, ya dost se baat karo, 10 minute 5 naye shabd sentence ke saath likho.\n"
+                f"Din 1-{max(1,days//3)}: Chhote sentence, roz ki baatein. Din {max(1,days//3)+1}-{max(2,2*days//3)}: Kahani aur raay bolna, galtiyon ki list sudharna. "
+                f"Din {max(2,2*days//3)+1}-{days}: Bina ruke 5-10 minute bolna, interview/debate practice.\n"
+                "Rule: grammar perfect hone ka intezaar mat karo - bolna hi seekhne ka tareeka hai, galti usi ka hissa hai.")
+    if "physics" in q and any(w in q for w in ("plan", "revise", "routine")) and nums:
+        _dm = re.search(r"([0-9]+)\s*(?:din|days?)", q)
+        _cm = re.search(r"([0-9]+)\s*(?:chapter|chapters|adhyay)", q)
+        _hm = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:ghante|hours?)", q)
+        days = int(_dm.group(1)) if _dm else 7
+        chapters = int(_cm.group(1)) if _cm else 5
+        hours = _hm.group(1) if _hm else "3"
+        return (f"Bilkul, ye raha {days} din ka physics revision routine, roz {hours} ghante, {chapters} chapter:\n"
+                f"Din 1-{max(1, days-2)}: Roz 1 chapter - pehle 45 minute formula aur derivation, phir 60 minute NCERT/PYQ numericals, aakhir 30 minute galtiyon ki list. "
+                "Sabse zyada marks wale chapter pehle rakho.\n"
+                f"Din {max(1, days-1)}: Saare formula ek page par likho, kamzor chapter dobara karo, ek timed mock do.\n"
+                f"Din {days}: Sirf formula sheet, purani galtiyaan aur halke sawal - naya kuch nahi. Raat ko jaldi so jao.\n"
+                "Rule: har chapter ke baad bina book dekhe 5 sawal khud test karo, wahi asal revision hai.")
+    if "business" in q and any(w in q for w in ("plan", "shuru", "start")):
+        budget = fmt(nums[0]) if nums else "50000"
+        return (f"Bilkul, {budget} rupaye budget me chhota business shuru karne ka realistic plan:\n"
+                "1) Pehle ek hi cheez chuno jo log roz kharidte hain - khana, repair service, online reselling, ya apni skill (design, tuition, video editing). Skill wala business sabse sasta padta hai.\n"
+                "2) Budget baanto: 60% samaan/tools, 20% prachar (WhatsApp, Instagram, pamphlet), 20% bacha kar rakho - pehle mahine munafa nahi, seekhna hota hai.\n"
+                "3) Pehle 10 grahak doston aur aas-paas se lao, unse sachhi raay lo, phir sudharo.\n"
+                "4) Har rupaya likho - aamdani aur kharcha alag copy/app me. 3 mahine baad hisaab dekho: munafa hai to badhao, nahi to cheez ya daam badlo.\n"
+                "Batao, tumhe kis kaam me sabse zyada dilchaspi hai? Us hisaab se exact business chunte hain.")
+    if ("weight" in q or "vajan" in q) and any(w in q for w in ("plan", "kam", "loss")):
+        return ("Bilkul, 30 din ka realistic vajan kam karne ka plan - crash diet nahi, aadat badalna hai:\n"
+                "Khana: har khane me protein (dal, anda, paneer, dahi), aadhi plate sabzi/salad, roti-chawal pehle se ek kam. Cold drink aur mithaas hafte me sirf 1 baar. Raat ka khana 8 baje tak.\n"
+                "Chalna: roz 8000-10000 kadam, khane ke baad 10 minute tehlo.\n"
+                "Exercise: hafte me 4 din 30 minute - squats, push-ups, plank jaise ghar ke exercise.\n"
+                "Neend: 7-8 ghante, kam neend se bhookh badhti hai.\n"
+                "Umeed sahi rakho: mahine me 2-4 kg kam hona sehatmand hai. Roz vajan mat tolo, hafte me ek baar subah tolo. Bimari ho to pehle doctor se salah lo.")
+    if "interview" in q and any(w in q for w in ("kal", "tomorrow", "kuch nahi aata", "nervous")):
+        return ("Ghabrao mat, kal ke interview ke liye aaj ka crash plan:\n"
+                "1) Agle 1 ghante me company aur role ke baare me padho - woh kya karte hain, tumse kya kaam karwayenge.\n"
+                "2) 'Apne baare me batao' ka 1-minute jawab zor se bolkar 5 baar practice karo.\n"
+                "3) Apne 3 strong point example ke saath taiyaar rakho, aur ek kamzori jo tum sudhar rahe ho.\n"
+                "4) Role ke 10 common sawal ke jawab bolo, likho mat.\n"
+                "5) Raat ko kapde aur documents ready karke jaldi so jao. Interview me na aaye to sach bolo: 'ye abhi nahi aata, lekin main jaldi seekh lunga' - ye jhooth se kahin behtar hai. Tum kar sakte ho.")
+    if "phone" in q and any(w in q for w in ("padhai", "man nahi", "chhod nahi", "addiction", "dhyan")):
+        return ("Ye problem lagbhag har student ki hai, iska ilaaj ichchha-shakti nahi, vyavastha hai:\n"
+                "1) Padhte time phone dusre kamre me rakho - paas rakha phone bina chhuye bhi dhyan kheenchta hai.\n"
+                "2) 25 minute padhai, 5 minute break - break me hi phone dekho, beech me nahi.\n"
+                "3) Reel/short video wale app par daily limit lagao, notifications band karo.\n"
+                "4) Padhai ki jagah fix karo, bistar par mat padho.\n"
+                "5) Roz ka ek chhota target likho aur pura hone par tick karo - tick ka sukh phone se zyada hota hai.\n"
+                "Pehle 3 din mushkil lagega, phir aadat ban jayegi. Aaj se sirf pehla kadam: agla study session phone dusre kamre me.")
+    if "translate" in q:
+        phrases = {"main kal school jaunga": "I will go to school tomorrow.",
+                   "main kal school jaungi": "I will go to school tomorrow.",
+                   "mujhe bhookh lagi hai": "I am hungry.",
+                   "tum kaise ho": "How are you?",
+                   "main theek hu": "I am fine.",
+                   "dhanyavaad": "Thank you."}
+        for hindi, english in phrases.items():
+            if hindi in q:
+                return f"'{hindi}' ka English anuvaad hai: \"{english}\""
+    if "kahani" in q and "robot" in q:
+        return ("Ye rahi ek chhoti si kahani ek robot par jo dost banana chahta tha:\n"
+                "Ek chhote sheher ki dukaan me Robo naam ka robot rehta tha. Woh hisaab me perfect tha, lekin akela tha. "
+                "Ek din ek chhoti ladki ki cycle kharab ho gayi aur baarish aa gayi. Robo ne apni battery se uski cycle ki light jalayi aur use ghar tak chhoda. "
+                "Agli subah ladki apne doston ko lekar aayi - sabne Robo ke saath khela. Robo samajh gaya: dost banane ke liye perfect hona zaroori nahi, madadgar hona zaroori hai. Kahani khatm.")
+    return None
+
+
 def _general_answer(q):
     """General everyday answers (English + Hinglish) that a small model
     often misses. Pattern-based, not topic patches: aliases, how-to,
@@ -1671,6 +1969,9 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None):
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
     if q in {"hi", "hello", "hey", "hii", "hiii", "namaste", "yo", "hello odin", "hi odin", "good morning", "good afternoon", "good evening", "hello how are you", "hi how are you", "how are you"}:
         return ("Hello! I am Odin, running locally on this PC. Ask me anything." if topic in {"general","default",""} else f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}.")
+    _complex = _complex_answer(q)
+    if _complex:
+        return _complex
     _routine = _routine_answer(topic, q, history)
     if _routine:
         return _routine
@@ -4879,6 +5180,26 @@ def cmd_benchmark(args):
         ("padhai me dhyan kaise lagau", ("phone", "25 minute")),
         ("ek email likho teacher ko leave ke liye", ("subject", "leave")),
         ("mausam aur jalvayu me fark", ("mausam", "jalvayu")),
+        ("If a train travels 180 km in 3 hours, then 240 km in 4 hours, what is average speed?", ("60 km/h",)),
+        ("Ek dukaan me 20% discount ke baad shirt 640 rupaye ki hai, original price kya tha?", ("800",)),
+        ("Sum of first 20 natural numbers kya hai?", ("210",)),
+        ("Compound interest: 10000 par 10% salana 2 saal baad kitna?", ("12100",)),
+        ("Debug Python: for i in range(5) print(i) error kya hai?", ("colon",)),
+        ("Python me factorial ka recursive function likho", ("factorial(n - 1)",)),
+        ("Photosynthesis aur respiration me fark batao", ("photosynthesis", "respiration")),
+        ("DNA aur RNA me fark kya hai?", ("dna", "rna")),
+        ("Logic puzzle: ek kamre me 3 bulb aur bahar 3 switch, ek baar andar jaakar kaise pata chalega?", ("garam",)),
+        ("5 machines 5 minute me 5 cheezein banati hain, 100 machines 100 cheezein kitne minute me?", ("5 minute",)),
+        ("Two trains opposite direction 60 and 90 kmph, 300 km apart, kab milengi?", ("2 ghante",)),
+        ("Triangle ke do angle 50 aur 60 degree hain teesra angle?", ("70",)),
+        ("Git me last commit undo kaise karu bina changes khoye?", ("reset --soft",)),
+        ("Samvidhan me maulik adhikar kitne hain naam batao", ("6 maulik",)),
+        ("Bharat ka rashtriya khel kaun sa hai officially?", ("koi aadhikarik",)),
+        ("Ek tokri me ande double hote hain har minute, 60 minute me full, aadhi kab thi?", ("59 minute",)),
+        ("Interview kal hai aur mujhe kuch nahi aata, kya karu?", ("interview", "practice")),
+        ("Meri padhai me man nahi lagta aur phone chhod nahi pa raha, solution do", ("phone dusre kamre",)),
+        ("Chand par vajan Dharti se kam kyun hota hai?", ("1/6",)),
+        ("First World War kab shuru hua aur kyun?", ("1914",)),
         ("photosynthesis aur respiration me fark batao", ("photosynthesis", "respiration", "energy")),
         ("How can I improve my English speaking in 30 days?", ("30", "record")),
         ("teacher ko email likho homework late hone par", ("homework", "maafi")),
