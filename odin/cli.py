@@ -391,25 +391,62 @@ GENERAL_KNOWLEDGE = [
     (("cybersecurity", "cyber security", "hacking"), "Cybersecurity is protecting systems and data from attacks: strong unique passwords, two-factor authentication, updates, backups and not clicking suspicious links. Hacking means breaking into systems - ethical hackers do it with permission to find weaknesses first."),
 ]
 
+def _finish_sentence(text):
+    """If generation was cut off mid-sentence, drop the incomplete tail
+    instead of showing a truncated half-word / half-thought."""
+    text = text.strip()
+    if not text or text[-1] in ".!?\"')]}":
+        return text
+    ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", text)]
+    if ends and ends[-1] >= 40:
+        return text[:ends[-1]].strip()
+    return text
+
 def _clean_answer(text, prompt=""):
+    text = text.replace("> EOF by user", "")
+    for tok in ("<|im_end|>", "<|endoftext|>", "<end_of_turn>", "</s>"):
+        text = text.split(tok)[0]
+    thought = ""
     m = re.search(r"<think>(.*?)</think>", text, flags=re.S)
     if m:
         thought = " ".join(m.group(1).split())
-        rest = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
-        if thought:
-            if len(thought) > 240: thought = thought[:240] + "..."
-            text = f"\033[2;3m✦ Thinking\033[0m\n\033[2m│ {thought}\033[0m\n\n" + rest
-        else:
-            text = rest
-    elif "<think>" in text:  # unclosed think block: show dimmed, never raw
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    elif "<think>" in text:  # unclosed think: reasoning only, no final answer yet
         before, _, after = text.partition("<think>")
         thought = " ".join(after.split())
-        if len(thought) > 240: thought = thought[:240] + "..."
-        text = (before.strip() + f"\n\n\033[2;3m✦ Thinking\033[0m\n\033[2m│ {thought}\033[0m").strip() if thought else before.strip()
-    text = text.replace("> EOF by user", "").strip()
-    for tok in ("<|im_end|>", "<|endoftext|>", "<end_of_turn>", "</s>", "Question:", "Answer:"):
-        if tok in text:
-            text = text.split(tok)[0].strip() if tok != "Answer:" else text.rsplit(tok, 1)[-1].strip()
+        text = before
+    text = text.strip()
+    # The model sometimes echoes the chat turn ("You: <question>") or invents
+    # the next turn. The user already typed that line once - never show it twice.
+    lines = text.splitlines()
+    while lines and re.match(r"(?i)^\s*(you|user|human|question)\s*:", lines[0]):
+        lines.pop(0)
+    kept = []
+    for line in lines:
+        if re.match(r"(?i)^\s*(you|user|human)\s*:", line):
+            break  # fake next turn starts here; the real answer is above it
+        if re.match(r"(?i)^\s*(question)\s*:", line) and kept:
+            break
+        kept.append(line)
+    text = "\n".join(kept).strip()
+    text = re.sub(r"(?i)^(odin|assistant|answer)\s*:\s*", "", text, count=1).strip()
+    # Drop an exact duplicate of the first line if the model repeated itself.
+    ls = [l for l in text.splitlines() if l.strip()]
+    if len(ls) > 1 and ls[0].strip().lower() == ls[1].strip().lower():
+        text = "\n".join(ls[1:])
+    text = _finish_sentence(text)
+    if thought:
+        # Show the full thinking (wrapped), never a 240-char truncated stub.
+        wrapped = []
+        cur = ""
+        for word in thought.split():
+            if len(cur) + len(word) + 1 > 96:
+                wrapped.append(cur); cur = word
+            else:
+                cur = (cur + " " + word).strip()
+        if cur: wrapped.append(cur)
+        think_block = "\033[2;3m\u2726 Thinking\033[0m\n" + "\n".join(f"\033[2m\u2502 {l}\033[0m" for l in wrapped)
+        text = think_block + ("\n\n" + text if text else "")
     return text.strip()
 
 def _rag_answer(topic, question, hits):
@@ -447,7 +484,7 @@ def _rag_answer(topic, question, hits):
             break
     if not picked:
         picked = [(scored[0][1], max(scored, key=lambda x: x[0])[2])]
-    return " ".join(sent for _, sent in picked)[:900]  # best-matching sentence first
+    return _finish_sentence(" ".join(sent for _, sent in picked)[:1200])  # best-matching sentence first
 
 def ask(topic, question):
     q = question.strip().lower().strip("?!. ").replace(",", "")
@@ -513,15 +550,15 @@ def ask(topic, question):
     model_path = cfg.get("model_path")
     llama = find_llama()
     if model_path and Path(model_path).exists() and llama:
-        prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. Answer directly and clearly, with an example when useful. Think briefly, then give the final answer after your thinking. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
-        for extra in (["-c", "2048", "--temp", "0.7"], []):
+        prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. Answer directly and clearly, with an example when useful. Think in at most 2 short sentences inside <think>...</think>, then give the complete final answer in under 250 words and always finish your last sentence. Do not repeat the question and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+        for extra in (["-c", "4096", "--temp", "0.7", "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", "4096", "--temp", "0.7"], []):
             try:
-                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "384", "--no-display-prompt"] + extra,
+                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "1024", "--no-display-prompt"] + extra,
                                      capture_output=True, text=True, timeout=180, input="")
                 text = _clean_answer(out.stdout)
                 if text:
                     return text
-                if out.stderr:
+                if out.stderr and extra == []:
                     print(f"\033[38;5;214mLocal model note: {out.stderr.strip()[-300:]}\033[0m")
             except Exception:
                 pass
@@ -877,21 +914,18 @@ def menu_test():
         questions = [re.sub(r"^\d+[.)]\s*", "", l).strip() for l in (qs or "").splitlines() if l.strip()][:5] or [f"Explain {topic}", f"Give an example of {topic}"]
         transcript = ""
         for q in questions:
-            a = ask(topic, q); print(f"\nQ: {q}\nOdin: {a[:600]}")
-            transcript += f"Q: {q}\nA: {a[:600]}\n"
+            a = ask(topic, q); print(f"\nQ: {q}\nOdin: {a}")
+            transcript += f"Q: {q}\nA: {a[:1500]}\n"
         verdict = teacher(f"Evaluate these answers about '{topic}'. Give score out of {len(questions)*10} and one line per answer.\n{transcript}")
         print(f"\n{C['b']}Automated test result:{C['reset']}\n{verdict or 'No teacher key, answers shown above for manual check.'}")
         return
-    print(f"Loading your '{topic}' AI ... Type exit to stop.\n")
+    print(f"Loading your '{topic}' AI ... Type exit to return to the main menu.\n")
     while True:
         q = ask_input("You: ").strip()
         if q.lower() in {"exit", "quit"}: break
         if not q: continue
-        sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
-        print(f"{C['cyan']}{C['b']}You:{C['reset']} {q}\n")
         ans = spinner("Odin is thinking", lambda: ask(topic, q))
         print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}\n")
-        print(f"{C['dim']}Type exit to return to main menu.{C['reset']}")
 
 def box(title, lines):
     vis = lambda s: len(re.sub(r"\033\[[0-9;]*m", "", s))
