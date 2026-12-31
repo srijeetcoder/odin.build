@@ -9,5 +9,8 @@ foreach ($scripts in $scriptsList) {
   if ($env:Path -notlike "*$scripts*") { $env:Path = "$env:Path;$scripts" }
   Write-Host "PATH ready: $scripts" -ForegroundColor Yellow
 }
+Write-Host "Installing Odin's useful libraries (llama.cpp ~40 MB, PDF/Word, web scraping, natural voices, live dictation ~250 MB, share tunnel)..." -ForegroundColor Cyan
+Write-Host "One-time download. If anything fails, Odin still opens and 'odin setup' retries." -ForegroundColor Yellow
+py -m odin.cli setup --all --yes
 Write-Host "Done. Opening Odin..." -ForegroundColor Green
 py -m odin.cli

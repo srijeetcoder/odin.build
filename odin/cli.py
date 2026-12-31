@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "voice-live-1"  # visible stamp: proves which build served a page
+BUILD = "auto-setup-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -215,15 +215,27 @@ def chunks(text, words=180):
 
 def read_doc(path):
     p = Path(path)
-    if p.suffix.lower() in {".txt", ".md"}:
+    if p.suffix.lower() in {".txt", ".md", ".csv", ".json"}:
         return p.read_text(errors="ignore")
     if p.suffix.lower() == ".pdf":
         try:
             from pypdf import PdfReader
-            return "\n".join((pg.extract_text() or "") for pg in PdfReader(str(p)).pages)
         except ImportError:
-            raise SystemExit("PDF support: pip install pypdf  (or convert PDF to .txt first)")
-    raise SystemExit(f"Unsupported file: {p.suffix} (use .txt, .md, .pdf)")
+            print("Installing PDF support (pypdf, one time)...")
+            if not _pip_install(["pypdf"], "PDF reader"):
+                raise SystemExit("PDF support could not install. Check internet, or run: odin setup")
+            from pypdf import PdfReader
+        return "\n".join((pg.extract_text() or "") for pg in PdfReader(str(p)).pages)
+    if p.suffix.lower() == ".docx":
+        try:
+            import docx
+        except ImportError:
+            print("Installing Word support (python-docx, one time)...")
+            if not _pip_install(["python-docx"], "Word reader"):
+                raise SystemExit("Word support could not install. Check internet, or run: odin setup")
+            import docx
+        return "\n".join(par.text for par in docx.Document(str(p)).paragraphs)
+    raise SystemExit(f"Unsupported file: {p.suffix} (use .txt, .md, .pdf, .docx, .csv, .json)")
 
 def rag_file(topic): return HOME / "topics" / topic / "rag.json"
 def rag_add(topic, paths):
@@ -769,8 +781,11 @@ def find_llama():
     roots = [Path.home() / "AppData/Local/Microsoft/WinGet/Packages", Path("C:/Program Files/llama.cpp"), Path.home() / ".odin"]
     for root in roots:
         if root.exists():
-            for exe in list(root.rglob("llama-completion.exe")) + list(root.rglob("llama-cli.exe")):
-                return str(exe)
+            names = ["llama-completion.exe", "llama-cli.exe", "llama-completion", "llama-cli"]
+            for name in names:
+                for exe in root.rglob(name):
+                    if exe.is_file():
+                        return str(exe)
     return None
 
 
@@ -1131,8 +1146,10 @@ def find_llama_server():
     roots = [Path.home() / "AppData/Local/Microsoft/WinGet/Packages", Path("C:/Program Files/llama.cpp"), Path.home() / ".odin"]
     for root in roots:
         if root.exists():
-            for exe in root.rglob("llama-server.exe"):
-                return str(exe)
+            for name in ("llama-server.exe", "llama-server"):
+                for exe in root.rglob(name):
+                    if exe.is_file():
+                        return str(exe)
     return None
 
 def _fast_llama(prompt, model_path):
@@ -6087,11 +6104,7 @@ def cmd_run(args):
     choice = ask_input("\nEnter 1-8 [Enter = recommended]: ").strip() or rec["key"]
     model = next((m for m in MODELS if m["key"] == choice), rec)
     topic = ask_input("What topic should your AI know? (e.g. physics, my-notes): ").strip().lower().replace(" ", "-") or "general"
-    if not find_llama():
-        print("Installing llama.cpp so your AI can generate answers...")
-        for cmd in (["winget", "install", "-e", "--id", "ggml.llamacpp", "--accept-source-agreements", "--accept-package-agreements"], ["brew", "install", "llama.cpp"]):
-            if shutil.which(cmd[0]):
-                subprocess.run(cmd); break
+    ensure_llama()
     path = download(model)
     cfg = {"model": model["name"], "model_path": str(path), "topic": topic, "system": info}
     save_config(cfg)
@@ -8095,6 +8108,12 @@ def main():
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("version", help="show Odin version")
     sub.add_parser("run", help="setup wizard: detect system, choose model, download, set topic")
+    st = sub.add_parser("setup", help="auto-install useful libraries: llama.cpp, PDF/Word, web scraping, voices, dictation, share tunnel")
+    st.add_argument("--check", action="store_true", help="show which features are ready/missing")
+    st.add_argument("--all", action="store_true", help="also install optional extras (Kaggle CLI)")
+    st.add_argument("--essential", action="store_true", help="only llama.cpp, documents, web, share tunnel")
+    st.add_argument("--yes", "-y", action="store_true", help="install without asking (sizes still printed)")
+    st.add_argument("--dry-run", action="store_true", help="show the install plan, download nothing")
     sub.add_parser("system", help="show system info and recommended model")
     a = sub.add_parser("ask", help="ask your local AI (web search + scraping built in)"); a.add_argument("question", nargs="+"); a.add_argument("--topic")
     a.add_argument("--web", action="store_true", help="force a web search with cited sources")
@@ -8356,6 +8375,7 @@ def cmd_benchmark(args):
 def _dispatch(args):
     if args.cmd == "version": print(f"odin {VERSION}")
     elif args.cmd == "run": cmd_run(args)
+    elif args.cmd == "setup": cmd_setup(args)
     elif args.cmd == "system":
         banner(); info = system_info(); print(json.dumps(info, indent=2)); print("Recommended:", recommend(info)["name"])
     elif args.cmd == "ask":
@@ -9428,12 +9448,308 @@ def menu_train():
     if ft == "1":
         finetune_menu()
 
+# --- Auto setup: useful libraries install themselves -----------------------
+# Odin's core is dependency-free, but its best features use small helper
+# libraries and runtimes (llama.cpp, PDF/Word readers, web scraping,
+# natural voices, live dictation, the share tunnel). Users should never
+# have to hunt for pip commands: `odin setup` installs everything with
+# progress, the one-line installers run it automatically, and the first
+# interactive run offers it once (sizes shown first, nothing huge is
+# downloaded without notice, every failure falls back gracefully).
+def _mod_available(name):
+    try:
+        import importlib.util
+        return importlib.util.find_spec(name) is not None
+    except Exception:
+        return False
+
+def _pip_install(packages, label):
+    """pip install with live progress; tries plain, then --user, then
+    --break-system-packages (externally-managed Linux). Returns True/False."""
+    pkgs = list(packages)
+    try:
+        import pip  # noqa: F401
+    except Exception:
+        subprocess.run([sys.executable, "-m", "ensurepip", "--upgrade"],
+                       timeout=300)
+    attempts = [[sys.executable, "-m", "pip", "install", "--upgrade"] + pkgs,
+                [sys.executable, "-m", "pip", "install", "--upgrade", "--user"] + pkgs]
+    if os.name != "nt":
+        attempts.append([sys.executable, "-m", "pip", "install", "--upgrade",
+                         "--user", "--break-system-packages"] + pkgs)
+    for cmd in attempts:
+        print(f"  Installing {label}: {' '.join(pkgs)} ...")
+        try:
+            if subprocess.run(cmd, timeout=1800).returncode == 0:
+                return True
+        except Exception as exc:
+            print(f"  pip attempt failed ({exc}); trying another way...")
+    return False
+
+def _download_with_progress(url, dest, label):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    print(f"  Downloading {label} ...")
+    last = {"pct": -1}
+    def hook(block, size, total):
+        if total > 0:
+            pct = min(100, block * size * 100 // total)
+            if pct == last["pct"]:
+                return
+            last["pct"] = pct
+            bar = "#" * (pct * 30 // 100) + "-" * (30 - pct * 30 // 100)
+            sys.stdout.write(f"\r  [{bar}] {pct}%  ({total // 1048576} MB)   ")
+            sys.stdout.flush()
+    urllib.request.urlretrieve(url, dest, hook)
+    print()
+    return dest
+
+def _llama_release_asset():
+    """Official llama.cpp release asset for this OS/CPU, via GitHub API."""
+    system, machine = platform.system(), platform.machine().lower()
+    arm = machine in {"arm64", "aarch64"}
+    if system == "Windows":
+        pats = [r"bin-win-cpu-arm64\.zip$"] if arm else [r"bin-win-cpu-x64\.zip$"]
+    elif system == "Darwin":
+        pats = [r"bin-macos-arm64\.(zip|tar\.gz)$"] if arm else [r"bin-macos-x64\.(zip|tar\.gz)$"]
+    else:
+        pats = [r"bin-ubuntu-arm64\.(zip|tar\.gz)$"] if arm else \
+               [r"bin-ubuntu-x64\.(zip|tar\.gz)$", r"bin-linux.*x64\.(zip|tar\.gz)$"]
+    # /releases/latest can be a source-only tag; scan recent releases for
+    # the newest one that actually ships a portable binary for this OS/CPU.
+    req = urllib.request.Request(
+        "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10",
+        headers={"User-Agent": "odin-ai", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        releases = json.loads(r.read().decode())
+    for rel in releases:
+        for pat in pats:
+            for asset in rel.get("assets", []):
+                name = asset.get("name", "")
+                if name.startswith("cudart-"):
+                    continue
+                if re.search(pat, name):
+                    return asset["browser_download_url"], name, rel.get("tag_name", "")
+    return None, None, ""
+
+def install_llama_cpp():
+    """llama.cpp runtime: winget/brew when present, else the official
+    portable release unpacked into ~/.odin/bin (no admin needed)."""
+    if find_llama():
+        return True
+    for cmd in (["winget", "install", "-e", "--id", "ggml.llamacpp",
+                 "--accept-source-agreements", "--accept-package-agreements"],
+                ["brew", "install", "llama.cpp"]):
+        if shutil.which(cmd[0]):
+            print(f"  Installing llama.cpp with {cmd[0]} ...")
+            try:
+                subprocess.run(cmd, timeout=1800)
+            except Exception:
+                pass
+            if find_llama():
+                return True
+            break
+    try:
+        url, name, tag = _llama_release_asset()
+    except Exception as exc:
+        print(f"  Could not reach GitHub for llama.cpp ({exc}).")
+        return False
+    if not url:
+        print(f"  No portable llama.cpp build for {platform.system()} {platform.machine()}.")
+        return False
+    dest_dir = HOME / "bin" / "llama.cpp"
+    archive = HOME / "bin" / name
+    try:
+        _download_with_progress(url, archive, f"llama.cpp {tag} ({name})")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        if name.endswith(".zip"):
+            import zipfile
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(dest_dir)
+        else:
+            import tarfile
+            with tarfile.open(archive) as t:
+                t.extractall(dest_dir)
+        archive.unlink(missing_ok=True)
+        for exe in dest_dir.rglob("*"):
+            if exe.is_file() and exe.name.startswith("llama-") and os.name != "nt":
+                exe.chmod(0o755)
+    except Exception as exc:
+        print(f"  llama.cpp download/extract failed: {exc}")
+        return False
+    found = find_llama()
+    if found:
+        print(f"  llama.cpp ready: {found}")
+    return bool(found)
+
+def _setup_features():
+    """Feature registry: key, name, what it unlocks, approx download size,
+    group (essential/recommended/optional), ready-check, installer."""
+    return [
+        {"key": "llama", "name": "llama.cpp runtime", "group": "essential",
+         "desc": "runs your local model (llama-completion + llama-server)",
+         "size": "~40 MB", "ready": lambda: bool(find_llama()),
+         "install": install_llama_cpp},
+        {"key": "docs", "name": "PDF + Word documents", "group": "essential",
+         "desc": "teach your AI from .pdf and .docx files (pypdf, python-docx)",
+         "size": "~2 MB", "ready": lambda: _mod_available("pypdf") and _mod_available("docx"),
+         "install": lambda: _pip_install(["pypdf", "python-docx"], "document readers")},
+        {"key": "web", "name": "Web scraping helpers", "group": "essential",
+         "desc": "cleaner page reading for web search/scraping (beautifulsoup4)",
+         "size": "~1 MB", "ready": lambda: _mod_available("bs4"),
+         "install": lambda: _pip_install(["beautifulsoup4"], "web scraping")},
+        {"key": "share", "name": "Public share tunnel", "group": "essential",
+         "desc": "cloudflared, so friends can try your AI from anywhere",
+         "size": "~35 MB",
+         "ready": lambda: bool(shutil.which("cloudflared")) or
+                 (HOME / "bin" / ("cloudflared.exe" if os.name == "nt" else "cloudflared")).exists(),
+         "install": lambda: bool(_ensure_cloudflared()[0])},
+        {"key": "tts", "name": "Natural voices (text-to-speech)", "group": "recommended",
+         "desc": "human-like Neerja/Prabhat/Aria voices (edge-tts)",
+         "size": "~5 MB", "ready": lambda: bool(_edge_tts_cmd()),
+         "install": lambda: install_natural_voices()},
+        {"key": "dictation", "name": "Live voice dictation", "group": "recommended",
+         "desc": "speak Hinglish/English, words appear live (faster-whisper + mic)",
+         "size": "~250 MB incl. speech model",
+         "ready": lambda: _mod_available("faster_whisper") and _mod_available("sounddevice"),
+         "install": lambda: install_dictation()},
+        {"key": "kaggle", "name": "Kaggle fine-tuning CLI", "group": "optional",
+         "desc": "cloud GPU fine-tuning jobs (kaggle)",
+         "size": "~10 MB", "ready": lambda: _mod_available("kaggle") or bool(shutil.which("kaggle")),
+         "install": lambda: _pip_install(["kaggle"], "Kaggle CLI")},
+    ]
+
+def setup_status():
+    out = []
+    for f in _setup_features():
+        try:
+            ready = bool(f["ready"]())
+        except Exception:
+            ready = False
+        out.append({**{k: f[k] for k in ("key", "name", "desc", "size", "group")},
+                    "ready": ready})
+    return out
+
+def _setup_state_path():
+    return HOME / "setup.json"
+
+def _save_setup_state(results, choice):
+    try:
+        HOME.mkdir(parents=True, exist_ok=True)
+        _setup_state_path().write_text(json.dumps(
+            {"version": VERSION, "build": BUILD, "choice": choice,
+             "when": datetime.now(timezone.utc).isoformat(),
+             "features": results}, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+def run_setup(groups=("essential", "recommended"), yes=False, dry_run=False,
+              choice="setup"):
+    """Install every missing feature in the chosen groups, with progress.
+    One failure never blocks the rest; Odin keeps working with fallbacks."""
+    features = [f for f in _setup_features() if f["group"] in groups]
+    status = {s["key"]: s["ready"] for s in setup_status()}
+    missing = [f for f in features if not status[f["key"]]]
+    ui_heading("Odin setup - useful libraries, installed for you")
+    for f in features:
+        mark = "ready  " if status[f["key"]] else "missing"
+        print(f"  [{mark}] {f['name']} ({f['size']})")
+        ui_note(f"           {f['desc']}")
+    if not missing:
+        ui_ok("Everything is already installed. Nothing to download.")
+        _save_setup_state({f["key"]: "ready" for f in features}, choice)
+        return True
+    total = ", ".join(f"{f['name']} {f['size']}" for f in missing)
+    print(f"\n  To download: {total}")
+    if dry_run:
+        ui_note("Dry run: nothing was downloaded.")
+        return True
+    if not yes and sys.stdin.isatty():
+        ans = ask_input("Install these now? [Enter = yes, n = later]: ").strip().lower()
+        if ans in {"n", "no", "later", "skip"}:
+            ui_note("Skipped. Run 'odin setup' any time; features install on demand too.")
+            _save_setup_state({f["key"]: "skipped" for f in missing}, "skipped")
+            return False
+    results = {}
+    for i, f in enumerate(missing, 1):
+        print(f"\n  [{i}/{len(missing)}] {f['name']} ({f['size']})")
+        try:
+            ok = bool(f["install"]())
+        except Exception as exc:
+            print(f"  {f['name']} failed: {exc}")
+            ok = False
+        try:
+            ok = ok or bool(f["ready"]())
+        except Exception:
+            pass
+        results[f["key"]] = "installed" if ok else "failed"
+        (ui_ok if ok else ui_warn)(
+            f"{f['name']}: {'ready' if ok else 'not installed - Odin will use its fallback; retry with: odin setup'}")
+    for f in features:
+        results.setdefault(f["key"], "ready")
+    _save_setup_state(results, choice)
+    failed = [k for k, v in results.items() if v == "failed"]
+    print()
+    if failed:
+        ui_warn(f"Setup finished with {len(failed)} item(s) missing ({', '.join(failed)}). "
+                "Check your internet and run 'odin setup' again - Odin works meanwhile.")
+    else:
+        ui_ok("Setup complete. Every feature is ready: make an AI, talk to it, share it.")
+    return not failed
+
+def first_run_setup():
+    """Offer auto-setup once, on the first interactive run. Sizes are shown
+    before anything downloads; 'later' is remembered, never nagged."""
+    if os.getenv("ODIN_NO_AUTO_SETUP") or _setup_state_path().exists():
+        return
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    missing = [s for s in setup_status() if not s["ready"]]
+    if not missing:
+        _save_setup_state({}, "already-ready")
+        return
+    ui_heading("First run - install Odin's useful libraries?")
+    print("  Odin can install everything its features need, so nothing is")
+    print("  missing later (llama.cpp, PDF/Word, web scraping, voices,")
+    print("  live dictation, share tunnel). Downloads, one time:")
+    for s in missing:
+        print(f"    - {s['name']}: {s['size']}")
+    print(f"\n  {GOLD}{C['b']}1.{C['reset']} Install everything recommended (best experience)")
+    print(f"  {GOLD}{C['b']}2.{C['reset']} Essential only (llama.cpp, documents, web, share)")
+    print(f"  {GOLD}{C['b']}3.{C['reset']} Later (features install on demand; run 'odin setup' any time)")
+    try:
+        pick = ask_input("Select 1-3 [Enter = 1]: ").strip() or "1"
+    except MenuExit:
+        pick = "3"
+    if pick == "1":
+        run_setup(("essential", "recommended"), yes=True, choice="first-run-all")
+    elif pick == "2":
+        run_setup(("essential",), yes=True, choice="first-run-essential")
+    else:
+        _save_setup_state({}, "later")
+        ui_note("No problem. Run 'odin setup' whenever you want everything installed.")
+
+def cmd_setup(args):
+    if getattr(args, "check", False):
+        ui_heading("Odin feature setup")
+        for s in setup_status():
+            print(f"  [{'ready  ' if s['ready'] else 'missing'}] {s['name']} "
+                  f"({s['group']}, {s['size']})")
+            ui_note(f"           {s['desc']}")
+        ui_note("Install missing items: odin setup   (everything: odin setup --all)")
+        return
+    if getattr(args, "all", False):
+        groups = ("essential", "recommended", "optional")
+    elif getattr(args, "essential", False):
+        groups = ("essential",)
+    else:
+        groups = ("essential", "recommended")
+    run_setup(groups, yes=getattr(args, "yes", False),
+              dry_run=getattr(args, "dry_run", False), choice="command")
+
 def ensure_llama():
     if not find_llama():
         print("Installing llama.cpp so your AI can generate answers...")
-        for cmd in (["winget", "install", "-e", "--id", "ggml.llamacpp", "--accept-source-agreements", "--accept-package-agreements"], ["brew", "install", "llama.cpp"]):
-            if shutil.which(cmd[0]):
-                subprocess.run(cmd); break
+        install_llama_cpp()
 
 def menu_test():
     cfg = load_config()
@@ -9529,6 +9845,9 @@ def show_help():
         c("odin --help  /  odin -h", "this help: every command"),
         c("odin --version  /  odin version", "show version (npm i -g odin-ai / pip install odin-ai)"),
         c("odin run", "setup wizard: system, model, download, topic"),
+        c("odin setup", "auto-install llama.cpp, PDF/Word, web, voices, dictation"),
+        c("odin setup --check", "which features are ready / missing"),
+        c("odin setup --all --yes", "install everything incl. optional, no prompts"),
         c("odin system", "system info + recommended model"),
         c("python -m odin", "same as odin (if the command is not on PATH)"),
         "",
@@ -9829,6 +10148,7 @@ def menu_account():
         print("Logged out. Sign-in screen will show next time.")
 
 def menu():
+    first_run_setup()
     while True:
         notices = auto_fetch_on_launch(announce=False)
         if not account_email():  # guest already chose to continue; do not nag every loop

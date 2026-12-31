@@ -37,6 +37,36 @@ Odin is one codebase shipped as two packages, both named `odin-ai` (npm + pip).
 JavaScript projects can also `const { OdinClient } = require("odin-ai")`.
 Package layout and release steps: [docs/PACKAGING.md](docs/PACKAGING.md).
 
+### Useful libraries install themselves
+
+You never hunt for pip commands. The one-line installers automatically
+install everything Odin's features need, and the first interactive run
+offers the same setup once (download sizes shown first, nothing huge
+without notice; failures fall back gracefully and can be retried):
+
+- **llama.cpp runtime** (~40 MB) — runs your local model; winget/brew when
+  available, otherwise the official portable release into `~/.odin/bin`,
+  no admin rights needed (Windows / macOS / Linux).
+- **PDF + Word documents** (~2 MB) — teach your AI from `.pdf` / `.docx`.
+- **Web scraping helpers** (~1 MB) — cleaner page reading for web answers.
+- **Public share tunnel** (~35 MB) — cloudflared for `odin share --public`.
+- **Natural voices** (~5 MB) — human-like text-to-speech (edge-tts).
+- **Live voice dictation** (~250 MB incl. speech model) — speak
+  Hinglish/English and watch the words appear (faster-whisper, offline).
+- **Kaggle CLI** (~10 MB, optional) — cloud GPU fine-tuning jobs.
+
+```bash
+odin setup --check      # which features are ready / missing
+odin setup              # install the recommended set (asks first)
+odin setup --essential  # only llama.cpp, documents, web, share tunnel
+odin setup --all --yes  # everything incl. optional, no prompts
+odin setup --dry-run    # show the plan, download nothing
+```
+
+Set `ODIN_NO_AUTO_SETUP=1` to skip the first-run offer. Individual
+features also install on demand (for example, adding a PDF installs the
+PDF reader automatically the first time).
+
 ## How it works
 
 1. **Sign in with Google (recommended)** — your API keys are stored under your account.

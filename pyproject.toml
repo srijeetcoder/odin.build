@@ -23,8 +23,11 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-pdf = ["pypdf"]
+pdf = ["pypdf", "python-docx"]
+docs = ["pypdf", "python-docx"]
+web = ["beautifulsoup4"]
 voice = ["edge-tts", "faster-whisper", "sounddevice", "SpeechRecognition"]  # natural voices + live dictation (optional)
+all = ["pypdf", "python-docx", "beautifulsoup4", "edge-tts", "faster-whisper", "sounddevice", "SpeechRecognition", "kaggle"]
 
 [project.scripts]
 odin = "odin.cli:main"
