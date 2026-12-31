@@ -103,7 +103,9 @@ local model, so keep the PC on and Odin open while they try it; type
 `exit` to stop and the link dies. The normal link works on the same
 Wi-Fi; `odin share --public` also makes a public link - Odin downloads the
 free Cloudflare tunnel tool by itself the first time (saved in
-`~/.odin/bin`, nothing to install manually). Anyone with the link can
+`~/.odin/bin`, nothing to install manually), checks the public link
+really opens before showing it, retries with a fresh link if the tunnel
+dies, and remakes it if it drops while sharing. Anyone with the link can
 ask your AI, so share it only with people you trust.
 
 ## Voice chat

@@ -3348,20 +3348,54 @@ def _ensure_cloudflared():
     ui_ok(f"Tunnel tool saved to {dest} - next time the public link is instant.")
     return str(dest), ""
 
-def _start_tunnel(port):
-    """Public link with zero manual setup: use cloudflared from PATH or
-    ~/.odin/bin, auto-download the portable build if missing, then fall
-    back to ngrok if it happens to be installed. Returns
-    (url, process) or (None, reason)."""
+def _verify_public_url(url, timeout=75):
+    """Wait until the public hostname really resolves in DNS and the
+    tunnel answers Odin's /health over HTTPS. A trycloudflare name is
+    printed before its DNS record is live; showing it immediately gives
+    friends DNS_PROBE_FINISHED_NXDOMAIN (and the browser then caches the
+    failure). Returns (ok, reason)."""
+    host = urllib.parse.urlparse(url).hostname or ""
+    deadline = time.time() + timeout
+    reason = "DNS not ready yet"
+    while time.time() < deadline:
+        try:
+            socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+        except Exception as e:
+            reason = f"DNS for {host} not ready ({e})"
+            time.sleep(2); continue
+        try:
+            req = urllib.request.Request(url.rstrip("/") + "/health",
+                                         headers={"User-Agent": "Odin"})
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                body = resp.read(2000).decode("utf-8", "ignore")
+                if resp.status == 200 and '"ok": true' in body.replace(" ", " ").lower().replace('"ok":true', '"ok": true'):
+                    return True, ""
+                reason = f"tunnel answered HTTP {resp.status} but not Odin's health check"
+        except Exception as e:
+            reason = f"tunnel not answering yet ({e})"
+        time.sleep(2)
+    return False, reason
+
+def _start_tunnel(port, attempts=3):
+    """Public link with zero manual setup: cloudflared from PATH or
+    ~/.odin/bin (auto-downloaded once), ngrok fallback if installed.
+    The link is verified (DNS + HTTPS /health) BEFORE it is shown, the
+    tunnel output is drained forever so the process cannot block on a
+    full pipe and die, and a dead/unreachable tunnel is retried with a
+    fresh link. Returns (url, process) or (None, reason)."""
     import threading as _th
     candidates = []
     on_path = shutil.which("cloudflared")
     if on_path:
-        candidates.append(("cloudflared", [on_path, "tunnel", "--url", f"http://127.0.0.1:{port}"],
+        candidates.append(("cloudflared", [on_path, "tunnel", "--no-autoupdate",
+                                           "--protocol", "http2",
+                                           "--url", f"http://127.0.0.1:{port}"],
                            r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com"))
     local, err = _ensure_cloudflared()
     if local and local != on_path:
-        candidates.append(("cloudflared", [local, "tunnel", "--url", f"http://127.0.0.1:{port}"],
+        candidates.append(("cloudflared", [local, "tunnel", "--no-autoupdate",
+                                           "--protocol", "http2",
+                                           "--url", f"http://127.0.0.1:{port}"],
                            r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com"))
     if shutil.which("ngrok"):
         candidates.append(("ngrok", ["ngrok", "http", str(port), "--log=stdout"],
@@ -3369,33 +3403,53 @@ def _start_tunnel(port):
     if not candidates:
         return None, err or "no tunnel tool available"
     errors = []
-    for tool, cmd, pat in candidates:
-        try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, encoding="utf-8", errors="ignore")
-        except Exception as e:
-            errors.append(f"{tool} could not start ({e})"); continue
-        found = {}
-        def _read(proc=proc, pat=pat, found=found):
+    for attempt in range(1, attempts + 1):
+        for tool, cmd, pat in candidates:
             try:
-                for line in proc.stdout:
-                    m = re.search(pat, line)
-                    if m:
-                        found["url"] = m.group(0); return
-                    if "failed to request quick Tunnel" in line or "ERR " in line:
-                        found["error"] = line.strip()[-160:]
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, encoding="utf-8", errors="ignore")
+            except Exception as e:
+                errors.append(f"{tool} could not start ({e})"); continue
+            found = {}
+            def _read(proc=proc, pat=pat, found=found):
+                # Drain forever: stopping at the URL line lets the pipe
+                # fill up, which blocks/kills cloudflared and the public
+                # hostname dies with it.
+                try:
+                    for line in proc.stdout:
+                        if "url" not in found:
+                            m = re.search(pat, line)
+                            if m:
+                                found["url"] = m.group(0); continue
+                        if "failed to request quick Tunnel" in line or "ERR " in line:
+                            found["error"] = line.strip()[-160:]
+                except Exception:
+                    pass
+            _th.Thread(target=_read, daemon=True).start()
+            for _ in range(90):
+                if found.get("url"): break
+                if found.get("error") or proc.poll() is not None: break
+                time.sleep(0.5)
+            url = found.get("url")
+            if url and proc.poll() is None:
+                ui_info("Public link created - checking it really opens before showing it...")
+                ok, why = _verify_public_url(url)
+                if ok and proc.poll() is None:
+                    return url, proc
+                errors.append(f"{tool} link {url} never became reachable: {why}")
+                ui_warn("That public link did not come alive, making a fresh one...")
+            else:
+                errors.append(found.get("error") or f"{tool} started but gave no public link in 45 seconds")
+            try: proc.terminate()
+            except Exception: pass
+            try: proc.wait(timeout=5)
             except Exception:
-                pass
-        _th.Thread(target=_read, daemon=True).start()
-        for _ in range(90):
-            if found.get("url"): return found["url"], proc
-            if found.get("error") or proc.poll() is not None: break
-            time.sleep(0.5)
-        try: proc.terminate()
-        except Exception: pass
-        errors.append(found.get("error") or f"{tool} started but gave no public link in 45 seconds")
-    return None, "; ".join(errors)
-
+                try: proc.kill()
+                except Exception: pass
+        if attempt < attempts:
+            time.sleep(2)
+    return None, ("public tunnel could not be verified after "
+                  f"{attempts} tries - " + "; ".join(errors[-3:]))
 
 def list_ai_topics():
     return sorted(d.name for d in (HOME / "topics").iterdir() if d.is_dir()) if (HOME / "topics").exists() else []
@@ -3524,19 +3578,47 @@ def cmd_share(args):
     _print_qr(lan)
     if _copy_clipboard(lan):
         ui_info("Link copied to your clipboard - paste it in WhatsApp / chat.")
-    tunnel_proc = None
+    tunnel = {"proc": None, "stop": False}
     if getattr(args, "public", False):
         ui_info("Making a public link for friends outside your Wi-Fi...")
         url, proc_or_why = _start_tunnel(port)
         if url:
-            tunnel_proc = proc_or_why
+            tunnel["proc"] = proc_or_why
             public = f"{url}/?k={token}"
             print(f"\n  {GOLD}{C['b']}Public link (anywhere):{C['reset']}\n  {public}\n")
+            ui_ok("Checked: this link opens from the internet right now.")
             _print_qr(public)
             _copy_clipboard(public)
+            def _watchdog():
+                # Keep the public link alive: if the tunnel process dies,
+                # make a fresh verified link and print it here.
+                while not tunnel["stop"]:
+                    time.sleep(5)
+                    proc = tunnel["proc"]
+                    if tunnel["stop"] or proc is None or proc.poll() is None:
+                        continue
+                    ui_warn("Public tunnel dropped - making a fresh public link...")
+                    new_url, new_proc = _start_tunnel(port)
+                    if tunnel["stop"]:
+                        if new_url:
+                            try: new_proc.terminate()
+                            except Exception: pass
+                        return
+                    if new_url:
+                        tunnel["proc"] = new_proc
+                        new_public = f"{new_url}/?k={token}"
+                        print(f"\n  {GOLD}{C['b']}New public link (anywhere):{C['reset']}\n  {new_public}\n")
+                        ui_ok("Checked: this link opens from the internet right now. Send friends this new link.")
+                        _copy_clipboard(new_public)
+                    else:
+                        ui_warn(f"Public link could not be remade: {new_proc}.")
+                        ui_note("The Wi-Fi link still works. Type exit, then run odin share --public again.")
+                        tunnel["proc"] = None
+                        return
+            threading.Thread(target=_watchdog, daemon=True).start()
         else:
             ui_warn(f"Public link not made: {proc_or_why}.")
-            ui_note("The Wi-Fi link above still works. Just run odin share --public again - Odin sets up the tunnel by itself.")
+            ui_note("The Wi-Fi link above still works. Check your internet, then run odin share --public again - Odin sets up and checks the tunnel by itself.")
     else:
         ui_note("Friends on another network? Run: odin share --public  (Odin sets up the tunnel automatically)")
     ui_note("Keep this PC on and Odin open while friends try it - answers run here, locally.")
@@ -3550,8 +3632,9 @@ def cmd_share(args):
         try: threading.Event().wait()
         except KeyboardInterrupt: pass
     finally:
-        if tunnel_proc:
-            try: tunnel_proc.terminate()
+        tunnel["stop"] = True
+        if tunnel["proc"]:
+            try: tunnel["proc"].terminate()
             except Exception: pass
         server.shutdown()
     ui_ok("Sharing stopped. The link no longer works.")
