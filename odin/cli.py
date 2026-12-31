@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "web-process-2"  # visible stamp: proves which build served a page
+BUILD = "study-plan-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -877,45 +877,139 @@ def _core_prompt(topic, question, context, history, fast=False, voice=False, bri
             + (f"Documents:\n{context}\n\n" if context else "")
             + f"User: {question}\nAssistant:")
 
-# --- General study planner (fallback when the model cannot deliver) ---------
+# --- General study planner -------------------------------------------------
+# Real chapter names by class/subject/board, ordered easy -> medium -> hard
+# (secure scoring chapters first, hardest with fresh time before the mock).
+# Unknown syllabus: web-search the official chapter list; never invent
+# chapter names. Every day is filled; follow-ups reuse context.
 _SYLLABUS = {
+    ("12", "maths"): ["Matrices", "Determinants", "Continuity and Differentiability",
+        "Application of Derivatives", "Integrals", "Application of Integrals",
+        "Differential Equations", "Vector Algebra", "Three Dimensional Geometry",
+        "Linear Programming", "Probability", "Relations and Functions",
+        "Inverse Trigonometric Functions"],
     ("11", "maths"): ["Sets", "Relations and Functions", "Trigonometric Functions",
         "Complex Numbers and Quadratic Equations", "Linear Inequalities",
         "Permutations and Combinations", "Binomial Theorem", "Sequences and Series",
         "Straight Lines", "Conic Sections", "Introduction to Three Dimensional Geometry",
         "Limits and Derivatives", "Statistics", "Probability"],
+    ("10", "maths"): ["Real Numbers", "Polynomials", "Pair of Linear Equations in Two Variables",
+        "Quadratic Equations", "Arithmetic Progressions", "Triangles",
+        "Coordinate Geometry", "Introduction to Trigonometry",
+        "Some Applications of Trigonometry", "Circles", "Areas Related to Circles",
+        "Surface Areas and Volumes", "Statistics", "Probability"],
+    ("9", "maths"): ["Number Systems", "Polynomials", "Coordinate Geometry",
+        "Linear Equations in Two Variables", "Introduction to Euclid's Geometry",
+        "Lines and Angles", "Triangles", "Quadrilaterals", "Circles", "Heron's Formula",
+        "Surface Areas and Volumes", "Statistics"],
+    ("12", "physics"): ["Electric Charges and Fields", "Electrostatic Potential and Capacitance",
+        "Current Electricity", "Moving Charges and Magnetism", "Magnetism and Matter",
+        "Electromagnetic Induction", "Alternating Current", "Electromagnetic Waves",
+        "Ray Optics and Optical Instruments", "Wave Optics",
+        "Dual Nature of Radiation and Matter", "Atoms", "Nuclei", "Semiconductor Electronics"],
+    ("11", "physics"): ["Units and Measurements", "Motion in a Straight Line",
+        "Motion in a Plane", "Laws of Motion", "Work, Energy and Power",
+        "System of Particles and Rotational Motion", "Gravitation",
+        "Mechanical Properties of Solids", "Mechanical Properties of Fluids",
+        "Thermal Properties of Matter", "Thermodynamics", "Kinetic Theory",
+        "Oscillations", "Waves"],
+    ("12", "chemistry"): ["Solutions", "Electrochemistry", "Chemical Kinetics",
+        "The p-Block Elements", "The d- and f-Block Elements", "Coordination Compounds",
+        "Haloalkanes and Haloarenes", "Alcohols, Phenols and Ethers",
+        "Aldehydes, Ketones and Carboxylic Acids", "Amines", "Biomolecules"],
+    ("11", "chemistry"): ["Some Basic Concepts of Chemistry", "Structure of Atom",
+        "Classification of Elements and Periodicity in Properties",
+        "Chemical Bonding and Molecular Structure", "Thermodynamics", "Equilibrium",
+        "Redox Reactions", "Organic Chemistry - Basic Principles and Techniques",
+        "Hydrocarbons"],
+    ("12", "biology"): ["Sexual Reproduction in Flowering Plants", "Human Reproduction",
+        "Reproductive Health", "Principles of Inheritance and Variation",
+        "Molecular Basis of Inheritance", "Evolution", "Human Health and Disease",
+        "Microbes in Human Welfare", "Biotechnology: Principles and Processes",
+        "Biotechnology and Its Applications", "Organisms and Populations",
+        "Ecosystem", "Biodiversity and Conservation"],
+    ("11", "biology"): ["The Living World", "Biological Classification", "Plant Kingdom",
+        "Animal Kingdom", "Morphology of Flowering Plants", "Anatomy of Flowering Plants",
+        "Structural Organisation in Animals", "Cell: The Unit of Life",
+        "Biomolecules", "Cell Cycle and Cell Division", "Photosynthesis in Higher Plants",
+        "Respiration in Plants", "Plant Growth and Development", "Breathing and Exchange of Gases",
+        "Body Fluids and Circulation", "Excretory Products and Their Elimination",
+        "Locomotion and Movement", "Neural Control and Coordination",
+        "Chemical Coordination and Integration"],
+    ("10", "science"): ["Chemical Reactions and Equations", "Acids, Bases and Salts",
+        "Metals and Non-metals", "Carbon and Its Compounds", "Life Processes",
+        "Control and Coordination", "How Do Organisms Reproduce", "Heredity",
+        "Light - Reflection and Refraction", "The Human Eye and the Colourful World",
+        "Electricity", "Magnetic Effects of Electric Current", "Our Environment"],
+    ("9", "science"): ["Matter in Our Surroundings", "Is Matter Around Us Pure",
+        "Atoms and Molecules", "Structure of the Atom", "The Fundamental Unit of Life",
+        "Tissues", "Motion", "Force and Laws of Motion", "Gravitation", "Work and Energy",
+        "Sound", "Improvement in Food Resources"],
 }
+# Difficulty is a study-order hint, not a promise: easy/scoring first.
+_HARD_CHAPTERS = {"Integrals", "Application of Integrals", "Differential Equations",
+    "Continuity and Differentiability", "Conic Sections", "Limits and Derivatives",
+    "Permutations and Combinations", "Ray Optics and Optical Instruments",
+    "System of Particles and Rotational Motion", "Coordination Compounds",
+    "Aldehydes, Ketones and Carboxylic Acids", "Molecular Basis of Inheritance",
+    "Principles of Inheritance and Variation", "Carbon and Its Compounds",
+    "Chemical Bonding and Molecular Structure", "Equilibrium", "Oscillations"}
+_EASY_CHAPTERS = {"Sets", "Linear Inequalities", "Statistics", "Matrices",
+    "Linear Programming", "Vector Algebra", "Relations and Functions",
+    "Inverse Trigonometric Functions", "Real Numbers", "Arithmetic Progressions",
+    "Probability", "Units and Measurements", "Semiconductor Electronics",
+    "Electromagnetic Waves", "Biomolecules", "Microbes in Human Welfare",
+    "Our Environment", "The Living World", "Heron's Formula"}
 _CHAPTER_DETAILS = {
-    "Sets": "set notation, types of sets, subsets, union/intersection, Venn diagrams",
+    "Sets": "set notation, subsets, union/intersection, Venn diagrams",
     "Relations and Functions": "domain, range, types of relations/functions, graphs",
-    "Trigonometric Functions": "identities, standard angles, trigonometric equations, graphs",
-    "Complex Numbers and Quadratic Equations": "modulus, argument, conjugate, roots of quadratics",
-    "Linear Inequalities": "solving inequalities, number-line and graphical solutions",
-    "Permutations and Combinations": "nPr, nCr, arrangement vs selection word problems",
-    "Binomial Theorem": "general term, middle term, binomial coefficients",
-    "Sequences and Series": "AP/GP nth term and sums, special series",
+    "Trigonometric Functions": "identities, standard angles, equations, graphs",
+    "Complex Numbers and Quadratic Equations": "modulus, argument, conjugate, roots",
+    "Linear Inequalities": "solving inequalities, number-line/graphical solutions",
+    "Permutations and Combinations": "nPr, nCr, arrangement vs selection",
+    "Binomial Theorem": "general term, middle term, coefficients",
+    "Sequences and Series": "AP/GP nth term and sums",
     "Straight Lines": "slope, distance, section formula, angle between lines",
-    "Conic Sections": "circle, parabola, ellipse, hyperbola - standard forms and foci",
-    "Introduction to Three Dimensional Geometry": "distance formula, section formula, coordinates in space",
-    "Limits and Derivatives": "standard limits, first principle, product/quotient/chain rules",
+    "Conic Sections": "circle, parabola, ellipse, hyperbola standard forms",
+    "Introduction to Three Dimensional Geometry": "distance and section formula in space",
+    "Limits and Derivatives": "standard limits, product/quotient/chain rules",
     "Statistics": "mean, variance, standard deviation numericals",
-    "Probability": "sample space, events, addition rule, exhaustive/mutually exclusive events",
+    "Probability": "sample space, events, conditional probability, Bayes theorem",
+    "Matrices": "operations, transpose, inverse, solving equations",
+    "Determinants": "properties, minors/cofactors, adjoint, inverse, area of triangle",
+    "Continuity and Differentiability": "continuity checks, derivative rules, chain rule, implicit/log differentiation",
+    "Application of Derivatives": "rate of change, increasing/decreasing, maxima-minima word problems",
+    "Integrals": "standard integrals, substitution, partial fractions, by parts, definite integrals",
+    "Application of Integrals": "area under curves and between curves, sketch first",
+    "Differential Equations": "order/degree, variable separable, homogeneous, linear equations",
+    "Vector Algebra": "dot/cross product, projection, direction cosines",
+    "Three Dimensional Geometry": "direction ratios, line equations, shortest distance, planes",
+    "Linear Programming": "graph the constraints, corner points, objective value",
+    "Inverse Trigonometric Functions": "domain/range, principal values, identities",
 }
 _ROUTINE_CONTEXT = {}
+def _chapter_difficulty(name):
+    if name in _HARD_CHAPTERS: return "hard"
+    if name in _EASY_CHAPTERS: return "easy"
+    return "medium"
+def _order_by_difficulty(chapters):
+    rank = {"easy": 0, "medium": 1, "hard": 2}
+    return sorted(chapters, key=lambda c: rank[_chapter_difficulty(c)])
 def _parse_study_context(q, history=None):
-    """Pull class/board/subject/days/readiness from this message or, for a
-    follow-up, from earlier turns. General: any subject, any class."""
     texts = [str(q or "")]
     for h in reversed(list(history or [])):
-        texts.append(str(h.get("question", "") if isinstance(h, dict) else h[0]))
+        if isinstance(h, dict):
+            texts += [str(h.get("question", "")), str(h.get("answer", ""))]
+        else:
+            texts += [str(h[0]), str(h[1]) if len(h) > 1 else ""]
     ctx = {}
     for text in texts:
         t = text.lower().replace(",", " ")
         if "days" not in ctx:
-            m = re.search(r"(\d+)\s*(?:days?|din)\b", t)
+            m = re.search(r"(\d+)\s*(?:days?|din)\b", t) or re.search(r"(\d+)-day\b", t)
             if m: ctx["days"] = max(1, min(30, int(m.group(1))))
         if "ready" not in ctx:
-            m = re.search(r"(\d+)\s*(?:%|percent)\s*ready", t) or re.search(r"ready\s*(?:hu|hun|hoon)?\s*(\d+)\s*(?:%|percent)", t)
+            m = re.search(r"(\d+)\s*(?:%|percent)\s*ready", t)
             if m: ctx["ready"] = max(0, min(100, int(m.group(1))))
         if "class" not in ctx:
             m = re.search(r"class\s*(\d{1,2})\b", t) or re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\b", t)
@@ -926,190 +1020,226 @@ def _parse_study_context(q, history=None):
         if "subject" not in ctx:
             for sname, keys in (("Maths", ("maths", "math", "ganit")), ("Physics", ("physics",)),
                     ("Chemistry", ("chemistry",)), ("Biology", ("biology", "bio")),
-                    ("English", ("english",)), ("Hindi", ("hindi",)),
-                    ("Computer Science", ("computer", "coding")), ("History", ("history",)),
-                    ("Geography", ("geography",))):
+                    ("Science", ("science",)), ("English", ("english",)), ("Hindi", ("hindi",)),
+                    ("Computer Science", ("computer science",)), ("History", ("history",)),
+                    ("Geography", ("geography",)), ("Social Science", ("social science", "sst"))):
                 if any(re.search(r"\b" + k + r"\b", t) for k in keys):
                     ctx["subject"] = sname; break
-        if "full syllabus" in t or "poora syllabus" in t or "pura syllabus" in t:
+        if "full syllabus" in t or "poora syllabus" in t:
             ctx["full"] = True
     return ctx
-
-def _study_routine(ctx, hinglish=True):
-    days = ctx.get("days", 2); ready = ctx.get("ready")
-    subject = ctx.get("subject", "exam"); cls = ctx.get("class", "")
-    board = ctx.get("board", "")
-    chapters_en = _SYLLABUS.get((cls, subject.lower()))
-    if not hinglish:
-        label = " ".join(x for x in ((f"Class {cls}" if cls else ""), board,
-                                     subject if subject != "exam" else "") if x)
-        lines = [f"Here is your {days}-day revision routine" + (f" - {label}" if label else "") + ".", "",
-                 "Rule: study in 50-minute blocks with a 10-minute break. Phone in another room. "
-                 "For every chapter: notes/formulas first, then solved examples, then 5-8 practice questions. "
-                 "Mark what you get stuck on and move ahead - do not burn time on one question.", ""]
-        if chapters_en and days == 2:
-            lines += [
-                "DAY 1 - high-scoring chapters first, with chapter names:",
-                "7:00-8:00  Formula sheet: write every chapter's formulas in one place",
-                "8:00-9:00  Sets + Relations and Functions (notation, domain-range, graphs)",
-                "9:30-10:30 Trigonometric Functions (identities, standard angles, equations)",
-                "11:00-12:00 Complex Numbers and Quadratic Equations (modulus, argument, roots)",
-                "12:00-1:00 Lunch + rest",
-                "1:00-2:00  Linear Inequalities + Permutations and Combinations (nCr/nPr practice)",
-                "2:30-3:30  Binomial Theorem (general/middle term) + Sequences and Series (AP/GP sums)",
-                "4:00-5:00  Straight Lines (slope, distance, angle between lines)",
-                "5:30-6:30  Conic Sections (circle, parabola, ellipse, hyperbola - standard forms)",
-                "7:00-8:00  Dinner + walk",
-                "8:00-9:00  15 mixed questions from today's chapters, with a timer",
-                "9:00-9:30  Mistake list, revise the formula sheet, then sleep", "",
-                "DAY 2 - remaining chapters + full revision + mock test:",
-                "7:00-8:00  Limits and Derivatives (standard limits, product/quotient rule practice)",
-                "8:30-9:30  Statistics (mean, variance, standard deviation numericals)",
-                "10:00-11:00 Probability (sample space, events, addition rule)",
-                "11:30-12:00 Introduction to Three Dimensional Geometry (distance, section formula)",
-                "12:00-1:00 Lunch + rest",
-                "1:00-3:00  Full mock paper in exam conditions, without stopping",
-                "3:30-4:30  Check the mock; write the correct method for every mistake",
-                "5:00-6:00  Weak chapters again - only the ones that stuck in the mock",
-                "6:30-7:30  Final revision: formula sheet + important theorems/graphs",
-                "8:00-9:00  Light revision, bag ready, sleep early", ""]
-        else:
-            # Any subject/class/days: spread known chapters (if any) over the
-            # study blocks instead of vague "highest-scoring chapter" labels.
-            blocks = ["8:30-10:00", "10:30-12:00", "1:00-2:30", "3:00-4:30", "5:00-6:00"]
-            ch = list(chapters_en or [])
-            per = max(1, -(-len(ch) // max(1, days - 1))) if ch and days > 1 else len(ch)
-            idx = 0
-            for d in range(1, days + 1):
-                lines.append(f"DAY {d}" + (" - full revision + mock test:" if d == days and days > 1 else ":"))
-                if d == days and days > 1:
-                    lines += ["7:00-8:00  Final formula/notes revision",
-                              "8:30-11:30 Full mock paper in exam conditions",
-                              "12:00-1:00 Lunch + rest",
-                              "1:00-2:00  Check the mock; write the correct method for every mistake",
-                              "2:30-4:00  Weak topics only",
-                              "5:00-6:00  Final revision of important questions",
-                              "7:00-8:00  Light revision, bag ready, sleep early", ""]
-                else:
-                    lines.append("7:00-8:00  Formula/notes revision")
-                    todays = ch[idx:idx + per] if ch else []
-                    idx += per
-                    if todays:
-                        slots = [todays[i::len(blocks)] for i in range(min(len(blocks), len(todays)))]
-                        for slot, group in zip(blocks, slots):
-                            if group:
-                                lines.append(f"{slot} " + " + ".join(group) + " - concepts, examples, practice")
-                    else:
-                        lines += ["8:30-10:00  Highest-scoring chapter - concepts + examples",
-                                  "10:30-12:00 Second important chapter + practice questions",
-                                  "1:00-2:30  Third chapter + previous-year questions",
-                                  "3:00-4:30  Weak-topic practice",
-                                  "5:00-6:00  Mixed questions with a timer"]
-                    lines += ["12:00-1:00 Lunch + rest (fit it between blocks)",
-                              "7:00-8:00  Mistake list + revision of the day",
-                              "8:30-9:00  Look at tomorrow's plan, then sleep", ""]
-        if ctx.get("elaborate") and chapters_en:
-            lines += ["", "Chapter names elaborated - what to revise in each chapter:"]
-            for i, name in enumerate(chapters_en, 1):
-                detail = _CHAPTER_DETAILS.get(name, "definitions, formulas, NCERT examples, PYQ-style practice")
-                lines.append(f"{i}. {name} - {detail}.")
-        lines.append("On the exam morning, do not study anything new - only notes/formulas and your mistake list. "
-                     "Tell me your weakest chapter and we will practise that first.")
-        return "\n".join(lines)
-    head = f"Bilkul, ye raha tumhara {days}-day routine"
-    _label = " ".join(x for x in ((f"Class {cls}" if cls else ""), board,
-                                   subject if subject != "exam" else "") if x)
-    if _label:
-        head += " - " + _label
-    if ready is not None:
-        head += f" ({ready}% ready ho, isiliye pehle scoring chapters pakke karenge, phir bache hue)"
-    lines = [head + ".", "",
-             "Rule: har block 50 minute padhai + 10 minute break. Phone dusre room me. "
-             "Har chapter me pehle formula/notes, phir NCERT ke solved examples, phir 5-8 practice questions. "
-             "Jo atke, use mark karke aage badho - ek sawal pe time mat phansao.", ""]
-    chapters = _SYLLABUS.get((cls, subject.lower()))
-    if chapters and days == 2:
-        lines += [
-            "DAY 1 - pehle din bade scoring chapters pakke karo:",
-            "7:00-8:00  Formula sheet banao: saare chapters ke formulas ek jagah likho",
-            "8:00-9:00  Sets + Relations and Functions (notation, domain-range, graphs)",
-            "9:30-10:30 Trigonometric Functions (identities, standard angles, equations)",
-            "11:00-12:00 Complex Numbers and Quadratic Equations (modulus, argument, roots)",
-            "12:00-1:00 Lunch + rest (so jao 30 minute, ye zaroori hai)",
-            "1:00-2:00  Linear Inequalities + Permutations and Combinations (nCr/nPr practice)",
-            "2:30-3:30  Binomial Theorem (general term, middle term) + Sequences and Series (AP/GP sums)",
-            "4:00-5:00  Straight Lines (slope, distance, angle between lines)",
-            "5:30-6:30  Conic Sections (circle, parabola, ellipse, hyperbola - standard forms)",
-            "7:00-8:00  Dinner + walk",
-            "8:00-9:00  Aaj ke chapters ke 15 mixed questions, timer lagakar",
-            "9:00-9:30  Galtiyon ki list banao, formula sheet dohrao, phir so jao", "",
-            "DAY 2 - bache chapters + full revision + mock:",
-            "7:00-8:00  Limits and Derivatives (standard limits, product/quotient rule practice)",
-            "8:30-9:30  Statistics (mean, variance, standard deviation ke numericals)",
-            "10:00-11:00 Probability (sample space, events, addition rule)",
-            "11:30-12:00 Introduction to Three Dimensional Geometry (distance, section formula)",
-            "12:00-1:00 Lunch + rest",
-            "1:00-3:00  Full mock: pichhle saal ka paper ya sample paper, exam jaise mahaul me, bina ruke",
-            "3:30-4:30  Mock check karo: har galti ka sahi tareeka notebook me likho",
-            "5:00-6:00  Weak chapters ki dobara practice - sirf wahi jo mock me atke",
-            "6:30-7:30  Formula sheet + important theorems/graphs ki final revision",
-            "8:00-9:00  Halki revision, bag/admit card ready, jaldi so jao", "",
-            "Exam wali subah: naya kuch mat padho. Sirf formula sheet aur galtiyon wali list dekho, "
-            "nashta karo, aur paper me pehle woh sawal karo jo pakke aate hain.", "",
-            f"Tum {ready if ready is not None else 50}% ready ho - ye routine usi ko pakka karke bache hue marks "
-            "scoring chapters se nikalne ke liye hai. Ek block miss ho jaye to ghabrana mat, agle block se shuru karo. "
-            "Batao, kaunsa chapter sabse weak hai? Usi ke practice questions deta hu."]
-        if ctx.get("elaborate"):
-            lines += ["", "Chapter names elaborated - har chapter me kya revise karna hai:"]
+def _web_syllabus_chapters(ctx, status=None):
+    """Unknown class/subject: search the web for the chapter list and parse
+    candidate names from snippets. Returns (chapters, sources); empty when
+    offline or nothing trustworthy - chapter names are never invented."""
+    cls, subject, board = ctx.get("class", ""), ctx.get("subject", ""), ctx.get("board", "")
+    if not subject or subject == "exam":
+        return [], []
+    query = " ".join(x for x in (board, f"Class {cls}" if cls else "", subject,
+                                 "syllabus chapter list")) + " chapters"
+    try:
+        _emit_status(status, "searching", f"Searching the web for the syllabus: {query}")
+        results = web_search(query, limit=6)
+    except Exception:
+        return [], []
+    bad = {"chapter", "chapters", "syllabus", "class", "cbse", "icse", "pdf", "download",
+           "ncert", "solutions", "notes", "important", "questions", "exam", "board",
+           "study", "material", "books", "textbook", "unit", "units", "marks", "weightage"}
+    chapters, sources = [], []
+    for title, url, snippet in results:
+        sources.append(url)
+        text = html.unescape(snippet or "")
+        for part in re.split(r"[;•\n|]|\s-\s", text):
+            name = re.sub(r"^\s*(chapter\s*)?\d+[.):]?\s*", "", part.strip(" .-"))
+            words = name.split()
+            if not (2 <= len(words) <= 10) or len(name) > 70:
+                continue
+            if not name[:1].isupper() or any(w.lower().strip(".,") in bad for w in words):
+                continue
+            if re.search(r"\d{4}|http|www\.", name):
+                continue
+            if name not in chapters:
+                chapters.append(name)
+        if len(chapters) >= 18:
+            break
+    if len(chapters) < 4:  # not trustworthy enough to present as chapters
+        return [], sources[:3]
+    return chapters[:18], sources[:3]
+def _chapters_for(ctx, status=None, web=None):
+    key = (ctx.get("class", ""), str(ctx.get("subject", "")).lower())
+    known = _SYLLABUS.get(key)
+    if known:
+        return _order_by_difficulty(list(known)), []
+    if ctx.get("chapters"):
+        return list(ctx["chapters"]), list(ctx.get("sources", []))
+    if _web_enabled(web):
+        found, sources = _web_syllabus_chapters(ctx, status=status)
+        if found:
+            ctx["chapters"], ctx["sources"] = found, sources
+            return _order_by_difficulty(found), sources
+    return [], []
+def _study_routine(ctx, hinglish=True, status=None, web=None):
+    days = max(1, int(ctx.get("days", 2))); ready = ctx.get("ready")
+    subject = ctx.get("subject", "exam"); cls = ctx.get("class", ""); board = ctx.get("board", "")
+    chapters, sources = _chapters_for(ctx, status=status, web=web)
+    label = " ".join(x for x in ((f"Class {cls}" if cls else ""), board,
+                                 subject if subject != "exam" else "") if x)
+    blocks = ["7:00-8:00", "8:30-10:00", "10:30-12:00", "1:00-2:30", "3:00-4:30", "5:00-6:00"]
+    study_days = days if days == 1 else days - 1  # last day = mock + repair
+    per_day = []
+    if chapters:
+        # Round-robin by difficulty order so every study day mixes easy
+        # scoring chapters with harder ones; no day is ever empty.
+        buckets = [[] for _ in range(study_days)]
+        for i, ch in enumerate(chapters):
+            buckets[i % study_days].append(ch)
+        per_day = buckets
+    if hinglish:
+        head = f"Bilkul, ye raha tumhara {days}-day routine" + (f" - {label}" if label else "")
+        if ready is not None:
+            head += f" ({ready}% ready ho, pehle easy scoring chapters pakke, phir hard wale)"
+        lines = [head + ".", "",
+                 "Rule: har block 50 minute padhai + 10 minute break, phone dusre room me. "
+                 "Har chapter: pehle formula/notes, phir solved examples, phir 5-8 practice questions. "
+                 "Jo atke, mark karke aage badho.", ""]
+        if chapters:
+            lines.append("Chapter names difficulty order me (easy pehle, hard baad me): "
+                         + ", ".join(f"{c} ({_chapter_difficulty(c)})" for c in chapters) + ".")
+            lines.append("")
+        for d in range(1, days + 1):
+            if d == days and days > 1:
+                lines += [f"DAY {d} - full revision + mock test:",
+                          "7:00-8:00  Formula sheet + galtiyon wali list ki final revision",
+                          "8:30-11:30 Full mock paper, exam jaise mahaul me, bina ruke",
+                          "12:00-1:00 Lunch + rest",
+                          "1:00-2:00  Mock check: har galti ka sahi tareeka likho",
+                          "2:30-4:00  Sirf weak/hard chapters ki dobara practice"
+                          + (": " + ", ".join(c for c in chapters if _chapter_difficulty(c) == "hard") if chapters else ""),
+                          "5:00-6:00  Important questions + PYQ ki final practice",
+                          "7:00-8:00  Halki revision, bag ready, jaldi so jao", ""]
+                continue
+            todays = per_day[d - 1] if per_day else []
+            lines.append(f"DAY {d}:" + ("" if todays else ""))
+            if todays:
+                per = max(1, -(-len(todays) // len(blocks)))
+                groups = [todays[i:i + per] for i in range(0, len(todays), per)]
+                for slot, group in zip(blocks, groups):
+                    lines.append(f"{slot}  " + " + ".join(
+                        f"{c} ({_chapter_difficulty(c)})" for c in group)
+                        + " - concepts, examples, practice")
+                    if slot == "10:30-12:00":
+                        lines.append("12:00-1:00 Lunch + rest")
+            else:
+                lines += [f"{blocks[0]}  Formula/notes revision",
+                          f"{blocks[1]}  Syllabus ke pehle units - concepts + examples",
+                          f"{blocks[2]}  Agle units + practice questions",
+                          f"{blocks[3]}  PYQ practice, timer ke saath",
+                          f"{blocks[4]}  Weak topics ki practice",
+                          f"{blocks[5]}  Mixed questions, timer ke saath"]
+            lines += ([] if todays else ["12:00-1:00 Lunch + rest"]) + [
+                      "7:00-8:00  Galtiyon ki list + aaj ke chapters ki revision",
+                      "8:30-9:00  Kal ka plan dekho, phir so jao", ""]
+        if ctx.get("elaborate") and chapters:
+            lines += ["Chapter names elaborated - har chapter me kya revise karna hai:"]
             for i, name in enumerate(chapters, 1):
-                lines.append(f"{i}. {name} - {_CHAPTER_DETAILS.get(name, 'definitions, formulas, NCERT examples, PYQ practice')}.")
+                lines.append(f"{i}. {name} ({_chapter_difficulty(name)}) - "
+                             f"{_CHAPTER_DETAILS.get(name, 'definitions, formulas, solved examples, PYQ-style practice')}.")
+            lines.append("")
+        if not chapters:
+            lines.append("Sach ye hai ki is class/subject ki pakki chapter list mujhe local ya web par nahi mili, "
+                         "isiliye chapter names invent nahi kiye. Apni textbook ke index se chapter names bhej do, "
+                         "main unhi ko difficulty order me routine me daal dunga.")
+        if sources:
+            lines.append("Syllabus sources: " + " | ".join(sources))
+        lines.append("Exam wali subah naya kuch mat padho - sirf formula sheet aur galtiyon wali list. "
+                     "Batao kaunsa chapter sabse weak hai, usi se practice shuru karte hain.")
         return "\n".join(lines)
-    # Generic planner for any subject/class/days.
-    per_day = ["7:00-8:00  Formula/notes revision", "8:30-10:00  Sabse scoring chapter - concepts + examples",
-               "10:30-12:00 Dusra important chapter + practice questions", "12:00-1:00  Lunch + rest",
-               "1:00-2:30  Teesra chapter + pichhle saal ke questions", "3:00-4:30  Weak topics ki practice",
-               "5:00-6:00  Mixed questions, timer ke saath", "7:00-8:00  Galtiyon ki list + din ki revision",
-               "8:30-9:00  Kal ka plan dekho, phir so jao"]
+    lines = [f"Here is your {days}-day revision routine" + (f" - {label}" if label else "") + ".", "",
+             "Rule: study in 50-minute blocks with a 10-minute break. Phone in another room. "
+             "For every chapter: notes/formulas first, then solved examples, then 5-8 practice questions. "
+             "Mark what you get stuck on and move ahead - do not burn time on one question.", ""]
+    if chapters:
+        lines.append("Chapter names in difficulty order (easy first, hard later): "
+                     + ", ".join(f"{c} ({_chapter_difficulty(c)})" for c in chapters) + ".")
+        lines.append("")
     for d in range(1, days + 1):
-        lines.append(f"DAY {d}" + (" - full revision + mock test:" if d == days and days > 1 else ":"))
         if d == days and days > 1:
-            lines += ["7:00-8:00  Formula/notes ki final revision",
-                      "8:30-11:30 Full mock paper, exam jaise mahaul me",
+            hard = [c for c in chapters if _chapter_difficulty(c) == "hard"]
+            lines += [f"DAY {d} - full revision + mock test:",
+                      "7:00-8:00  Final formula sheet + mistake-list revision",
+                      "8:30-11:30 Full mock paper in exam conditions, without stopping",
                       "12:00-1:00 Lunch + rest",
-                      "1:00-2:00  Mock check karo, har galti ka sahi tareeka likho",
-                      "2:30-4:00  Sirf weak topics ki practice",
-                      "5:00-6:00  Important questions ki final revision",
-                      "7:00-8:00  Halki revision, bag ready, jaldi so jao", ""]
+                      "1:00-2:00  Check the mock; write the correct method for every mistake",
+                      "2:30-4:00  Weak/hard chapters only" + (": " + ", ".join(hard) if hard else ""),
+                      "5:00-6:00  Final revision of important/PYQ questions",
+                      "7:00-8:00  Light revision, bag ready, sleep early", ""]
+            continue
+        todays = per_day[d - 1] if per_day else []
+        lines.append(f"DAY {d}:")
+        if todays:
+            per = max(1, -(-len(todays) // len(blocks)))
+            groups = [todays[i:i + per] for i in range(0, len(todays), per)]
+            for slot, group in zip(blocks, groups):
+                lines.append(f"{slot}  " + " + ".join(
+                    f"{c} ({_chapter_difficulty(c)})" for c in group)
+                    + " - concepts, examples, practice")
+                if slot == "10:30-12:00":
+                    lines.append("12:00-1:00 Lunch + rest")
         else:
-            lines += per_day + [""]
-    lines.append("Exam wali subah naya kuch mat padho - sirf notes/formula aur galtiyon wali list dekho. "
-                 "Batao kaunsa chapter sabse weak hai, usi se practice shuru karte hain.")
+            lines += [f"{blocks[0]}  Formula/notes revision",
+                      f"{blocks[1]}  First syllabus units - concepts + examples",
+                      f"{blocks[2]}  Next units + practice questions",
+                      f"{blocks[3]}  Previous-year questions with a timer",
+                      f"{blocks[4]}  Weak-topic practice",
+                      f"{blocks[5]}  Mixed questions with a timer"]
+        lines += ([] if todays else ["12:00-1:00 Lunch + rest"]) + ["7:00-8:00  Mistake list + revision of the day",
+                  "8:30-9:00  Look at tomorrow's plan, then sleep", ""]
+    if ctx.get("elaborate") and chapters:
+        lines += ["Chapter names elaborated - what to revise in each chapter:"]
+        for i, name in enumerate(chapters, 1):
+            lines.append(f"{i}. {name} ({_chapter_difficulty(name)}) - "
+                         f"{_CHAPTER_DETAILS.get(name, 'definitions, formulas, solved examples, PYQ-style practice')}.")
+        lines.append("")
+    if not chapters:
+        lines.append("Honestly, I could not find a reliable chapter list for this class/subject locally or on the web, "
+                     "so I have not invented chapter names. Send the chapter names from your textbook index and I will "
+                     "put exactly those into the routine in difficulty order.")
+    if sources:
+        lines.append("Syllabus sources: " + " | ".join(sources))
+    lines.append("On the exam morning, do not study anything new - only your formula sheet and mistake list. "
+                 "Tell me your weakest chapter and we will practise that first.")
     return "\n".join(lines)
-
-def _routine_answer(topic, q, history=None):
-    """Study-routine requests (incl. follow-ups) get a real timetable.
-    Follow-ups like 'write the chapter names' / 'elaborate the chapters'
-    reuse the routine context from history instead of falling into RAG.
-    Returns None for non-routine messages."""
-    wants_routine = bool(re.search(r"\b(routine|timetable|time table|study plan|padhai ka plan|schedule)\b", q))
-    wants_chapters = bool(re.search(r"(chapter names?|elaborate|chapters? (bhi|names?|likho|batao)|naam likho)", q))
+def _routine_answer(topic, q, history=None, status=None, web=None):
+    """Study-routine requests (incl. follow-ups) get a real timetable with
+    real chapter names. Follow-ups like 'where are the chapter names' reuse
+    the routine context from history/stored state instead of falling to RAG."""
+    ql = str(q or "").lower()
+    wants_routine = bool(re.search(r"\b(routine|timetable|time table|study plan|padhai ka plan|schedule|revision plan)\b", ql))
+    wants_chapters = bool(re.search(
+        r"(chapter names?|where are the chapters?|include (the )?chapters?|elaborate|"
+        r"chapters? (bhi|names?|likho|batao|add karo|include)|naam likho|difficulty)", ql))
     hist_text = " ".join(str(h.get("question", "") if isinstance(h, dict) else h[0]) for h in (history or []))
     if not wants_routine and not (wants_chapters and (_ROUTINE_CONTEXT.get(topic) or
-            re.search(r"\b(routine|timetable|study plan|schedule|maths|physics|chemistry|biology)\b", hist_text.lower()))):
+            re.search(r"\b(routine|timetable|study plan|schedule|maths|physics|chemistry|biology|science)\b", hist_text.lower()))):
         return None
     ctx = _parse_study_context(q, history)
     stored = _ROUTINE_CONTEXT.get(topic, {})
     merged = {**stored, **ctx}
+    # A bare follow-up must not lose class/subject/days from the routine.
+    for k in ("class", "subject", "board", "days"):
+        if k not in ctx and k in stored:
+            merged[k] = stored[k]
     if wants_chapters:
         merged["elaborate"] = True
     if not merged:
         merged = {"days": 2}
-    _ROUTINE_CONTEXT[topic] = merged
     hing = _looks_hinglish(q)
-    if not hing and history:
+    if not hing and history and len(str(q).split()) <= 8:
         last_q = str(history[-1].get("question", "") if isinstance(history[-1], dict) else history[-1][0])
-        hing = _looks_hinglish(last_q) and len(q.split()) <= 8
-    return _study_routine(merged, hinglish=hing)
+        hing = _looks_hinglish(last_q)
+    answer = _study_routine(merged, hinglish=hing, status=status, web=web)
+    _ROUTINE_CONTEXT[topic] = merged
+    return answer
 
 # --- Internet power for every AI: web search + safe scraping --------------
 # Every Odin AI (chat, share link, API, library, voice) can search the web
@@ -2900,7 +3030,7 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     _complex = _complex_answer(q)
     if _complex:
         return _complex
-    _routine = _routine_answer(topic, q, history)
+    _routine = _routine_answer(topic, q, history, status=status, web=web)
     if _routine:
         return _routine
     _exam_words = ("exam", "board", "pariksha", "paper", "test")
