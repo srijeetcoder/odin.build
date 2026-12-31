@@ -596,12 +596,76 @@ def _rag_answer(topic, question, hits):
         picked = [(scored[0][1], max(scored, key=lambda x: x[0])[2])]
     return _finish_sentence(" ".join(sent for _, sent in picked)[:1200])  # best-matching sentence first
 
-def ask(topic, question, voice=False, brief=False):
+_ASK_CACHE = {}
+_LLAMA_SERVER = {"proc": None, "port": None, "model": None}
+_LLAMA_LOCK = threading.Lock()
+
+def _llama_threads():
+    return str(max(2, min(8, (os.cpu_count() or 4) - 2)))
+
+def find_llama_server():
+    found = shutil.which("llama-server")
+    if found: return found
+    roots = [Path.home() / "AppData/Local/Microsoft/WinGet/Packages", Path("C:/Program Files/llama.cpp"), Path.home() / ".odin"]
+    for root in roots:
+        if root.exists():
+            for exe in root.rglob("llama-server.exe"):
+                return str(exe)
+    return None
+
+def _fast_llama(prompt, model_path):
+    """Fast path: keep llama-server loaded once (model reload per question
+    was the main share-chat delay) and reuse the prompt KV cache.
+    Returns '' on any failure so the caller falls back to one-shot llama."""
+    exe = find_llama_server()
+    if not exe:
+        return ""
+    try:
+        with _LLAMA_LOCK:
+            proc = _LLAMA_SERVER["proc"]
+            if not proc or proc.poll() is not None or _LLAMA_SERVER["model"] != model_path:
+                if proc and proc.poll() is None:
+                    try: proc.terminate()
+                    except Exception: pass
+                import socket as _sock
+                sk = _sock.socket(); sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]; sk.close()
+                proc = subprocess.Popen([exe, "-m", model_path, "--host", "127.0.0.1", "--port", str(port),
+                                         "-c", "1536", "-t", _llama_threads(), "-tb", _llama_threads()],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+                _LLAMA_SERVER.update(proc=proc, port=port, model=model_path)
+                import atexit as _ax; _ax.register(lambda: proc.poll() is None and proc.terminate())
+                for _ in range(80):  # model load: up to ~20s, once only
+                    if proc.poll() is not None: return ""
+                    try:
+                        urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1); break
+                    except Exception: time.sleep(0.25)
+                else:
+                    return ""
+            port = _LLAMA_SERVER["port"]
+        body = json.dumps({"prompt": prompt, "n_predict": 256, "temperature": 0.5,
+                           "cache_prompt": True, "stop": ["\nYou:", "\nUser:", "\nQuestion:", "<|im_end|>"]}).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/completion", data=body,
+                                     headers={"content-type": "application/json"})
+        data = json.load(urllib.request.urlopen(req, timeout=60))
+        return str(data.get("content", ""))
+    except Exception:
+        return ""
+
+def ask(topic, question, voice=False, brief=False, fast=False):
     q = question.strip().lower().strip("?!. ").replace(",", "")
     if not q:
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
     if q in {"hi", "hello", "hey", "hii", "hiii", "namaste", "yo", "hello odin", "hi odin", "good morning", "good afternoon", "good evening", "hello how are you", "hi how are you", "how are you"}:
         return ("Hello! I am Odin, running locally on this PC. Ask me anything." if topic in {"general","default",""} else f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}.")
+    if any(p in q for p in ("dar lag", "daar lag", "darr lag", "exam ke liye dar", "exam se dar", "nervous about", "exam fear", "exam ka tension", "exam ki tension", "bahut tension", "panic ho", "ghabra")):
+        if any(w in q for w in ("mujhe", "lag", "hai", "ke liye", "bahut", "mera")):
+            return ("Dar lagna normal hai, iska matlab hai tumhe exam ki parwah hai. Abhi bas ek chhota step lo: "
+                    "sabse easy chapter kholo, 25 minute padho, phir 5 minute break. Aaj sirf revision aur PYQ practice karo, "
+                    "naya heavy topic mat uthao. Paani piyo, gehri saans lo, aur yaad rakho - ek exam tumhari poori zindagi decide nahi karta. "
+                    "Batao, kaunsa subject sabse zyada darata hai? Wahi se saath me shuru karte hain.")
+        return ("Feeling nervous before an exam is normal - it means you care. Take one small step now: open the easiest chapter, "
+                "study 25 minutes, then take a 5-minute break. Revise and practise past questions today instead of starting something heavy. "
+                "Drink water, breathe slowly, and remember one exam does not decide your whole life. Which subject scares you most? We will start there together.")
     if q in {"bye", "goodbye", "see you"}:
         return "Bye! Your AI stays on this PC, ready whenever you are."
     if q in {"thanks", "thank you", "thankyou", "great", "nice", "good", "ok", "okay"}:
@@ -610,6 +674,8 @@ def ask(topic, question, voice=False, brief=False):
         return ("I am Odin - your own AI, built and running locally on this PC. " if topic in {"general","default",""} else f"I am Odin - your own {topic} AI, built and running locally on this PC. ") + "No API key is needed for me to answer; my knowledge comes from my local model and the documents trained into me."
     if any(p in q for p in ("what can you do", "help me", "your features")):
         return f"I can answer questions about {topic}, explain concepts with examples, and work fully offline. Add documents with: odin rag add <file>, or connect me to your app with: odin serve."
+    if fast and (topic, q) in _ASK_CACHE:
+        return _ASK_CACHE[(topic, q)]
     m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:%|percent)\s+of\s+([0-9]+(?:\.[0-9]+)?)", q)
     if m:
         pct, whole = float(m.group(1)), float(m.group(2)); val = pct * whole / 100
@@ -680,12 +746,24 @@ def ask(topic, question, voice=False, brief=False):
             return f"{expr.strip()} = {val}"
         except Exception:
             pass
-    hits = rag_search(topic, question)
-    context = "\n\n".join(f"[{h['source']}] {h['text']}" for h in hits)
+    hits = rag_search(topic, question, k=2 if fast else 3)
+    if fast:  # small context = much faster prompt processing on a 0.6B model
+        context = "\n\n".join(f"[{h['source']}] {h['text'][:600]}" for h in hits)[:1200]
+    else:
+        context = "\n\n".join(f"[{h['source']}] {h['text']}" for h in hits)
     cfg = load_config()
     model_path = cfg.get("model_path")
     llama = find_llama()
     if model_path and Path(model_path).exists() and llama:
+        if fast:
+            # Share chat: no thinking generation at all (/no_think), short answer.
+            prompt = f"You are Odin, a helpful local AI about {topic}. /no_think\nUse the context if relevant, otherwise your own general knowledge. Reply in the same language style as the question (Hinglish question, Hinglish answer). Answer directly in 60-120 words, finish your last sentence, do not repeat the question, no <think> tags.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+            raw = _fast_llama(prompt, model_path)
+            text = _api_clean(_clean_answer(raw)) if raw else ""
+            if text:
+                _ASK_CACHE[(topic, q)] = text
+                return text
+            # fall through to one-shot llama below with fast flags
         if voice:
             # Spoken answers: short, plain, no markdown/code/lists to read out.
             # Thinking stays on screen only - it is never spoken (see _speech_text).
@@ -693,12 +771,21 @@ def ask(topic, question, voice=False, brief=False):
             prompt = f"You are Odin, a helpful local AI about {topic}, talking out loud. Use the context if relevant, otherwise use your own general knowledge. Think silently in at most 1 short sentence inside <think>...</think>, then give ONLY the final spoken answer in {length}, in plain everyday words. No markdown, no bullet points, no code, no tables, no links, no headings. Give one small example only if it truly helps. Always finish your last sentence. Do not repeat the question, do not mention your thinking, and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
         else:
             prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. Answer directly and clearly, with an example when useful. Think in at most 2 short sentences inside <think>...</think>, then give the complete final answer in under 250 words and always finish your last sentence. Do not repeat the question and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
-        for extra in (["-c", "4096", "--temp", "0.7", "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", "4096", "--temp", "0.7"], []):
+        _ctx = "1536" if fast else "4096"
+        _tries = ([["-c", _ctx, "--temp", "0.5", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.5"]]
+                  if fast else
+                  [["-c", _ctx, "--temp", "0.7", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.7"], []])
+        for extra in _tries:
             try:
-                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "384" if voice else "1024", "--no-display-prompt"] + extra,
-                                     capture_output=True, text=True, timeout=180, input="")
+                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "256" if fast else "384" if voice else "1024", "--no-display-prompt"] + extra,
+                                     capture_output=True, text=True, timeout=60 if fast else 180, input="")
                 text = _clean_answer(out.stdout)
+                if fast:
+                    text = _api_clean(text)  # thinking-only output is not an answer
+                elif text and not _api_clean(text):
+                    text = ""  # thinking only: keep going to the honest fallback
                 if text:
+                    if fast: _ASK_CACHE[(topic, q)] = text
                     return text
                 if out.stderr and extra == []:
                     print(f"\033[38;5;214mLocal model note: {out.stderr.strip()[-300:]}\033[0m")
@@ -1576,7 +1663,7 @@ def _now_iso():
 def _api_clean(text):
     """API/MCP/library answers: final answer only, no ANSI, no Thinking block."""
     text = re.sub(r"\033\[[0-9;]*m", "", str(text))
-    text = re.sub(r"(?ms)^\s*[✦*]?\s*Thinking:?\s*\n(?:^\s*[│|].*\n?)*", "", text)
+    text = re.sub(r"(?m)^\s*[✦*]?\s*Thinking:?\s*\n(?:^\s*[│|][^\n]*\n?)*", "", text)
     text = re.sub(r"(?s)<think>.*?</think>", "", text)
     text = re.sub(r"(?s)<think>.*$", "", text)
     text = re.sub(r"(?i)^\s*(odin|assistant|answer)\s*:\s*", "", text.strip(), count=1)
@@ -2747,7 +2834,7 @@ document.getElementById('f').onsubmit=async e=>{{e.preventDefault();const text=q
 add('you',text);q.value='';b.disabled=true;
 const wait=add('ai','');wait.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';scroll();
 try{{const r=await fetch('/ask?k='+encodeURIComponent(k),{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{question:text}})}});
-const d=await r.json();await stream(wait,d.answer||d.error||'No answer.');}}
+const d=await r.json();await stream(wait,d.answer||d.error||'Sorry, I could not answer that just now. Please ask again in a shorter way.');}}
 catch(err){{wait.textContent='Could not reach the AI. The owner PC may be off or sharing stopped.';}}
 b.disabled=false;q.focus();scroll();}};
 </script></body></html>"""
@@ -2841,7 +2928,7 @@ def cmd_share(args):
             else:
                 ui_note("Build one first with menu option 1 (Make your own AI).")
             return
-    elif topics and (getattr(args, "choose", False) or (len(topics) > 1 and sys.stdin.isatty())):
+    elif topics and (getattr(args, "choose", False) or len(topics) > 1):  # always ask which AI/model to share
         topic = choose_ai_topic("share")
     elif topics:
         topic = cfg.get("topic") if cfg.get("topic") in topics else topics[0]
@@ -2887,8 +2974,15 @@ def cmd_share(args):
             if not q:
                 self._send(400, json.dumps({"error": "Type a question first."})); return
             with lock:  # one local model: answer one friend at a time
-                answer = ask(topic, q)
+                try:
+                    answer = ask(topic, q, fast=True)
+                except Exception:
+                    answer = ""
             answer = _api_clean(answer)  # final answer only - no thinking on the share page
+            if not answer:  # never show a bare "No answer" to a friend
+                answer = (f"Sorry, I could not generate an answer for that just now. "
+                          f"Try asking me something about {topic.replace('-', ' ')} in a shorter way, "
+                          "for example a definition, an example, or a practice question.")
             self._send(200, json.dumps({"answer": answer, "ai": name, "topic": topic}))
         def log_message(self, *a): pass
     try:
