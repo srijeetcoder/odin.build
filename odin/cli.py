@@ -302,7 +302,7 @@ GENERAL_KNOWLEDGE = [
     (("openai compatible", "openai-compatible", "chat completions", "v1/chat"), "Yes - 'odin serve' also speaks the OpenAI chat format: POST /v1/chat/completions with {\"model\": \"odin\", \"messages\": [{\"role\": \"user\", \"content\": \"What is physics?\"}]} and GET /v1/models. So tools that accept a custom OpenAI base URL can point at http://127.0.0.1:8765/v1 with your Odin API key (odin api-key create) as the key. The simple POST /ask {\"question\": ...} endpoint still works too."),
     (("sdk", "rust", "php", "typescript", "golang", "snippet", "snippets", "use odin from", "odin in my app language"), "Run: odin sdk - ready-made client snippets for JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL/PowerShell. Print one with 'odin sdk rust' (or php, typescript...), or write them all into an odin-sdk folder with 'odin sdk all --write'. Each snippet calls POST /ask on your Odin API (start it with: odin serve --require-key) and reads the key from the ODIN_API_KEY environment variable, so no real key is hardcoded. Deployed online? Add --base-url https://your-odin.example.com."),
     (("integrate odin", "integration", "connect odin to my app", "use odin in my app", "javascript", "node js", "nodejs"), "Four easy ways to integrate Odin: 1) Python library - from odin import OdinAI; OdinAI().ask('...'). 2) HTTP API - odin serve, then POST /ask or OpenAI-style /v1/chat/completions from JavaScript, Node, or any language (fetch example in 'odin integrate'). 3) MCP - odin mcp --config for Claude Desktop / Cursor. 4) Database - odin db add app.db. Protect the API with odin api-key create + odin serve --require-key, and deploy online with odin deploy --write. Run 'odin sdk' for ready snippets in JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL, and 'odin integrate' for the full guide."),
-    (("try my ai on phone", "try on phone", "friend try", "friends try", "share my ai", "share link", "try link", "without installing", "no install", "phone browser", "share with friends", "let others try", "others try my ai", "choose which ai to share", "which ai to share", "share which model", "choose ai model to share", "choose which ai model", "which ai model to share", "share choose", "which ai will my friends"), "Yes - run 'odin share' (or menu option 2, then 'Share a try-link'). If you built more than one AI, Odin first asks which AI/model to share - pick its number (name, model and fine-tuned status are shown), or name it directly like 'odin share pyq-gen-ai'. Then Odin starts that AI on this PC and prints one private link like http://192.168.1.5:8765/?k=xxxx. Send that link to a friend: it opens a chat page in their phone or PC browser, nothing to install, and answers still come from your local model on this PC - so keep this PC on and Odin running while they try it. The link works on the same Wi-Fi; for friends outside, 'odin share --public' makes a public tunnel link if cloudflared or ngrok is installed. Anyone with the link can ask your AI, so share it only with people you trust and press Ctrl+C to stop sharing."),
+    (("try my ai on phone", "try on phone", "friend try", "friends try", "share my ai", "share link", "try link", "without installing", "no install", "phone browser", "share with friends", "let others try", "others try my ai", "choose which ai to share", "which ai to share", "share which model", "choose ai model to share", "choose which ai model", "which ai model to share", "share choose", "which ai will my friends"), "Yes - run 'odin share' (or menu option 2, then 'Share a try-link'). If you built more than one AI, Odin first asks which AI/model to share - pick its number (name, model and fine-tuned status are shown), or name it directly like 'odin share pyq-gen-ai'. Then Odin starts that AI on this PC and prints one private link like http://192.168.1.5:8765/?k=xxxx. Send that link to a friend: it opens a chat page in their phone or PC browser, nothing to install, and answers still come from your local model on this PC - so keep this PC on and Odin running while they try it. The link works on the same Wi-Fi; for friends outside, 'odin share --public' makes a public tunnel link - Odin downloads the free Cloudflare tunnel tool by itself the first time, nothing to install manually. Anyone with the link can ask your AI, so share it only with people you trust and press Ctrl+C to stop sharing."),
     (("kaggle phone", "phone verify", "phone verification", "verify my phone", "verify phone"), "To phone-verify on Kaggle: sign in at kaggle.com, open your profile picture, then Settings, find Phone Verification, enter your number and the SMS code Kaggle sends. Phone verification unlocks GPU notebooks and internet access in kernels, which Odin needs for Kaggle fine-tuning. In Odin, choose fine-tune, then Kaggle, and Odin walks you through sign-in, phone verification and the API token step by step."),
     (("kaggle api", "kaggle token", "kaggle.json"), "Your Kaggle API token is in the kaggle.json file Kaggle gives you: kaggle.com, profile picture, Settings, API section, Create New Token. It downloads kaggle.json with your username and key. Keep it private like a password. Odin's guided Kaggle setup asks for that file (or the username and key) and saves it only on your PC."),
     (("kaggle",), "Kaggle is a free platform for data science with free GPU notebooks (about 30 GPU hours a week). Odin can fine-tune your AI on a Kaggle GPU: it guides you through Kaggle sign-in, phone verification (needed for GPU), and the API token, then uploads your training examples and starts the job automatically."),
@@ -3276,38 +3276,125 @@ catch(err){{wait.textContent='Could not reach the AI. The owner PC may be off or
 b.disabled=false;q.focus();scroll();}};
 </script></body></html>"""
 
+def _cloudflared_asset():
+    """Official portable cloudflared release asset for this OS/CPU."""
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    arch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64",
+            "arm64": "arm64", "armv7l": "arm", "armv6l": "arm",
+            "i386": "386", "i686": "386", "x86": "386"}.get(machine)
+    if not arch:
+        return None, None
+    base = "https://github.com/cloudflare/cloudflared/releases/latest/download/"
+    if system == "windows" and arch in ("amd64", "386"):
+        return base + f"cloudflared-windows-{arch}.exe", "cloudflared.exe"
+    if system == "linux":
+        return base + f"cloudflared-linux-{arch}", "cloudflared"
+    if system == "darwin" and arch in ("amd64", "arm64"):
+        return base + f"cloudflared-darwin-{arch}.tgz", "cloudflared"
+    return None, None
+
+def _ensure_cloudflared():
+    """Return a cloudflared executable path, downloading the official
+    portable build into ~/.odin/bin on first use. No manual install,
+    no winget, no admin rights. Returns (path, error)."""
+    exe_name = "cloudflared.exe" if os.name == "nt" else "cloudflared"
+    dest = HOME / "bin" / exe_name
+    if dest.exists() and dest.stat().st_size > 1_000_000:
+        return str(dest), ""
+    url, _ = _cloudflared_asset()
+    if not url:
+        return None, f"no portable cloudflared build for {platform.system()} {platform.machine()}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    ui_info("First public link: downloading the free Cloudflare tunnel tool once (~50 MB, no install)...")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Odin"})
+        done = 0
+        with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, "wb") as out:
+            total = int(resp.headers.get("Content-Length") or 0)
+            while True:
+                chunk = resp.read(262144)
+                if not chunk:
+                    break
+                out.write(chunk); done += len(chunk)
+                if total:
+                    pct = done * 100 // total
+                    bar = "#" * (pct // 5) + "-" * (20 - pct // 5)
+                    print(f"\r  [{bar}] {pct}%  {done // 1048576} MB", end="", flush=True)
+        print()
+        if url.endswith(".tgz"):  # macOS ships a tarball containing the binary
+            import tarfile
+            with tarfile.open(tmp, "r:gz") as tar:
+                member = next((m for m in tar.getmembers()
+                               if Path(m.name).name == "cloudflared" and m.isfile()), None)
+                if not member:
+                    raise OSError("cloudflared binary not found in the download")
+                src = tar.extractfile(member)
+                with open(dest, "wb") as out:
+                    shutil.copyfileobj(src, out)
+            tmp.unlink(missing_ok=True)
+        else:
+            tmp.replace(dest)
+        if os.name != "nt":
+            dest.chmod(0o755)
+        if dest.stat().st_size < 1_000_000:
+            dest.unlink(missing_ok=True)
+            return None, "cloudflared download looked incomplete - check your internet and try again"
+    except Exception as e:
+        try: tmp.unlink(missing_ok=True)
+        except Exception: pass
+        return None, f"could not download cloudflared ({e}) - check your internet and try again"
+    ui_ok(f"Tunnel tool saved to {dest} - next time the public link is instant.")
+    return str(dest), ""
+
 def _start_tunnel(port):
-    """Public link via cloudflared/ngrok if already installed. Returns
-    (url, process) or (None, reason). Never installs anything silently."""
+    """Public link with zero manual setup: use cloudflared from PATH or
+    ~/.odin/bin, auto-download the portable build if missing, then fall
+    back to ngrok if it happens to be installed. Returns
+    (url, process) or (None, reason)."""
     import threading as _th
-    for tool, cmd, pat in (
-        ("cloudflared", ["cloudflared", "tunnel", "--url", f"http://127.0.0.1:{port}"],
-         r"https://[a-z0-9-]+\.trycloudflare\.com"),
-        ("ngrok", ["ngrok", "http", str(port), "--log=stdout"],
-         r"https://[a-z0-9-]+\.ngrok(?:-free)?\.app"),
-    ):
-        if not shutil.which(tool):
-            continue
+    candidates = []
+    on_path = shutil.which("cloudflared")
+    if on_path:
+        candidates.append(("cloudflared", [on_path, "tunnel", "--url", f"http://127.0.0.1:{port}"],
+                           r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com"))
+    local, err = _ensure_cloudflared()
+    if local and local != on_path:
+        candidates.append(("cloudflared", [local, "tunnel", "--url", f"http://127.0.0.1:{port}"],
+                           r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com"))
+    if shutil.which("ngrok"):
+        candidates.append(("ngrok", ["ngrok", "http", str(port), "--log=stdout"],
+                           r"https://[a-z0-9-]+\.ngrok(?:-free)?\.app"))
+    if not candidates:
+        return None, err or "no tunnel tool available"
+    errors = []
+    for tool, cmd, pat in candidates:
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, encoding="utf-8", errors="ignore")
         except Exception as e:
-            return None, f"{tool} could not start ({e})"
+            errors.append(f"{tool} could not start ({e})"); continue
         found = {}
-        def _read():
-            for line in proc.stdout:
-                m = re.search(pat, line)
-                if m:
-                    found["url"] = m.group(0); return
+        def _read(proc=proc, pat=pat, found=found):
+            try:
+                for line in proc.stdout:
+                    m = re.search(pat, line)
+                    if m:
+                        found["url"] = m.group(0); return
+                    if "failed to request quick Tunnel" in line or "ERR " in line:
+                        found["error"] = line.strip()[-160:]
+            except Exception:
+                pass
         _th.Thread(target=_read, daemon=True).start()
-        for _ in range(60):
+        for _ in range(90):
             if found.get("url"): return found["url"], proc
-            if proc.poll() is not None: break
+            if found.get("error") or proc.poll() is not None: break
             time.sleep(0.5)
         try: proc.terminate()
         except Exception: pass
-        return None, f"{tool} started but gave no public link in 30 seconds"
-    return None, "no tunnel tool found"
+        errors.append(found.get("error") or f"{tool} started but gave no public link in 45 seconds")
+    return None, "; ".join(errors)
 
 
 def list_ai_topics():
@@ -3449,11 +3536,9 @@ def cmd_share(args):
             _copy_clipboard(public)
         else:
             ui_warn(f"Public link not made: {proc_or_why}.")
-            ui_note("The Wi-Fi link above still works. For a public link install one free tunnel tool:")
-            ui_note("  Windows: winget install Cloudflare.cloudflared   then run: odin share --public")
-            ui_note("  Or install ngrok from ngrok.com, then run: odin share --public")
+            ui_note("The Wi-Fi link above still works. Just run odin share --public again - Odin sets up the tunnel by itself.")
     else:
-        ui_note("Friends on another network? Run: odin share --public  (needs cloudflared or ngrok)")
+        ui_note("Friends on another network? Run: odin share --public  (Odin sets up the tunnel automatically)")
     ui_note("Keep this PC on and Odin open while friends try it - answers run here, locally.")
     ui_warn("Anyone with the link can ask your AI. Share only with people you trust.")
     print("\n  Type exit and press Enter (or Ctrl+C) to stop sharing.")
@@ -3540,7 +3625,7 @@ def main():
     sh.add_argument("topic", nargs="?", default="", help="which AI to share (topic or AI name); omit to pick from your AIs")
     sh.add_argument("--choose", action="store_true", help="pick which AI/model to share from a numbered list")
     sh.add_argument("--port", type=int, default=8765)
-    sh.add_argument("--public", action="store_true", help="also make a public link via cloudflared/ngrok if installed")
+    sh.add_argument("--public", action="store_true", help="also make a public link anywhere (tunnel tool auto-downloads once)")
     v = sub.add_parser("voice", help="voice chat: speak to your AI, it speaks back (natural or offline voices)")
     v.add_argument("--topic"); v.add_argument("--typed", action="store_true", help="type your questions, Odin still speaks")
     v.add_argument("--no-speak", action="store_true", help="do not speak answers aloud")
@@ -3944,7 +4029,7 @@ def show_help():
         c("odin share", "try-link: pick which AI, friends chat on phone, no install"),
         c("odin share NAME", "share that AI directly (topic or AI name)"),
         c("odin share --choose", "choose which AI/model to share from a list"),
-        c("odin share --public", "public link too (cloudflared/ngrok)"),
+        c("odin share --public", "public link anywhere (auto tunnel, nothing to install)"),
         c("odin share --port 9000", "share on a different port"),
         c("odin serve", "local API for your frontend (POST /ask)"),
         c("odin serve --host 0.0.0.0", "API for phone / other devices"),

@@ -69,7 +69,7 @@ odin voice --overview   # voice overview: every voice says "Hello, I am <name>",
 odin export [topic]     # save your AI as one shareable .odin file (no API keys inside)
 odin import file.odin   # load an exported AI on any PC
 odin share              # try-link: friends chat on phone/PC browser, no install
-odin share --public     # public link too (cloudflared/ngrok if installed)
+odin share --public     # public link anywhere (tunnel auto-downloads once)
 odin serve              # local API on http://127.0.0.1:8765
 odin integrate          # library + API key + MCP + database + deploy guide
 odin sdk                # SDK snippets: JS/TS/Python/Rust/PHP/Go/Java/C#/Ruby/Swift/Kotlin/cURL
@@ -101,8 +101,9 @@ clipboard — send it on WhatsApp. It opens a black-and-gold chat page in
 their phone or PC browser. Answers still run on **your** PC with your
 local model, so keep the PC on and Odin open while they try it; type
 `exit` to stop and the link dies. The normal link works on the same
-Wi-Fi; `odin share --public` also makes a public link if the free
-`cloudflared` or `ngrok` tool is installed. Anyone with the link can
+Wi-Fi; `odin share --public` also makes a public link - Odin downloads the
+free Cloudflare tunnel tool by itself the first time (saved in
+`~/.odin/bin`, nothing to install manually). Anyone with the link can
 ask your AI, so share it only with people you trust.
 
 ## Voice chat
