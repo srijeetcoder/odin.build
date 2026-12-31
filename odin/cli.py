@@ -17,7 +17,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "deploy-auto-1"  # visible stamp: proves which build served a page
+BUILD = "deploy-health-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 
 # --- Purified answers -------------------------------------------------------
@@ -8052,8 +8052,10 @@ def cmd_serve(args):
             return False
         def do_GET(self):
             path = urllib.parse.urlparse(self.path).path
-            if path in ("/", "/health"):
-                self._send(200, {"ok": True, "ai": name, "topic": topic, "local": True,
+            if path in ("/", "/health", "/ready"):
+                self._send(200, {"ok": True, "ready": True, "state": "ready",
+                                 "ai": name, "topic": topic, "local": True,
+                                 "version": VERSION, "build": BUILD,
                                  "auth_required": require_key, "docs": "POST /ask, POST /v1/chat/completions, GET /v1/models"})
             elif path == "/v1/models":
                 if self._auth_or_401():

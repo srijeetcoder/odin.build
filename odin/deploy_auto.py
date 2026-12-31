@@ -278,18 +278,34 @@ def _open(url):
             pass
 
 
-def health_check(cli, url, minutes=10):
+def health_check(cli, url, minutes=30):
+    """Wait until the AI is READY, not merely alive.
+
+    /health answers immediately during first boot (state + download
+    percent) so the host health check passes; this poller keeps going
+    until ready=true, logging progress instead of declaring victory
+    while the model is still downloading."""
     if not url:
         return False
     deadline = time.time() + minutes * 60
-    cli.ui_info(f"Waiting for {url}/health (first boot downloads the model)...")
+    cli.ui_info(f"Waiting for {url}/health to report ready "
+                "(first boot downloads the model in the background)...")
+    last = ""
     while time.time() < deadline:
         status, body = _http_json("GET", url.rstrip("/") + "/health", timeout=15)
         if status == 200 and body.get("ok"):
-            cli.ui_ok(f"Healthy: {url}/health  (AI: {body.get('ai', '')}, build {body.get('build', '')})")
-            return True
-        time.sleep(15)
-    cli.ui_warn(f"Not healthy yet after {minutes} min - check the provider logs, "
+            if body.get("ready", True):
+                cli.ui_ok(f"Ready: {url}/health  (AI: {body.get('ai', body.get('topic', ''))}, "
+                          f"state {body.get('state', 'ready')})")
+                return True
+            note = (f"{body.get('state', 'starting')}: {body.get('detail', '')}"
+                    + (f" [{body.get('download_percent')}%]"
+                       if body.get("download_percent") is not None else ""))
+            if note != last:
+                cli.ui_info(f"  server {note}")
+                last = note
+        time.sleep(10)
+    cli.ui_warn(f"Not ready yet after {minutes} min - check the provider logs, "
                 f"then open {url}/health. Rerun odin deploy online to re-check.")
     return False
 
@@ -334,7 +350,7 @@ def automate(cli, args, provider, out, name, topic, model):
                               repo_url or state.get("repo", ""), api_key)
     if url:
         state["url"] = url
-        health_check(cli, url, minutes=int(getattr(args, "health_minutes", 10) or 10))
+        health_check(cli, url, minutes=int(getattr(args, "health_minutes", 30) or 30))
         frontend_update(cli, url, api_key, getattr(args, "frontend", "") or "")
     else:
         cli.ui_note("After the provider gives you the service URL, finish with:")
