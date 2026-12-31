@@ -76,6 +76,39 @@ def print_answer(label, text):
                                 subsequent_indent="  ", break_long_words=False,
                                 break_on_hyphens=False))
 
+# --- Beautified output helpers (yellow/gold theme, used everywhere) ---
+GOLD = "\033[38;5;220m"; AMBER = "\033[38;5;214m"; PALE = "\033[38;5;226m"
+def ui_rule():
+    print(f"  {AMBER}{'━' * 52}\033[0m")
+def ui_heading(text):
+    print(f"\n  {GOLD}{C['b']}◆ {text}\033[0m")
+    ui_rule()
+def ui_option(n, text, note=""):
+    tail = f"  {C['dim']}{note}{C['reset']}" if note else ""
+    print(f"  {GOLD}{C['b']}{n}.\033[0m {text}{tail}")
+def ui_ok(text): print(f"  {PALE}{C['b']}✓\033[0m {text}")
+def ui_warn(text): print(f"  {AMBER}{C['b']}!\033[0m {text}")
+def ui_info(text): print(f"  {GOLD}›\033[0m {text}")
+def ui_note(text): print(f"  {C['dim']}{text}{C['reset']}")
+def ui_step(n, total, text):
+    print(f"\n  {GOLD}{C['b']}Step {n} of {total}\033[0m  {text}")
+
+def ai_display_name(topic):
+    """The name the user gave this AI (falls back to its topic)."""
+    proj = load_json(HOME / "topics" / topic / "project.json", {})
+    name = str(proj.get("name") or "").strip()
+    return name or topic
+
+def set_ai_name(topic, name):
+    folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
+    proj_file = folder / "project.json"
+    proj = load_json(proj_file, {}); proj["name"] = name.strip()[:60]
+    proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    cfg = load_config()
+    if cfg.get("topic") == topic:
+        cfg["ai_name"] = proj["name"]; save_config(cfg)
+    return proj["name"]
+
 def banner():
     print(f"\033[38;5;220m{C['b']}\n  ODIN{C['reset']}  build your own local AI\n  \033[38;5;214m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{C['reset']}\n  {C['dim']}offline - no GPU - no API key needed{C['reset']}\n")
 
@@ -251,6 +284,11 @@ def find_llama():
 
 
 GENERAL_KNOWLEDGE = [
+    (("kaggle phone", "phone verify", "phone verification", "verify my phone", "verify phone"), "To phone-verify on Kaggle: sign in at kaggle.com, open your profile picture, then Settings, find Phone Verification, enter your number and the SMS code Kaggle sends. Phone verification unlocks GPU notebooks and internet access in kernels, which Odin needs for Kaggle fine-tuning. In Odin, choose fine-tune, then Kaggle, and Odin walks you through sign-in, phone verification and the API token step by step."),
+    (("kaggle api", "kaggle token", "kaggle.json"), "Your Kaggle API token is in the kaggle.json file Kaggle gives you: kaggle.com, profile picture, Settings, API section, Create New Token. It downloads kaggle.json with your username and key. Keep it private like a password. Odin's guided Kaggle setup asks for that file (or the username and key) and saves it only on your PC."),
+    (("kaggle",), "Kaggle is a free platform for data science with free GPU notebooks (about 30 GPU hours a week). Odin can fine-tune your AI on a Kaggle GPU: it guides you through Kaggle sign-in, phone verification (needed for GPU), and the API token, then uploads your training examples and starts the job automatically."),
+    (("what is an api token", "api token", "access token"), "An API token is a secret key that proves who you are when a program talks to a service API, like a password for software instead of a person. Example: Odin uses your Kaggle API token to upload training data and start a GPU job for you. Never share a token or paste it in public; anyone holding it can act as you."),
+    (("name your ai", "rename", "give my ai a name", "name my ai"), "You can name your AI in Odin: while making it (menu option 1) Odin asks 'Name your AI', or later in My AIs (option 4) choose 'Name / rename an AI'. The name is shown in My AIs and Test your AI; the topic stays the same underneath."),
     (("physics",), "Physics is the natural science that studies matter, energy, motion and the fundamental forces of nature. It explains how objects move, how energy transforms, and how the universe behaves from tiny particles to galaxies. Example: Newton's laws describe motion, and F = ma links force, mass and acceleration."),
     (("photosynthesis",), "Photosynthesis is how green plants make food. Using sunlight, water and carbon dioxide, leaves produce glucose and release oxygen: 6CO2 + 6H2O + light -> C6H12O6 + 6O2. Example: a leaf in sunlight stores light energy as chemical energy in glucose."),
     (("gravity", "gravitation"), "Gravity is the attraction between masses. On Earth it pulls objects down with acceleration g = 9.8 m/s^2, so a dropped ball speeds up as it falls. Newton's law: F = G*m1*m2/r^2 - bigger masses attract more, greater distance weakens the pull."),
@@ -1243,6 +1281,8 @@ def main():
     f = sub.add_parser("fine-tune", help="expand training data for a topic/project path"); f.add_argument("path", nargs="?", default="")
     fs = sub.add_parser("finetune-status", help="check Colab/Drive fine-tune, install the adapter when it downloads"); fs.add_argument("--wait", action="store_true")
     sub.add_parser("forget-keys", help="forget all API keys for this account")
+    sub.add_parser("kaggle", help="guided Kaggle sign-in, phone verification and API token setup")
+    rn = sub.add_parser("rename", help="name / rename your AI"); rn.add_argument("name", nargs="+"); rn.add_argument("--topic")
     ex = sub.add_parser("export", help="export an AI to one shareable .odin file (no API keys, no base model)")
     ex.add_argument("topic", nargs="?", default=""); ex.add_argument("--out", default="")
     im = sub.add_parser("import", help="import an AI from a .odin file")
@@ -1283,10 +1323,14 @@ def _dispatch(args):
         check_finetune(wait=args.wait)
     elif args.cmd == "forget-keys":
         n = 0
-        for name in ("teacher_key", "kaggle_token", "groq_key", "openrouter_key"):
+        for name in ("teacher_key", "kaggle_token", "kaggle_username", "groq_key", "openrouter_key"):
             f = key_path(name)
             if f.exists(): f.unlink(); n += 1
         print(f"Forgotten {n} API key(s) for this account." if n else "No API keys saved for this account.")
+    elif args.cmd == "kaggle": kaggle_guided_setup()
+    elif args.cmd == "rename":
+        cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
+        ui_ok(f"Your AI is now called: {set_ai_name(topic, ' '.join(args.name))}")
     elif args.cmd == "export": export_ai(args.topic or None, args.out or None)
     elif args.cmd == "import": import_ai(args.file, force=args.force)
     elif args.cmd == "serve": cmd_serve(args)
@@ -1390,11 +1434,12 @@ def show_strength_comparison(compat):
 
 def menu_train():
     info = system_info(); ram = info["ram_gb"] or 4
-    print(f"\nSystem: {info['os']} | RAM {ram} GB | cores {info['cores']} | GPU {'yes' if info['gpu'] else 'no'}")
+    ui_heading("Make your own AI")
+    ui_info(f"System: {info['os']} | RAM {ram} GB | cores {info['cores']} | GPU {'yes' if info['gpu'] else 'no'}")
     import getpass
     if key_path("teacher_key").exists() and key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip():
         os.environ["GEMINI_API_KEY"] = key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
-        print("Saved teacher API key found: " + "*" * 24)
+        ui_ok("Saved teacher API key found: " + "*" * 24)
         print("  [38;5;220m[1m1.[0m Use saved key\n  [38;5;220m[1m2.[0m Change API key")
         change = ask_input("Select 1-2 [Enter = use saved]: ").strip()
         if change == "2":
@@ -1403,7 +1448,7 @@ def menu_train():
                 key_path("teacher_key").write_text(key, encoding="utf-8"); os.environ["GEMINI_API_KEY"] = key
                 print("API key updated: " + "*" * min(len(key), 24))
     else:
-        print("Teacher API key first (Gemini/Groq) for automated training. Enter to skip, fallback works.")
+        ui_info("Teacher API key first (Gemini/Groq) for automated training. Enter to skip, fallback works.")
         key = getpass.getpass("API key [Enter = skip]: ").strip()
         if key:
             HOME.mkdir(parents=True, exist_ok=True); key_path("teacher_key").write_text(key, encoding="utf-8")
@@ -1417,7 +1462,10 @@ def menu_train():
         print(f"Teacher key check failed, using fallback: {str(e)[:120]}")
         short = None
     topic = re.sub(r"[^a-z0-9]+", "-", (short or topic_raw).lower()).strip("-")[:48].strip("-") or "general"
-    print(f"Topic: {topic}")
+    ui_ok(f"Topic: {topic}")
+    default_name = topic.replace("-", " ").title()
+    ai_name = ask_input(f"Name your AI [Enter = {default_name}]: ").strip()[:60] or default_name
+    ui_ok(f"Your AI is called: {ai_name}")
     compat = [m for m in MODELS if m["ram_gb"] <= ram] or [MODELS[0]]
     rec = compat[-1]
     # Gemini picks model from config, fallback largest compatible
@@ -1447,16 +1495,17 @@ def menu_train():
     path = spinner(f"Downloading {model['name']}", lambda: download(model))
     th.join()
     n_chunks, n_rows = result.get("v", (0, 0))
-    save_config({"model": model["name"], "model_path": str(path), "topic": topic, "system": info})
+    save_config({"model": model["name"], "model_path": str(path), "topic": topic, "ai_name": ai_name, "system": info})
     proj_file = HOME / "topics" / topic / "project.json"
     proj = load_json(proj_file, {})
-    proj.update({"model": model["name"], "finetuned": proj.get("finetuned", False)})
+    proj.update({"model": model["name"], "name": ai_name, "finetuned": proj.get("finetuned", False)})
     proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
-    print(f"\n{C['green']}Your AI is ready.{C['reset']} Topic: {topic} | knowledge chunks: {n_chunks} | training examples: {n_rows}")
+    ui_heading(f"{ai_name} is ready")
+    ui_ok(f"Topic: {topic} | knowledge chunks: {n_chunks} | training examples: {n_rows}")
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
     print(spinner("Running automatic test", lambda: judge_report(topic, model["name"])))
     print("Test it from menu option 3, or: odin ask \"your question\"")
-    print("Fine-tune now? Odin runs it automatically on Colab GPU.\n  [38;5;220m[1m1.[0m Yes, automatic\n  [38;5;220m[1m2.[0m Later")
+    print("Fine-tune now? Odin runs it automatically on a free cloud GPU (Colab / Drive / Kaggle).\n  [38;5;220m[1m1.[0m Yes, automatic\n  [38;5;220m[1m2.[0m Later")
     ft = ask_input("Select 1-2 [Enter = later]: ").strip()
     if ft == "1":
         finetune_menu()
@@ -1476,12 +1525,13 @@ def menu_test():
     models = [f.name for f in (HOME / "models").glob("*.gguf")] if (HOME / "models").exists() else []
     if not topics:
         print("No AI built yet. Choose option 1 first."); return
-    print("\n  Your AIs on this PC:\n")
+    ui_heading("Test your AI")
+    print("  Your AIs on this PC:\n")
     for i, tp in enumerate(topics, 1):
         proj_file = HOME / "topics" / tp / "project.json"
         proj = load_json(proj_file, {})
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
-        print(f"  {i}. {tp}")
+        print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
     print(f"\n  {C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
     choice = ask_input("Select AI number [Enter = current]: ").strip()
@@ -1500,7 +1550,7 @@ def menu_test():
         verdict = teacher(f"Evaluate these answers about '{topic}'. Give score out of {len(questions)*10} and one line per answer.\n{transcript}")
         print(f"\n{C['b']}Automated test result:{C['reset']}\n{verdict or 'No teacher key, answers shown above for manual check.'}")
         return
-    print(f"\n  Loading your '{topic}' AI ... Type exit to return to the main menu.")
+    print(f"\n  Loading {ai_display_name(topic)} ... Type exit to return to the main menu.")
     while True:
         q = ask_input("You: ").strip()
         if q.lower() in {"exit", "quit"}: break
@@ -1557,7 +1607,7 @@ def show_help():
         "1. Make your own AI     system detect, model select, topic, auto build",
         "2. Connect frontend     start local API for your website/app",
         "3. Test your AI         chat with your AI, type exit to stop",
-        "4. My AIs               model, topic, fine-tuned status",
+        "4. My AIs               name, model, topic, fine-tuned status, rename",
         "5. Account              Google sign-in, API keys",
         "6. Ongoing jobs         fine-tuning status",
         "7. How your AI is made  visual walkthrough",
@@ -1571,7 +1621,8 @@ def show_help():
         "odin voice --gender female  prefer a female (or male) voice",
         "odin say \"hello\"        speak text aloud",
         "odin rag add file.pdf   add documents",
-        "odin fine-tune          automatic Colab / Google Drive LoRA fine-tuning",
+        "odin fine-tune          automatic Colab / Drive / Kaggle LoRA fine-tuning",
+        "odin kaggle             guided Kaggle sign-in, phone verify + API token",
         "odin force --auto       full self-debug + auto-fix",
         "odin serve --host 0.0.0.0   API for phone/other devices",
         "odin system             system info + recommended model",
@@ -1584,18 +1635,29 @@ def list_ais():
     topics = [d.name for d in (HOME / "topics").iterdir() if d.is_dir()] if (HOME / "topics").exists() else []
     if not topics:
         print("No AI built yet. Choose option 1 first."); return
-    print("Your AIs on this PC:")
+    ui_heading("My AIs")
     for i, tp in enumerate(topics, 1):
         proj_file = HOME / "topics" / tp / "project.json"
         proj = load_json(proj_file, {})
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
-        print(f"  {i}. {tp}")
+        print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
-    print("\n  [38;5;220m[1m1.[0m Fine-tune an AI that is not fine-tuned")
-    print("  [38;5;220m[1m2.[0m Export an AI to a .odin file (share / backup)")
-    print("  [38;5;220m[1m3.[0m Import an AI from a .odin file")
-    print("  [38;5;220m[1m4.[0m Back to main menu")
-    action = ask_input("Select 1-4 [Enter = back]: ").strip()
+    print()
+    ui_option(1, "Fine-tune an AI that is not fine-tuned")
+    ui_option(2, "Export an AI to a .odin file", "(share / backup)")
+    ui_option(3, "Import an AI from a .odin file")
+    ui_option(4, "Name / rename an AI")
+    ui_option(5, "Back to main menu")
+    action = ask_input("Select 1-5 [Enter = back]: ").strip()
+    if action == "4":
+        pick = ask_input("Rename which AI number [Enter = 1]: ").strip()
+        topic = topics[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(topics) else topics[0]
+        new_name = ask_input(f"New name for {ai_display_name(topic)}: ").strip()
+        if new_name:
+            ui_ok(f"Done. Your AI is now called: {set_ai_name(topic, new_name)}")
+        else:
+            ui_warn("No name entered, nothing changed.")
+        return
     if action == "2":
         pick = ask_input("Export which AI number [Enter = 1]: ").strip()
         topic = topics[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(topics) else topics[0]
@@ -1678,7 +1740,8 @@ def menu_account():
     email = account_email()
     logged = email and email != "guest@odin.local"
     print(f"\033[38;5;220m\033[1mAccount:\033[0m {email if logged else 'not signed in'}")
-    keys = [("teacher_key", "Teacher API key (Gemini/Groq)"), ("groq_key", "Groq API key"), ("openrouter_key", "OpenRouter API key")]
+    ui_heading("Account")
+    keys = [("teacher_key", "Teacher API key (Gemini/Groq)"), ("groq_key", "Groq API key"), ("openrouter_key", "OpenRouter API key"), ("kaggle_token", "Kaggle API token")]
     saved = [(n, label) for n, label in keys if key_path(n).exists()]
     if saved:
         print("Saved API keys:")
@@ -1750,10 +1813,14 @@ def menu():
             for line in notices:
                 print(line)
             print()
+        _cfg = load_config()
+        if _cfg.get("topic"):
+            ui_info(f"Your AI: {ai_display_name(_cfg['topic'])}  (topic: {_cfg['topic']})")
+            print()
         print(f"  \033[38;5;226m{C['b']}1.{C['reset']} Make your own AI")
         print(f"  \033[38;5;220m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
         print(f"  \033[38;5;214m{C['b']}3.{C['reset']} Test your AI")
-        print(f"  \033[38;5;208m{C['b']}4.{C['reset']} My AIs (model, topic, fine-tuned status)")
+        print(f"  \033[38;5;208m{C['b']}4.{C['reset']} My AIs (name, model, topic, fine-tuned status)")
         print(f"  \033[38;5;214m{C['b']}5.{C['reset']} Account (Google sign-in, API keys)")
         print(f"  \033[38;5;208m{C['b']}6.{C['reset']} Ongoing jobs (fine-tuning status)")
         print(f"  \033[38;5;214m{C['b']}7.{C['reset']} How your AI is made (visual)")
@@ -1969,11 +2036,167 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
     webbrowser.open("https://colab.research.google.com/")
 
 
+# --- Kaggle guided sign-in / phone verify / API token + fine-tuning ---
+def _kaggle_creds():
+    user_f, tok_f = key_path("kaggle_username"), key_path("kaggle_token")
+    user = user_f.read_text(encoding="utf-8", errors="ignore").strip() if user_f.exists() else ""
+    tok = tok_f.read_text(encoding="utf-8", errors="ignore").strip() if tok_f.exists() else ""
+    if not (user and tok):
+        kj = Path.home() / ".kaggle" / "kaggle.json"
+        if kj.exists():
+            try:
+                d = json.loads(kj.read_text(encoding="utf-8", errors="ignore"))
+                user, tok = d.get("username", ""), d.get("key", "")
+            except Exception:
+                pass
+    return user, tok
+
+def _save_kaggle_creds(username, token):
+    HOME.mkdir(parents=True, exist_ok=True)
+    key_path("kaggle_username").write_text(username, encoding="utf-8")
+    key_path("kaggle_token").write_text(token, encoding="utf-8")
+    kj_dir = Path.home() / ".kaggle"; kj_dir.mkdir(parents=True, exist_ok=True)
+    kj = kj_dir / "kaggle.json"
+    kj.write_text(json.dumps({"username": username, "key": token}), encoding="utf-8")
+    try: kj.chmod(0o600)
+    except OSError: pass
+
+def kaggle_guided_setup():
+    """Walk the user through Kaggle sign-in, phone verification and the
+    API token, one screen at a time. Returns (username, token) or ("","").
+    Nothing is typed into Kaggle for the user; Odin opens each page and
+    waits. The token is entered hidden and saved only on this PC."""
+    import getpass, webbrowser
+    user, tok = _kaggle_creds()
+    if user and tok:
+        ui_ok(f"Kaggle already set up for username: {user}  (token saved, hidden)")
+        ui_option(1, "Use this Kaggle account")
+        ui_option(2, "Set up a different Kaggle account")
+        if ask_input("Select 1-2 [Enter = 1]: ").strip() != "2":
+            return user, tok
+    ui_heading("Kaggle setup")
+    ui_note("Kaggle gives a free GPU for fine-tuning. Three one-time steps:")
+    ui_note("sign in, phone verification, API token. Odin opens each page.")
+    ui_step(1, 3, "Sign in to Kaggle (Google sign-in is easiest).")
+    ui_info("Opening kaggle.com ... sign in, or create a free account.")
+    webbrowser.open("https://www.kaggle.com/account/login")
+    ask_input("Press Enter when you are signed in to Kaggle: ")
+    ui_step(2, 3, "Phone verification (Kaggle requires it for GPU notebooks).")
+    ui_info("Opening Kaggle Settings. Find 'Phone Verification', enter your")
+    ui_info("mobile number, then type the SMS code Kaggle sends you.")
+    ui_note("Already phone-verified? Just press Enter and continue.")
+    webbrowser.open("https://www.kaggle.com/settings")
+    ask_input("Press Enter when phone verification is done: ")
+    ui_step(3, 3, "API token, so Odin can start the GPU job for you.")
+    ui_info("On the same Settings page, scroll to the API section and click")
+    ui_info("'Create New Token'. Kaggle downloads a file called kaggle.json.")
+    webbrowser.open("https://www.kaggle.com/settings")
+    ui_option(1, "I downloaded kaggle.json (Odin finds it in Downloads)")
+    ui_option(2, "Type my Kaggle username and key myself")
+    how = ask_input("Select 1-2 [Enter = 1]: ").strip() or "1"
+    username = token = ""
+    if how == "1":
+        cands = sorted((Path.home() / "Downloads").glob("kaggle*.json"),
+                       key=lambda f: f.stat().st_mtime, reverse=True) if (Path.home() / "Downloads").is_dir() else []
+        for cand in cands:
+            try:
+                d = json.loads(cand.read_text(encoding="utf-8", errors="ignore"))
+                if d.get("username") and d.get("key"):
+                    username, token = d["username"], d["key"]; break
+            except Exception:
+                continue
+        if username:
+            ui_ok(f"Found kaggle.json for username: {username}")
+        else:
+            ui_warn("No kaggle.json found in Downloads yet. Type it instead:")
+            how = "2"
+    if how == "2":
+        username = ask_input("Kaggle username (from your profile URL): ").strip()
+        token = getpass.getpass("  Kaggle API key (hidden): ").strip()
+    if not (username and token):
+        ui_warn("Kaggle setup incomplete. Nothing saved; run it again any time")
+        ui_warn("from fine-tune, or with: odin kaggle")
+        return "", ""
+    _save_kaggle_creds(username, token)
+    ui_ok(f"Kaggle ready for {username}. Token saved only on this PC (hidden).")
+    ui_note("Keep kaggle.json private like a password; never share it.")
+    return username, token
+
+def kaggle_finetune(topic, limit, epochs):
+    """Guided setup, then upload training data + kernel and start the
+    Kaggle GPU job automatically. Adapter is fetched from kernel output
+    by check_finetune / Ongoing jobs when the run finishes."""
+    username, token = kaggle_guided_setup()
+    if not username:
+        return
+    ui_heading(f"Kaggle fine-tuning: {ai_display_name(topic)}")
+    auto_build(topic)
+    rows = quality_rows(topic, limit)
+    if len(rows) < 20:
+        folder = HOME / "topics" / topic
+        rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
+    ui_info(f"Unique quality examples: {len(rows)}")
+    work = HOME / "kaggle" / topic; (work / "dataset").mkdir(parents=True, exist_ok=True)
+    (work / "kernel").mkdir(parents=True, exist_ok=True)
+    (work / "dataset" / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    ds_slug = f"{username}/odin-{topic}"[:60].rstrip("-")
+    (work / "dataset" / "dataset-metadata.json").write_text(json.dumps(
+        {"title": f"Odin training {topic}", "id": ds_slug, "licenses": [{"name": "CC0-1.0"}]}, indent=2), encoding="utf-8")
+    script = TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs))
+    script = script.replace('files = ["train.jsonl"]',
+        'import glob as _g; files = _g.glob("/kaggle/input/**/train.jsonl", recursive=True) or ["train.jsonl"]')
+    script += ("\nimport shutil, os\n"
+               "shutil.make_archive('/kaggle/working/odin-adapter', 'zip', 'odin-adapter')\n"
+               "print('ODIN_ADAPTER_READY')\n")
+    (work / "kernel" / "train.py").write_text(script, encoding="utf-8")
+    kernel_slug = f"{username}/odin-{topic}-finetune"[:60].rstrip("-")
+    (work / "kernel" / "kernel-metadata.json").write_text(json.dumps({
+        "id": kernel_slug, "title": f"Odin {topic} finetune", "code_file": "train.py",
+        "language": "python", "kernel_type": "script", "is_private": True,
+        "enable_gpu": True, "enable_internet": True,
+        "dataset_sources": [ds_slug], "competition_sources": [], "kernel_sources": []}, indent=2), encoding="utf-8")
+    if not shutil.which("kaggle"):
+        ui_info("Installing the Kaggle CLI (one time)...")
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "kaggle"])
+    if not shutil.which("kaggle"):
+        ui_warn("Kaggle CLI could not be installed. Your data and notebook are ready in:")
+        ui_info(str(work))
+        ui_note("Check your internet connection and try again; setup is already saved.")
+        return
+    env = dict(os.environ, KAGGLE_USERNAME=username, KAGGLE_KEY=token)
+    def run(cmd):
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=600)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    ui_info("Uploading training data to Kaggle (private dataset)...")
+    code, out = run(["kaggle", "datasets", "create", "-p", str(work / "dataset"), "-r", "zip"])
+    if code != 0:  # dataset exists from an earlier run: new version instead
+        code, out = run(["kaggle", "datasets", "version", "-p", str(work / "dataset"), "-m", "Odin update", "-r", "zip"])
+    if code != 0:
+        ui_warn("Dataset upload failed. Kaggle said:")
+        ui_note(out[-400:] or "no message")
+        ui_note("Common cause: phone not verified yet, or a wrong API token.")
+        ui_note("Fix it in Kaggle Settings, then run fine-tune again (setup is saved).")
+        return
+    ui_ok("Training data uploaded.")
+    ui_info("Starting the GPU job on Kaggle...")
+    code, out = run(["kaggle", "kernels", "push", "-p", str(work / "kernel")])
+    if code != 0:
+        ui_warn("Could not start the Kaggle job. Kaggle said:")
+        ui_note(out[-400:] or "no message")
+        ui_note("GPU needs phone verification (Step 2) and free weekly GPU hours.")
+        return
+    _save_job(topic, "kaggle", "running", kernel=kernel_slug, username=username)
+    ui_ok("Kaggle GPU job started. It runs by itself, PC can stay off.")
+    ui_info(f"Kernel: https://www.kaggle.com/code/{kernel_slug}")
+    ui_note("Track it in menu option 6 (Ongoing jobs). When it finishes,")
+    ui_note("Odin downloads the adapter and marks your AI fine-tuned.")
+
+
 def finetune_menu():
-    """Fine-tuning runs on Google Colab (automatic) or via Google Drive
-    (notebook uploaded to Drive, opened in Colab). Nothing else."""
+    """Fine-tuning backends: Google Colab (automatic), Google Drive
+    notebook, or Kaggle (guided sign-in / phone verify / API token)."""
     cfg = load_config(); topic = cfg.get("topic", "general")
-    print(f"{C['b']}Automatic fine-tuning{C['reset']} for topic: {topic}")
+    ui_heading(f"Automatic fine-tuning: {ai_display_name(topic)}")
     print("  [38;5;220m[1m1.[0m Small   ~30 min   200 examples, 1 epoch   quick test")
     print("  [38;5;220m[1m2.[0m Medium  ~1-2 hrs  1000 examples, 2 epochs  recommended")
     print("  [38;5;220m[1m3.[0m Large   ~3-5 hrs  3000 examples, 3 epochs  best quality")
@@ -1981,18 +2204,21 @@ def finetune_menu():
     sizes = {"1": (200, 1), "2": (1000, 2), "3": (3000, 3)}
     limit, epochs = sizes.get(choice, sizes["2"])
     while True:
-        print("Where should fine-tuning run?")
-        print("  [38;5;220m[1m1.[0m Google Colab, fully automatic (recommended, T4 GPU, adapter downloads itself)")
-        print("  [38;5;220m[1m2.[0m Google Drive notebook (uploaded to your Drive, opens in Colab, press Run All)")
-        print("  [38;5;220m[1m3.[0m Back")
-        backend = ask_input("Select 1-3 [Enter = 1]: ").strip() or "1"
+        print("  Where should fine-tuning run?")
+        ui_option(1, "Google Colab, fully automatic", "(recommended, T4 GPU, adapter downloads itself)")
+        ui_option(2, "Google Drive notebook", "(uploaded to your Drive, opens in Colab, press Run All)")
+        ui_option(3, "Kaggle GPU", "(guided sign-in, phone verification, API token)")
+        ui_option(4, "Back")
+        backend = ask_input("Select 1-4 [Enter = 1]: ").strip() or "1"
         if backend == "1":
             colab_finetune(topic, limit, epochs, mode="auto"); return
         if backend == "2":
             colab_finetune(topic, limit, epochs, mode="drive"); return
         if backend == "3":
+            kaggle_finetune(topic, limit, epochs); return
+        if backend == "4":
             return
-        print("Please choose 1, 2 or 3.")
+        ui_warn("Please choose 1, 2, 3 or 4.")
 
 
 def how_ai_made():
@@ -2033,17 +2259,16 @@ def how_ai_made():
     print("  \033[38;5;220m\033[1mYOUR AI\033[0m  running locally, no API key needed to answer")
     ask_input("\nPress Enter to return: ")
 
-# --- Fine-tune job tracking (Google Colab / Google Drive only) ---
+# --- Fine-tune job tracking (Colab / Drive / Kaggle) ---
 def _job_file():
     return HOME / "finetune_job.json"
 
 def _is_legacy_job(job):
-    """A job saved by the old removed backend: it has a kernel/username
-    instead of a Colab/Drive backend. Such jobs are stale and deleted."""
+    """A stale job from before backends were tracked: no recognised
+    backend. Colab, Drive and Kaggle jobs are all real and kept."""
     if not isinstance(job, dict) or not job:
         return True
-    return bool(job.get("kernel") or job.get("username")
-                or str(job.get("backend", "")).lower() not in ("colab", "drive"))
+    return str(job.get("backend", "")).lower() not in ("colab", "drive", "kaggle")
 
 def _purge_legacy_job(announce=True):
     f = _job_file()
@@ -2054,8 +2279,7 @@ def _purge_legacy_job(announce=True):
     try: f.unlink()
     except OSError: pass
     if announce:
-        print(f"{C['green']}Removed a stale fine-tune job from the old backend.{C['reset']}")
-        print("Odin fine-tunes on Google Colab and Google Drive only now.")
+        ui_ok("Removed a stale fine-tune job from the old backend.")
     return True
 
 def _save_job(topic, backend, status, **extra):
@@ -2071,7 +2295,41 @@ def _clear_job():
     except OSError: pass
 
 def _backend_label(job):
-    return "Google Drive (notebook in Colab)" if job.get("backend") == "drive" else "Google Colab (automatic)"
+    return {"drive": "Google Drive (notebook in Colab)",
+            "kaggle": "Kaggle GPU"}.get(job.get("backend"), "Google Colab (automatic)")
+
+def _check_kaggle_job(job):
+    """Ask Kaggle about the tracked kernel; on completion download its
+    output and install odin-adapter.zip. Returns True when installed."""
+    kernel = job.get("kernel", "")
+    if not kernel or not shutil.which("kaggle"):
+        return False
+    username, token = _kaggle_creds()
+    env = dict(os.environ, KAGGLE_USERNAME=username, KAGGLE_KEY=token)
+    try:
+        r = subprocess.run(["kaggle", "kernels", "status", kernel],
+                           capture_output=True, text=True, env=env, timeout=60)
+        status = (r.stdout + r.stderr).lower()
+    except Exception:
+        return False
+    if "complete" not in status:
+        if "error" in status or "cancel" in status:
+            ui_warn("Kaggle job ended with an error. Open it to see why:")
+            ui_info(f"https://www.kaggle.com/code/{kernel}")
+            ui_note("Common causes: phone not verified, GPU hours finished,")
+            ui_note("or internet off in the kernel. Fix and run fine-tune again.")
+        return False
+    dest = HOME / "topics" / job.get("topic", "general") / "adapter"
+    dest.mkdir(parents=True, exist_ok=True)
+    try:
+        subprocess.run(["kaggle", "kernels", "output", kernel, "-p", str(dest)],
+                       capture_output=True, text=True, env=env, timeout=600)
+    except Exception:
+        return False
+    zip_path = dest / "odin-adapter.zip"
+    if zip_path.exists() and _install_adapter_zip(zip_path, job.get("topic", "general")):
+        return True
+    return False
 
 def _adapter_candidates(topic):
     """Every place a finished Colab/Drive job can drop odin-adapter.zip:
@@ -2186,8 +2444,8 @@ def ongoing_jobs():
     if not job:
         print("  [38;5;220m[1mOngoing jobs:[0m none.")
         print()
-        print("  Fine-tuning runs on Google Colab (automatic) or through a Google Drive")
-        print("  notebook opened in Colab. Start one from My AIs (option 4) or: odin fine-tune")
+        print("  Fine-tuning runs on Google Colab, a Google Drive notebook, or")
+        print("  Kaggle GPU. Start one from My AIs (option 4) or: odin fine-tune")
         print()
         return
     print(f"  [38;5;220m[1mOngoing job:[0m {job.get('topic', 'unknown')} on {_backend_label(job)}")
@@ -2195,6 +2453,8 @@ def ongoing_jobs():
     print(f"  Status: {job.get('status', 'running')}   Last update: {job.get('updated', 'unknown')}")
     if job.get("notebook_url"):
         print(f"  Notebook: {job['notebook_url']}")
+    if job.get("kernel"):
+        print(f"  Kernel: https://www.kaggle.com/code/{job['kernel']}")
     print()
     print("  Odin fetches the finished adapter by itself: it checks your Drive")
     print("  directly, plus Downloads, Desktop and your local Drive folder, on")
@@ -2215,8 +2475,9 @@ def ongoing_jobs():
         check_finetune()
 
 def check_finetune(wait=False, quiet=False):
-    """Colab/Drive status: the job is done when odin-adapter.zip reaches
-    Downloads (or the adapter is already installed). No other backend."""
+    """Job status: Kaggle kernels are asked directly; Colab/Drive jobs
+    are done when odin-adapter.zip lands (Downloads/Drive) or the
+    adapter is already installed."""
     _purge_legacy_job(announce=not quiet)
     job = load_json(_job_file(), {}) if _job_file().exists() else {}
     topic = job.get("topic") or load_config().get("topic", "")
@@ -2234,12 +2495,18 @@ def check_finetune(wait=False, quiet=False):
             print("  Test it with menu option 3.\n")
             return True
         if not quiet:
-            print("  No fine-tune job tracked. Fine-tuning runs on Google Colab / Google Drive;")
+            print("  No fine-tune job tracked. Fine-tuning runs on Colab / Drive / Kaggle;")
             print("  start one from My AIs (option 4) or: odin fine-tune\n")
         return False
     poll = max(1, int(os.getenv("ODIN_JOB_POLL_SECONDS", "15") or 15))
     announced = False
     while True:
+        if job.get("backend") == "kaggle" and _check_kaggle_job(job):
+            _clear_job()
+            print(f"  \u0007Fine-tuning finished on Kaggle. Adapter for '{ai_display_name(topic)}' installed.")
+            print("  Test it with menu option 3.")
+            print("  Note: merging the adapter into the base model is still pending.\n")
+            return True
         n, src = _fetch_adapter_zip(topic, force_drive=not wait and not quiet)
         if n:
             _clear_job()

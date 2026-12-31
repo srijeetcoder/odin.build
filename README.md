@@ -28,7 +28,7 @@ odin
 2. **Make your own AI** — Odin detects your system, recommends a model that fits, shows an optional strength comparison, downloads the model, and uses a teacher AI (Gemini/Groq) to generate topic knowledge and training data automatically while it downloads.
 3. **Connect to local frontend/backend** — start the local API for your app.
 4. **Test your AI** — ask yourself, or run the automated test where Gemini asks random questions and evaluates the answers.
-5. **My AIs** — every AI you built, with model, topic and fine-tuned status. Fine-tune any AI that is not fine-tuned, right from here.
+5. **My AIs** — every AI you built, with its name, model, topic and fine-tuned status. Name / rename any AI, and fine-tune any AI that is not fine-tuned, right from here. You also name your AI while making it (option 1).
 6. **Account** — Google sign-in and API key management.
 
 Type `exit` in any panel to return to the main menu.
@@ -41,7 +41,9 @@ odin --help             # all commands
 odin system             # system info + recommended model
 odin ask "question"     # ask your local AI
 odin rag add notes.pdf  # add documents to your topic
-odin fine-tune          # automatic Colab / Google Drive GPU fine-tuning
+odin fine-tune          # automatic Colab / Drive / Kaggle GPU fine-tuning
+odin kaggle             # guided Kaggle sign-in, phone verification + API token
+odin rename "My AI"     # name / rename your AI
 odin force --auto       # self-debug and auto-fix
 odin forget-keys        # forget all API keys for this account
 odin export [topic]     # save your AI as one shareable .odin file (no API keys inside)
@@ -97,7 +99,7 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
 
 ## Automatic fine-tuning
 
-`odin fine-tune` runs QLoRA training on Google only — no other backend, no extra account or token. Pick **Google Colab (automatic)** and Odin provisions a T4 GPU, trains, and downloads the adapter by itself, or **Google Drive notebook** and Odin uploads the notebook + training data to your Drive and opens it in Colab for one Run All click. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in. Menu option **6. Ongoing jobs** tracks the Colab/Drive job, and Odin fetches the finished adapter by itself — on every launch and every return to the main menu it checks your Google Drive directly (when signed in), plus Downloads (including browser duplicates like `odin-adapter (1).zip`), Desktop and your local Drive folder, then installs it and tells you. No manual download or unzip needed.
+`odin fine-tune` runs QLoRA training on a free cloud GPU. Pick **Google Colab (automatic)** and Odin provisions a T4 GPU, trains, and downloads the adapter by itself; **Google Drive notebook** uploads the notebook + training data to your Drive and opens it in Colab for one Run All click; or **Kaggle GPU**, where Odin guides you step by step through Kaggle sign-in, phone verification (Kaggle requires it for GPU) and creating the API token (`kaggle.json`, saved only on your PC), then uploads your training data and starts the job automatically. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in. Menu option **6. Ongoing jobs** tracks the Colab/Drive/Kaggle job (Kaggle kernels are checked directly and the finished adapter is downloaded for you), and and Odin fetches the finished adapter by itself — on every launch and every return to the main menu it checks your Google Drive directly (when signed in), plus Downloads (including browser duplicates like `odin-adapter (1).zip`), Desktop and your local Drive folder, then installs it and tells you. No manual download or unzip needed.
 
 ## Frontend integration
 
