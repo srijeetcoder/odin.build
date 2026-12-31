@@ -695,7 +695,7 @@ def _is_explain_request(q):
     return bool(re.search(
         r"(samajh\s*(nhi|nahi|nahin)?\s*(aa|aaya|aayi)?|samjhao|samjha\s*do|explain\s*(karo|kardo|kar\s*do)|"
         r"batao|bata\s*do|kya\s*(hai|hota|hoti)|matlab\s*kya|kaise\s*(kaam|hota|hoti)|"
-        r"simple\s*(me|mein|shabdon)|asaan\s*bhasha|easy\s*(way|language)\s*me|hinglish\s*(me|mein)|hindi\s*(me|mein))", q))
+        r"simple\s*(me|mein|shabdon)|asaan\s*bhasha|easy\s*(way|language)\s*me|hinglish|hindi\s*(me|mein)|explain\b.*\bhinglish\b)", q))
 
 def _newton_hinglish(q):
     first = "Pehla niyam (inertia): jo cheez ruki hai woh ruki rahegi, aur jo chal rahi hai woh chalti rahegi, jab tak koi force na lage. Example: bus achanak rukti hai to hum aage jhuk jate hain."
@@ -721,9 +721,9 @@ def _hinglish_answer(topic, q):
         if name == topic:
             name = topic.replace("-", " ")
         return f"Mera naam {name} hai. Main Odin se bana tumhara apna local AI hu, is PC par chalta hu, aur bina internet ke bhi jawab de sakta hu. Kuch bhi poochho, main simple shabdon me samjha dunga."
-    if "hinglish" in qn and re.search(r"\b(baat|speak|bol|chat)\b", qn) and not _is_explain_request(qn.replace("hinglish me baat", "")):
+    if "hinglish" in qn and re.search(r"\b(baat|speak|bol|chat)\b", qn) and not re.search(r"\b(samjhao|explain|batao)\b", qn):
         return "Haan bilkul, tum Hinglish me baat kar sakte ho. Main bhi Hinglish me hi jawab dunga, simple shabdon me. Batao, kya samajhna hai?"
-    if not (_is_hinglish(qn) and _is_explain_request(qn)):
+    if not ((_is_hinglish(qn) or "hinglish" in qn) and _is_explain_request(qn)):
         return None
     if re.search(r"\bnewtons?\b", qn) or "newton ke niyam" in qn or "newton ka niyam" in qn:
         return _newton_hinglish(qn)
@@ -1053,7 +1053,7 @@ def _general_answer(q):
          "Yaadash badhane ke pakke tareeke: 1) Samajh kar padho, ratta nahi. 2) Aaj padha hua kal, phir 3 din baad, phir 7 din baad revise karo - ye spaced revision sabse kaam ki hai. 3) Khud ko test karo, book band karke yaad karo. 4) Neend poori lo, dimaag neend me yaadein pakki karta hai. 5) Ek time par ek hi cheez, phone door rakho."),
         (("exam me top", "top kaise karu", "topper kaise", "marks kaise badhau", "zyada marks"),
          "Top karne ka formula simple hai: syllabus ke high-weightage chapters pehle, roz PYQ practice, har galti ek copy me likho aur wahi galti dobara mat karo. Answer saaf headings aur diagram ke saath likho, pehle easy sawal karo. Roz revision bina gap ke - topper zyada nahi, roz padhta hai."),
-        (("what is gdp", "gdp kya"),
+        (("gdp kya", "gdp matlab"),
          "GDP (Gross Domestic Product) ek saal me desh ke andar bani saari cheezon aur services ki kul keemat hai. GDP badhna matlab economy badh rahi hai, log zyada kama aur kharch kar rahe hain. Example: Bharat ki GDP duniya me sabse badi economies me aati hai."),
         (("samvidhan", "constitution kya"),
          "Samvidhan desh ka sabse bada kanoon hai - sarkar kaise chalegi, nagrikon ke adhikar kya hain, sab isme likha hai. Bharat ka Samvidhan 26 January 1950 ko lagu hua, aur Dr B. R. Ambedkar iske mukhya nirmata maane jate hain."),
@@ -1065,7 +1065,13 @@ def _general_answer(q):
          or re.search(r"(?:poem|kavita)\s+(?:likho|banao|sunao)\s+(?:about|on|par|pe)?\s*(.+)", q)
          or re.search(r"(.+?)\s+(?:par|pe|about|on)\s+(?:ek\s+)?(?:poem|kavita)", q))
     if m:
-        subject = m.group(1).strip(" .") or "life"
+        subject = re.sub(r"\s+(par|pe|about|on)$", "", m.group(1).strip(" .")) or "life"
+        if hing or any(w in q for w in ("likho", "ek poem", "kavita")):
+            return (f"Ye rahi {subject} par ek chhoti si poem:\n"
+                    f"{subject.capitalize()} aayi dheere dheere,\n"
+                    "dil ko chhoo gayi gehre gehre.\n"
+                    "Kuch maanga nahi, bas saath diya,\n"
+                    "andheri raat me diya jala diya.")
         return (f"Here is a small poem about {subject}:\n"
                 f"The {subject} rises soft and slow,\n"
                 "and paints the quiet world in glow.\n"
@@ -1236,9 +1242,134 @@ def _general_answer(q):
                 "Talk to someone you trust and step outside for a bit. If this feeling is daily or your sleep and appetite are suffering, "
                 "please talk to a trusted adult or a doctor - asking for help is strength, not weakness. "
                 "Tell me what is worrying you most and we will make a small plan together.")
+
+    # --- Everyday general layer: conversions, Hinglish maths/capitals,
+    # how-to, writing, troubleshooting. Pattern-based for any user. ---
+    def _num(x):
+        v=float(x); return int(v) if v.is_integer() else round(v,3)
+    # Unit conversions (both directions, English + Hinglish wording)
+    _units={("km","miles"):0.621371,("miles","km"):1.60934,("km","m"):1000,("m","km"):0.001,
+            ("m","cm"):100,("cm","m"):0.01,("cm","inches"):0.393701,("inches","cm"):2.54,
+            ("feet","cm"):30.48,("cm","feet"):0.0328084,("kg","lb"):2.20462,("lb","kg"):0.453592,
+            ("kg","grams"):1000,("grams","kg"):0.001,("litres","ml"):1000,("ml","litres"):0.001,
+            ("hours","minutes"):60,("minutes","hours"):1/60,("days","hours"):24,("weeks","days"):7}
+    _alias={"kilometre":"km","kilometres":"km","kilometer":"km","kilometers":"km","mile":"miles",
+            "metre":"m","metres":"m","meter":"m","meters":"m","centimetre":"cm","centimetres":"cm",
+            "inch":"inches","foot":"feet","ft":"feet","kilo":"kg","kilos":"kg","kilogram":"kg","kilograms":"kg",
+            "pound":"lb","pounds":"lb","lbs":"lb","gram":"grams","litre":"litres","liter":"litres","liters":"litres",
+            "hour":"hours","ghante":"hours","ghanta":"hours","minute":"minutes","min":"minutes","day":"days","din":"days","week":"weeks","hafte":"weeks"}
+    m=re.search(r"([0-9]+(?:\.[0-9]+)?)\s*feet\s*([0-9]+(?:\.[0-9]+)?)\s*inches",q)
+    if m:
+        cm=float(m.group(1))*30.48+float(m.group(2))*2.54
+        return f"{m.group(1)} feet {m.group(2)} inches = {_num(cm)} cm" + (" hai." if hing else ".")
+    m=re.search(r"(?:convert\s+)?([0-9]+(?:\.[0-9]+)?)\s*([a-z]+)\s+(?:to|in|me|mein)\s+([a-z]+)",q)
+    if m:
+        a=_alias.get(m.group(2),m.group(2)); b=_alias.get(m.group(3),m.group(3))
+        if (a,b) in _units:
+            return f"{m.group(1)} {a} = {_num(float(m.group(1))*_units[(a,b)])} {b}" + (" hai." if hing else ".")
+    # Hinglish percent / division word order
+    m=re.search(r"([0-9]+(?:\.[0-9]+)?)\s+ka\s+([0-9]+(?:\.[0-9]+)?)\s*(?:percent|pratishat|%)",q)
+    if m:
+        return f"{m.group(1)} ka {m.group(2)} percent = {_num(float(m.group(1))*float(m.group(2))/100)} hai."
+    m=re.search(r"([0-9]+(?:\.[0-9]+)?)\s+ko\s+([0-9]+(?:\.[0-9]+)?)\s+se\s+bhag",q)
+    if m:
+        if float(m.group(2))==0: return "Zero se bhag nahi hota, jawab undefined hai."
+        return f"{m.group(1)} ko {m.group(2)} se bhag = {_num(float(m.group(1))/float(m.group(2)))} hai."
+    # Capitals in Hinglish + India GK basics
+    _caps={"japan":"Tokyo","bharat":"New Delhi","india":"New Delhi","china":"Beijing","america":"Washington, D.C.",
+           "usa":"Washington, D.C.","england":"London","france":"Paris","germany":"Berlin","russia":"Moscow",
+           "australia":"Canberra","canada":"Ottawa","pakistan":"Islamabad","bangladesh":"Dhaka","nepal":"Kathmandu",
+           "sri lanka":"Colombo","italy":"Rome","spain":"Madrid","brazil":"Brasilia"}
+    m=re.search(r"([a-z ]+?)\s+ki rajdhani",q) or re.search(r"rajdhani\s+(?:of\s+)?([a-z ]+)",q)
+    if m:
+        c=m.group(1).strip()
+        if c in _caps: return f"{c.title()} ki rajdhani {_caps[c]} hai."
+    gk=[
+      (("pehle rashtrapati","first president of india","bharat ke pehle president"),
+       "Bharat ke pehle Rashtrapati Dr Rajendra Prasad the (1950 se 1962 tak)." if (hing or "bharat" in q or "rashtrapati" in q) else "Dr Rajendra Prasad was the first President of India (1950-1962)."),
+      (("rashtriya gaan","national anthem","jana gana mana kisne","anthem kisne likha","anthem who wrote","who wrote the indian national anthem"),
+       "Bharat ka rashtriya gaan 'Jana Gana Mana' Rabindranath Tagore ne likha tha." if hing else "Rabindranath Tagore wrote India's national anthem, 'Jana Gana Mana'."),
+      (("refrigerator work","fridge kaise","refrigerator kaise","fridge work"),
+       "Fridge andar ki garmi bahar nikalta hai: compressor ek khaas gas (refrigerant) ko dabata hai, woh garam hokar peeche ki coil se garmi bahar chhodti hai, phir failkar thandi ho jati hai aur andar ki garmi sokh leti hai. Ye cycle baar-baar chalta hai, isiliye andar thanda rehta hai." if hing else "A refrigerator moves heat from inside to outside: a compressor squeezes a refrigerant gas, it releases heat through the back coils, then expands and cools, absorbing heat from inside. The cycle repeats, keeping the inside cold."),
+      (("chand par hawa","moon par hawa","moon no atmosphere","chand par vatavaran"),
+       "Chand ki gravity bahut kam hai (Dharti ki lagbhag 1/6), isiliye woh hawa ko pakad nahi pata - gas ke anu tez hokar antariksh me udd jate hain. Isiliye Chand par lagbhag koi vatavaran nahi hai, aasmaan kala dikhta hai aur awaaz bhi nahi jaati."),
+      (("neend kyun","neend kyu","why do we sleep","sone se kya hota"),
+       "Neend me dimaag yaadein pakki karta hai, kachra saaf karta hai aur sharir marammat karta hai. Bade logo ko roz 7-9 ghante neend chahiye; kam neend se dhyaan, mood aur sehat bigadti hai."),
+      (("bijli kaise banti","bijli kahan se","electricity kaise banti","how is electricity made","how electricity is generated"),
+       "Bijli zyadatar generator se banti hai: paani (dam), bhaap (koyla/gas/nuclear) ya hawa (windmill) ek turbine ghumati hai, aur turbine se juda generator ghoomkar bijli banata hai. Solar panel suraj ki roshni ko seedha bijli me badalta hai."),
+      (("memory tez","memory kaise badhau","yaadash tez","memory strong"),
+       "Yaadash badhane ke pakke tareeke: samajh kar padho, aaj padha kal phir 3 din phir 7 din baad revise karo, book band karke khud ko test karo, neend poori lo, aur phone door rakhkar ek time par ek hi cheez padho."),
+    ]
+    for keys,ans in gk:
+        if any(k in q for k in keys): return ans
+    # Writing tasks delivered, not refused
+    if "leave application" in q or "chhutti ke liye application" in q or "leave letter" in q:
+        return ("Here is a ready leave application - just fill the blanks:\n\n"
+                "To,\nThe Principal,\n[School Name], [City]\n\nSubject: Application for leave\n\n"
+                "Respected Sir/Madam,\nI am [Your Name], a student of Class [X]-[Section]. "
+                "I will not be able to attend school from [start date] to [end date] due to [reason - fever/family work]. "
+                "Kindly grant me leave for these days. I will complete all the missed work after returning.\n\n"
+                "Thank you.\nYours obediently,\n[Your Name]\nClass [X]-[Section], Roll No. [ ]")
+    m=re.search(r"(?:short story|kahani|story)\s+(?:about|on|par)?\s*(?:a\s+|an\s+|ek\s+)?(.+)",q)
+    if m and any(w in q for w in ("story","kahani")):
+        hero=m.group(1).strip(" .") or "a brave friend"
+        return (f"Here is a short story about {hero}:\n"
+                f"Once, {hero} lived in a small village near a river. One stormy night, the river rose and a little bird was trapped on a rock in the middle. "
+                "Everyone was afraid, but our hero tied a rope to a tree, stepped carefully from stone to stone, and brought the bird safely to shore. "
+                "The village cheered. From that day, everyone knew that courage is not the absence of fear - it is helping others even when you are afraid. The End.")
+    # Everyday how-to / troubleshooting
+    howto=[
+      (("handwriting","likhai sudhar","writing improve"),
+       "Handwriting sudharne ka tareeka: roz 10 minute dheere-dheere likho, jaldi bilkul mat karo. Pen halka pakdo, akshar ek size ke rakho, shabdon ke beech barabar jagah chhodo, aur line par likho. Ek page roz copy-writing karo - 3-4 hafte me saaf farak dikhega." if hing else "Improve handwriting by writing slowly for 10 minutes daily: hold the pen lightly, keep letters one size, leave even spaces between words, and write on the line. One page of copy-writing a day shows a clear difference in 3-4 weeks."),
+      (("time management","samay ka prabandh","exam me time"),
+       "Exam me time management: pehle poora paper 5 minute padho, aasan sawal pehle karo, har sawal ko uske marks ke hisaab se time do (jaise 1 mark = lagbhag 1.5 minute), atke sawal ko mark karke aage badho, aur aakhri 10 minute sirf revision ke liye rakho. Ghadi har 30 minute me ek baar dekho, baar-baar nahi."),
+      (("resume","cv kaise","cv banau"),
+       "Fresher resume ek page ka rakho: upar naam, phone, email, sheher. Phir chhoti si summary (2 line), education, skills (jo sach me aati hain), projects/internship (kya banaya, kya seekha), aur achievements. Har point me number dalo jahan ho sake, jaise '3 project banaye'. Photo, umar, poora pata mat dalo. PDF bhejo, naam aisa rakho: TumharaNaam_Resume.pdf. Batao kis job ke liye hai, main points likh dunga."),
+      (("kharcha kam","kharch kam","paise kaise bachau","budget kaise","student budget","budget for a student","mahine ka kharcha"),
+       "Kharcha kam karne ka simple plan: pehle ek hafte har kharcha likho, pata chalega paisa kahan jata hai. Phir 50/30/20 rule: 50% zaroorat, 30% shauk, 20% bachat pehle din alag rakho. Bahar ka khana hafte me 1 baar, subscriptions check karo, aur kharidne se pehle 1 din ruko - aadhi cheezein khud cancel ho jati hain. Student ho to khana, travel aur recharge ka mahine ka fixed budget bana lo." if hing else "To spend less: track every expense for a week, then use 50/30/20 - 50% needs, 30% wants, 20% savings moved on day one. Eat out once a week, audit subscriptions, and wait one day before any purchase."),
+      (("wifi slow","wi-fi slow","internet slow","net slow"),
+       "WiFi slow ho to ye karo: 1) Router band karke 30 second baad chalao. 2) Router ke paas baithkar test karo - paas tez hai to deewar/distance ka issue hai, router unchi khuli jagah rakho. 3) Ek saath download/streaming band karo. 4) 5 GHz band use karo paas ke liye, 2.4 GHz door ke liye. 5) Phir bhi slow ho to speed test karke provider ko screenshot bhejo."),
+      (("battery jaldi","battery khatam","battery drain","battery backup"),
+       "Phone ki battery jaldi khatam ho to: brightness auto rakho, background apps band karo, location/Bluetooth band rakho jab kaam na ho, battery settings me dekho kaunsi app sabse zyada kha rahi hai use restrict karo, aur 20% se neeche baar-baar mat le jao. Battery purani (2-3 saal) ho gayi ho to badalna hi asli ilaaj hai."),
+      (("revision plan","revision routine","revision schedule"),
+       None),
+    ]
+    for keys,ans in howto:
+        if ans and any(k in q for k in keys): return ans
+    if any(k in q for k in ("revision plan","revision routine")):
+        ctx=_parse_study_context(q)
+        ctx.setdefault("days",7)
+        return _study_routine(ctx)
+    # Code basics in Hinglish/English
+    if "reverse" in q and "list" in q:
+        return ("Python me list reverse karne ke 3 tareeke:\n"
+                "nums = [1, 2, 3]\nprint(nums[::-1])        # [3, 2, 1] nayi list\n"
+                "nums.reverse()           # wahi list ulta ho jayegi\n"
+                "print(list(reversed(nums)))  # iterator se nayi list") if hing else ("Reverse a Python list three ways:\nnums = [1, 2, 3]\nprint(nums[::-1])  # new list\nnums.reverse()  # in place\nprint(list(reversed(nums)))")
+    if "function" in q and ("javascript" in q or "js " in q):
+        return ("JavaScript me function ek reusable kaam ka dabba hai - ek baar likho, baar-baar chalao:\n"
+                "function namaste(naam) {\n  return 'Namaste ' + naam;\n}\n"
+                "console.log(namaste('Srijeet'));  // Namaste Srijeet\n"
+                "Arrow wala chhota roop: const jod = (a, b) => a + b;") if hing else ("A JavaScript function is a reusable block of work:\nfunction greet(name) { return 'Hello ' + name; }\nconsole.log(greet('Srijeet'));\nShort arrow form: const add = (a, b) => a + b;")
+    if "database" in q and hing:
+        return "Database data ko sajakar rakhne ki jagah hai, jahan se sawal poochhkar jawab nikal sakte ho. Example: students ki table me naam aur marks rakho, phir SQL se poochho - SELECT naam FROM students WHERE marks > 90. Phone ki gallery, bank ka record, sab database hi hai."
+    if ("ai kya" in q or "artificial intelligence kya" in q) and hing:
+        return "AI matlab computer ko aisi samajh dena ki woh bhasha, photo ya faisle jaise insaani kaam kar sake. Machine learning uska ek tareeka hai: model examples se pattern seekhta hai. Odin bhi tumhare PC par chalne wala ek chhota local AI hai."
+    if q.strip() in ("what is gdp","gdp") or ("gdp" in q and not hing):
+        return "GDP (Gross Domestic Product) is the total value of all goods and services produced in a country in one year. Rising GDP usually means the economy is growing - people are earning and spending more."
+    # Simple phrase translation (common phrases, honest limits beyond that)
+    phrases={"i am going to school":"Main school ja raha hu.","thank you very much":"Bahut bahut dhanyavaad.",
+             "how are you":"Tum kaise ho?","what is your name":"Tumhara naam kya hai?",
+             "i love india":"Mujhe Bharat se pyaar hai.","good morning":"Suprabhat / Good morning.",
+             "see you tomorrow":"Kal milte hain.","i am hungry":"Mujhe bhookh lagi hai."}
+    for en,hi in phrases.items():
+        if en in q:
+            return f"Hinglish/Hindi me: {hi}"
     return None
 
 def ask(topic, question, voice=False, brief=False, fast=False, history=None):
+    topic = str(topic or "general")
+    question = str(question or "")
     q = question.strip().lower().strip("?!. ").replace(",", "")
     if not q:
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
@@ -4322,7 +4453,7 @@ def main():
     ak = sub.add_parser("api-key", help="create/list/revoke Odin API keys that protect your Odin API"); ak.add_argument("action", choices=["create", "list", "revoke"], nargs="?", default="list"); ak.add_argument("name", nargs="*")
     sub.add_parser("integrate", help="easy integration guide: Python library, API key, MCP, database, deploy")
     bm = sub.add_parser("benchmark", help="quick self-test: random general + Hinglish questions, scored"); bm.add_argument("--topic")
-    hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60)
+    hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
     sdk.add_argument("--write", action="store_true", help="write snippet files (default folder: odin-sdk)")
@@ -4378,6 +4509,11 @@ def cmd_history(args):
         if not text.strip():
             ui_note(f"No QnA sessions found for IP {args.ip} in {log_file}")
             return
+    if getattr(args, "export", ""):
+        out = Path(args.export)
+        out.write_text("# Odin QnA history\n\nExported from " + str(log_file) + " (this PC only).\n\n```text\n" + text + "\n```\n", encoding="utf-8")
+        ui_ok(f"QnA history exported to {out} ({len(text.splitlines())} lines). Keys are never logged, so the file is safe to share.")
+        return
     lines = text.splitlines()
     n = getattr(args, "lines", 60) or 60
     ui_heading(f"QnA history - {log_file}")
@@ -4406,6 +4542,12 @@ def cmd_benchmark(args):
         ("dollar ka rate kya hai", ("rate",)),
         ("memory badhane ke tips", ("yaad",)),
         ("pehle PM kaun the", ("nehru",)),
+        ("convert 5 km to miles", ("3.107",)),
+        ("45 ka 20 percent kitna", ("9",)),
+        ("Japan ki rajdhani kya hai", ("tokyo",)),
+        ("resume kaise banau fresher ke liye", ("resume",)),
+        ("wifi slow hai kya karu", ("router",)),
+        ("Python me list reverse kaise karein", ("reverse",)),
     ]
     ui_heading(f"Odin benchmark - {topic}")
     passed = 0
@@ -5615,6 +5757,7 @@ def show_help():
         c("odin benchmark", "quick self-test: random questions, scored"),
         c("odin history", "QnA log on this PC, by session/IP"),
         c("odin history --ip ADDRESS", "QnA sessions from one visitor IP"),
+        c("odin history --export FILE.md", "save QnA log as a Markdown file"),
         c("odin share --public", "public link anywhere (auto tunnel, nothing to install)"),
         c("odin share --port 9000", "share on a different port"),
         c("odin serve", "local API for your frontend (POST /ask)"),
