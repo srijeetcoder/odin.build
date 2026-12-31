@@ -56,7 +56,10 @@ odin                    # main menu
 odin --help             # all commands
 odin --version          # show version
 odin system             # system info + recommended model
-odin ask "question"     # ask your local AI
+odin ask "question"     # ask your local AI (web search + scraping built in)
+odin web "latest news"  # search web + scrape pages, cited sources
+odin scrape https://example.com  # scrape one public page safely
+odin ask --no-web "q"   # offline only, never search the web
 odin rag add notes.pdf  # add documents to your topic
 odin fine-tune          # automatic Colab / Drive / Kaggle GPU fine-tuning
 odin kaggle             # guided Kaggle sign-in, phone verification + API token
@@ -111,6 +114,25 @@ travels in the link path (`/k/<key>`), not a query string, so tunnels
 or browsers stripping `?k=` cannot break it; the page footer shows the
 Odin version/build stamp and is served no-cache, so a stale tab is easy
 to spot - always open the newest link after updating.
+
+## Internet power: web search + scraping
+
+Every Odin AI - terminal chat, share link, HTTP API, Python library,
+MCP and voice - can search the web and scrape public pages. Ask for
+recent/external facts ("latest news about...", "today's gold price",
+"search the web for...") or paste a public URL, and Odin searches
+(DuckDuckGo/Brave + Wikipedia, no API key), scrapes the top public
+pages, and answers with numbered citations and a Sources list.
+Unknown factual questions also fall back to a web search before giving
+up. Safety: only public http/https pages - localhost, LAN/private IPs
+and credentials-in-URL are refused (so a share-link visitor cannot make
+your PC scrape your home network), page size/time/redirects are
+capped, robots.txt disallow is respected, and results are cached.
+Offline or blocked search falls back to the local answer. Force it
+with `odin web "query"` / `odin ask --web "..."`, disable it with
+`odin ask --no-web "..."`, `ODIN_WEB=0`, or `"web": false` in the API.
+Note: when web search runs, the question text is sent to the search
+engine - the model and your documents stay on this PC.
 
 ## Voice chat
 
@@ -249,7 +271,7 @@ Production refuses to start without `ODIN_API_KEY` and binds
 
 - Topic knowledge comes from generated/fetched documents and RAG. LoRA fine-tuning teaches style and behaviour on a GPU.
 - First token on a weak i3: roughly 0.5-2 s with RAG context. Full answer takes seconds.
-- Teacher APIs (Gemini/Groq) are only for automated training. The final AI runs offline, no API key needed.
+- Teacher APIs (Gemini/Groq) are only for automated training. The final AI runs offline, no API key needed; web search/scraping is an optional tool for recent facts (disable with ODIN_WEB=0).
 
 ## License
 

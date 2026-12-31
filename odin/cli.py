@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Odin - build your own local AI from the terminal. No GPU, no API key required."""
-import argparse, hashlib, html, json, time, math, os, platform, re, secrets, shlex, shutil, socket, sqlite3, subprocess, sys, tempfile, textwrap, urllib.parse, urllib.request
+import argparse, hashlib, html, ipaddress, json, time, math, os, platform, re, secrets, shlex, shutil, socket, sqlite3, subprocess, sys, tempfile, textwrap, urllib.parse, urllib.request
 from datetime import datetime, timezone
 import threading
 from collections import Counter
@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "share-key-3"  # visible stamp: proves which build served a page
+BUILD = "web-search-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -577,7 +577,9 @@ def _rag_answer(topic, question, hits):
         return ""
     scored = []
     for h in hits:
-        for sent in re.split(r"(?<=[.!?])\s+", h["text"].replace("\n", " ")):
+        clean_text = re.sub(r"(?i)\[(auto-training|training|rag|document|chunk)[^\]]*\]", " ", h["text"])
+        clean_text = clean_text.replace("**", " ")
+        for sent in re.split(r"(?<=[.!?])\s+", clean_text.replace("\n", " ")):
             sent = sent.strip()
             if len(sent) < 25:
                 continue
@@ -868,7 +870,7 @@ def _core_prompt(topic, question, context, history, fast=False, voice=False, bri
             "plan, list, explanation, questions or writing, deliver it now with sensible assumptions - "
             "never stall, never ask for details you can reasonably assume, never refuse. Use the "
             "conversation context for follow-ups. Use the documents below if relevant, otherwise your "
-            "own general knowledge. Output ONLY the final answer: no reasoning, no meta-talk about the "
+            "own general knowledge. You can search the web and scrape public pages when a question needs recent/external facts, citing sources. Output ONLY the final answer: no reasoning, no meta-talk about the "
             "user/instructions/language, no echoing the question, no 'Answer:' label, never start with 'No'. "
             f"Length: {length}. Always finish your last sentence.{retry}\n\n"
             f"{_history_text(history)}"
@@ -882,6 +884,22 @@ _SYLLABUS = {
         "Permutations and Combinations", "Binomial Theorem", "Sequences and Series",
         "Straight Lines", "Conic Sections", "Introduction to Three Dimensional Geometry",
         "Limits and Derivatives", "Statistics", "Probability"],
+}
+_CHAPTER_DETAILS = {
+    "Sets": "set notation, types of sets, subsets, union/intersection, Venn diagrams",
+    "Relations and Functions": "domain, range, types of relations/functions, graphs",
+    "Trigonometric Functions": "identities, standard angles, trigonometric equations, graphs",
+    "Complex Numbers and Quadratic Equations": "modulus, argument, conjugate, roots of quadratics",
+    "Linear Inequalities": "solving inequalities, number-line and graphical solutions",
+    "Permutations and Combinations": "nPr, nCr, arrangement vs selection word problems",
+    "Binomial Theorem": "general term, middle term, binomial coefficients",
+    "Sequences and Series": "AP/GP nth term and sums, special series",
+    "Straight Lines": "slope, distance, section formula, angle between lines",
+    "Conic Sections": "circle, parabola, ellipse, hyperbola - standard forms and foci",
+    "Introduction to Three Dimensional Geometry": "distance formula, section formula, coordinates in space",
+    "Limits and Derivatives": "standard limits, first principle, product/quotient/chain rules",
+    "Statistics": "mean, variance, standard deviation numericals",
+    "Probability": "sample space, events, addition rule, exhaustive/mutually exclusive events",
 }
 _ROUTINE_CONTEXT = {}
 def _parse_study_context(q, history=None):
@@ -921,6 +939,7 @@ def _study_routine(ctx, hinglish=True):
     days = ctx.get("days", 2); ready = ctx.get("ready")
     subject = ctx.get("subject", "exam"); cls = ctx.get("class", "")
     board = ctx.get("board", "")
+    chapters_en = _SYLLABUS.get((cls, subject.lower()))
     if not hinglish:
         label = " ".join(x for x in ((f"Class {cls}" if cls else ""), board,
                                      subject if subject != "exam" else "") if x)
@@ -928,26 +947,72 @@ def _study_routine(ctx, hinglish=True):
                  "Rule: study in 50-minute blocks with a 10-minute break. Phone in another room. "
                  "For every chapter: notes/formulas first, then solved examples, then 5-8 practice questions. "
                  "Mark what you get stuck on and move ahead - do not burn time on one question.", ""]
-        for d in range(1, days + 1):
-            lines.append(f"DAY {d}" + (" - full revision + mock test:" if d == days and days > 1 else ":"))
-            if d == days and days > 1:
-                lines += ["7:00-8:00  Final formula/notes revision",
-                          "8:30-11:30 Full mock paper in exam conditions",
-                          "12:00-1:00 Lunch + rest",
-                          "1:00-2:00  Check the mock; write the correct method for every mistake",
-                          "2:30-4:00  Weak topics only",
-                          "5:00-6:00  Final revision of important questions",
-                          "7:00-8:00  Light revision, bag ready, sleep early", ""]
-            else:
-                lines += ["7:00-8:00  Formula/notes revision",
-                          "8:30-10:00  Highest-scoring chapter - concepts + examples",
-                          "10:30-12:00 Second important chapter + practice questions",
-                          "12:00-1:00  Lunch + rest",
-                          "1:00-2:30  Third chapter + previous-year questions",
-                          "3:00-4:30  Weak-topic practice",
-                          "5:00-6:00  Mixed questions with a timer",
-                          "7:00-8:00  Mistake list + revision of the day",
-                          "8:30-9:00  Look at tomorrow's plan, then sleep", ""]
+        if chapters_en and days == 2:
+            lines += [
+                "DAY 1 - high-scoring chapters first, with chapter names:",
+                "7:00-8:00  Formula sheet: write every chapter's formulas in one place",
+                "8:00-9:00  Sets + Relations and Functions (notation, domain-range, graphs)",
+                "9:30-10:30 Trigonometric Functions (identities, standard angles, equations)",
+                "11:00-12:00 Complex Numbers and Quadratic Equations (modulus, argument, roots)",
+                "12:00-1:00 Lunch + rest",
+                "1:00-2:00  Linear Inequalities + Permutations and Combinations (nCr/nPr practice)",
+                "2:30-3:30  Binomial Theorem (general/middle term) + Sequences and Series (AP/GP sums)",
+                "4:00-5:00  Straight Lines (slope, distance, angle between lines)",
+                "5:30-6:30  Conic Sections (circle, parabola, ellipse, hyperbola - standard forms)",
+                "7:00-8:00  Dinner + walk",
+                "8:00-9:00  15 mixed questions from today's chapters, with a timer",
+                "9:00-9:30  Mistake list, revise the formula sheet, then sleep", "",
+                "DAY 2 - remaining chapters + full revision + mock test:",
+                "7:00-8:00  Limits and Derivatives (standard limits, product/quotient rule practice)",
+                "8:30-9:30  Statistics (mean, variance, standard deviation numericals)",
+                "10:00-11:00 Probability (sample space, events, addition rule)",
+                "11:30-12:00 Introduction to Three Dimensional Geometry (distance, section formula)",
+                "12:00-1:00 Lunch + rest",
+                "1:00-3:00  Full mock paper in exam conditions, without stopping",
+                "3:30-4:30  Check the mock; write the correct method for every mistake",
+                "5:00-6:00  Weak chapters again - only the ones that stuck in the mock",
+                "6:30-7:30  Final revision: formula sheet + important theorems/graphs",
+                "8:00-9:00  Light revision, bag ready, sleep early", ""]
+        else:
+            # Any subject/class/days: spread known chapters (if any) over the
+            # study blocks instead of vague "highest-scoring chapter" labels.
+            blocks = ["8:30-10:00", "10:30-12:00", "1:00-2:30", "3:00-4:30", "5:00-6:00"]
+            ch = list(chapters_en or [])
+            per = max(1, -(-len(ch) // max(1, days - 1))) if ch and days > 1 else len(ch)
+            idx = 0
+            for d in range(1, days + 1):
+                lines.append(f"DAY {d}" + (" - full revision + mock test:" if d == days and days > 1 else ":"))
+                if d == days and days > 1:
+                    lines += ["7:00-8:00  Final formula/notes revision",
+                              "8:30-11:30 Full mock paper in exam conditions",
+                              "12:00-1:00 Lunch + rest",
+                              "1:00-2:00  Check the mock; write the correct method for every mistake",
+                              "2:30-4:00  Weak topics only",
+                              "5:00-6:00  Final revision of important questions",
+                              "7:00-8:00  Light revision, bag ready, sleep early", ""]
+                else:
+                    lines.append("7:00-8:00  Formula/notes revision")
+                    todays = ch[idx:idx + per] if ch else []
+                    idx += per
+                    if todays:
+                        slots = [todays[i::len(blocks)] for i in range(min(len(blocks), len(todays)))]
+                        for slot, group in zip(blocks, slots):
+                            if group:
+                                lines.append(f"{slot} " + " + ".join(group) + " - concepts, examples, practice")
+                    else:
+                        lines += ["8:30-10:00  Highest-scoring chapter - concepts + examples",
+                                  "10:30-12:00 Second important chapter + practice questions",
+                                  "1:00-2:30  Third chapter + previous-year questions",
+                                  "3:00-4:30  Weak-topic practice",
+                                  "5:00-6:00  Mixed questions with a timer"]
+                    lines += ["12:00-1:00 Lunch + rest (fit it between blocks)",
+                              "7:00-8:00  Mistake list + revision of the day",
+                              "8:30-9:00  Look at tomorrow's plan, then sleep", ""]
+        if ctx.get("elaborate") and chapters_en:
+            lines += ["", "Chapter names elaborated - what to revise in each chapter:"]
+            for i, name in enumerate(chapters_en, 1):
+                detail = _CHAPTER_DETAILS.get(name, "definitions, formulas, NCERT examples, PYQ-style practice")
+                lines.append(f"{i}. {name} - {detail}.")
         lines.append("On the exam morning, do not study anything new - only notes/formulas and your mistake list. "
                      "Tell me your weakest chapter and we will practise that first.")
         return "\n".join(lines)
@@ -994,6 +1059,10 @@ def _study_routine(ctx, hinglish=True):
             f"Tum {ready if ready is not None else 50}% ready ho - ye routine usi ko pakka karke bache hue marks "
             "scoring chapters se nikalne ke liye hai. Ek block miss ho jaye to ghabrana mat, agle block se shuru karo. "
             "Batao, kaunsa chapter sabse weak hai? Usi ke practice questions deta hu."]
+        if ctx.get("elaborate"):
+            lines += ["", "Chapter names elaborated - har chapter me kya revise karna hai:"]
+            for i, name in enumerate(chapters, 1):
+                lines.append(f"{i}. {name} - {_CHAPTER_DETAILS.get(name, 'definitions, formulas, NCERT examples, PYQ practice')}.")
         return "\n".join(lines)
     # Generic planner for any subject/class/days.
     per_day = ["7:00-8:00  Formula/notes revision", "8:30-10:00  Sabse scoring chapter - concepts + examples",
@@ -1019,12 +1088,20 @@ def _study_routine(ctx, hinglish=True):
 
 def _routine_answer(topic, q, history=None):
     """Study-routine requests (incl. follow-ups) get a real timetable.
+    Follow-ups like 'write the chapter names' / 'elaborate the chapters'
+    reuse the routine context from history instead of falling into RAG.
     Returns None for non-routine messages."""
-    if not re.search(r"\b(routine|timetable|time table|study plan|padhai ka plan|schedule)\b", q):
+    wants_routine = bool(re.search(r"\b(routine|timetable|time table|study plan|padhai ka plan|schedule)\b", q))
+    wants_chapters = bool(re.search(r"(chapter names?|elaborate|chapters? (bhi|names?|likho|batao)|naam likho)", q))
+    hist_text = " ".join(str(h.get("question", "") if isinstance(h, dict) else h[0]) for h in (history or []))
+    if not wants_routine and not (wants_chapters and (_ROUTINE_CONTEXT.get(topic) or
+            re.search(r"\b(routine|timetable|study plan|schedule|maths|physics|chemistry|biology)\b", hist_text.lower()))):
         return None
     ctx = _parse_study_context(q, history)
     stored = _ROUTINE_CONTEXT.get(topic, {})
     merged = {**stored, **ctx}
+    if wants_chapters:
+        merged["elaborate"] = True
     if not merged:
         merged = {"days": 2}
     _ROUTINE_CONTEXT[topic] = merged
@@ -1033,6 +1110,315 @@ def _routine_answer(topic, q, history=None):
         last_q = str(history[-1].get("question", "") if isinstance(history[-1], dict) else history[-1][0])
         hing = _looks_hinglish(last_q) and len(q.split()) <= 8
     return _study_routine(merged, hinglish=hing)
+
+# --- Internet power for every AI: web search + safe scraping --------------
+# Every Odin AI (chat, share link, API, library, voice) can search the web
+# and scrape public pages, with sources cited. The local model stays the
+# core; the web is a tool it uses for recent/external facts. Safety:
+# public http/https pages only - localhost, LAN/private/reserved IPs,
+# credentials-in-URL and non-web schemes are refused (SSRF guard, important
+# on share links where a friend's question runs on the owner's PC), page
+# size/time/redirects are capped, robots.txt disallow is respected, and
+# results are cached. Offline or blocked search falls back to the local
+# answer. Disable with ODIN_WEB=0; force per call with web=True.
+_WEB_CACHE = {}
+_WEB_UA = "Odin/0.2 (+local AI web search; contact: owner of this PC)"
+
+def _web_enabled(web=None):
+    if web is not None:
+        return bool(web)
+    return os.environ.get("ODIN_WEB", "1").strip().lower() not in ("0", "off", "no", "false")
+
+def _public_url_ok(url):
+    """SSRF guard: only public http/https URLs may be scraped."""
+    try:
+        u = urllib.parse.urlparse(str(url or "").strip())
+        if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
+            return False
+        host = u.hostname.lower().rstrip(".")
+        if host in ("localhost",) or host.endswith((".local", ".internal", ".lan", ".home")):
+            return False
+        try:
+            infos = socket.getaddrinfo(host, u.port or (443 if u.scheme == "https" else 80),
+                                       proto=socket.IPPROTO_TCP)
+        except Exception:
+            return False
+        if not infos:
+            return False
+        try:
+            ipaddress.ip_address(host); host_is_ip = True
+        except ValueError:
+            host_is_ip = False
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            # Some networks/proxies use fake-IP DNS in 198.18.0.0/15 for
+            # public domains; that range is not a LAN. A domain resolving
+            # there is fine, a literal private/LAN address never is.
+            if not host_is_ip and ip in ipaddress.ip_network("198.18.0.0/15"):
+                continue
+            if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                    or ip.is_multicast or ip.is_unspecified):
+                return False
+        return True
+    except Exception:
+        return False
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _public_url_ok(newurl):
+            raise urllib.error.URLError("redirect to a non-public address refused")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+def _robots_ok(url):
+    try:
+        import urllib.robotparser
+        u = urllib.parse.urlparse(url)
+        rp = urllib.robotparser.RobotFileParser()
+        rp.set_url(f"{u.scheme}://{u.netloc}/robots.txt")
+        req = urllib.request.Request(rp.url, headers={"user-agent": _WEB_UA})
+        rp.parse(urllib.request.urlopen(req, timeout=3).read(200_000).decode("utf-8", "ignore").splitlines())
+        return rp.can_fetch("Odin", url) and rp.can_fetch("*", url)
+    except Exception:
+        return True  # no readable robots.txt: proceed politely, capped
+
+def _html_to_text(page):
+    page = re.sub(r"(?is)<(script|style|noscript|svg|header|footer|nav|aside|form|iframe)[^>]*>.*?</\1>", " ", page)
+    title_m = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
+    title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", title_m.group(1)))).strip() if title_m else ""
+    blocks = []
+    for m in re.finditer(r"(?is)<(h1|h2|h3|p|li)[^>]*>(.*?)</\1>", page):
+        text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", m.group(2)))).strip()
+        if len(text) >= 40:
+            blocks.append(text)
+    if not blocks:
+        text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page))).strip()
+        blocks = [text] if text else []
+    return title, blocks
+
+def scrape_page(url, timeout=8):
+    """Scrape one public page safely. Returns {title,url,blocks} or None."""
+    url = str(url or "").strip().rstrip(").,]")
+    if not _public_url_ok(url) or not _robots_ok(url):
+        return None
+    cached = _WEB_CACHE.get(("page", url))
+    if cached and time.time() - cached[0] < 900:
+        return cached[1]
+    try:
+        opener = urllib.request.build_opener(_SafeRedirect())
+        req = urllib.request.Request(url, headers={"user-agent": _WEB_UA,
+                                                    "accept": "text/html,text/plain;q=0.8"})
+        with opener.open(req, timeout=timeout) as resp:
+            final = resp.geturl()
+            if not _public_url_ok(final):
+                return None
+            ctype = (resp.headers.get("content-type") or "").lower()
+            if ctype and not any(t in ctype for t in ("text/html", "text/plain", "application/xhtml")):
+                return None
+            raw = resp.read(1_500_001)
+            if len(raw) > 1_500_000:
+                raw = raw[:1_500_000]
+            charset = resp.headers.get_content_charset() or "utf-8"
+        page = raw.decode(charset, "ignore")
+        title, blocks = _html_to_text(page) if "<" in page[:2000] else ("", [page])
+        blocks = [b for b in blocks if not re.search(
+            r"(?i)cookie|subscribe|sign up|advertisement|privacy policy|terms of (use|service)", b)][:60]
+        if not blocks:
+            return None
+        out = {"title": title or urllib.parse.urlparse(final).netloc, "url": final, "blocks": blocks}
+        _WEB_CACHE[("page", url)] = (time.time(), out)
+        return out
+    except Exception:
+        return None
+
+def _relevant_sentences(blocks, query, limit=3):
+    stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where",
+            "which","who","please","tell","me","about","kya","hai","kaise","kyun","batao","samjhao",
+            "search","web","internet","online","latest","recent","current","today","news"}
+    qwords = {w for w in re.findall(r"[a-z0-9]+", str(query).lower()) if w not in stop and len(w) > 2}
+    scored = []
+    for order, block in enumerate(blocks):
+        for sent in re.split(r"(?<=[.!?])\s+", str(block).replace("\n", " ")):
+            sent = re.sub(r"\[\s*\d+\s*\]", "", sent)
+            sent = re.sub(r"\s+", " ", sent).strip(" -*•")
+            if not (40 <= len(sent) <= 340):
+                continue
+            if re.search(r"<[a-z/]|xmlns|class=|src=|href=|viewBox|fill-rule", sent):
+                continue
+            if sent.endswith("?") or re.search(r"(?i)jump to content|skip to main|disambiguation|from wikipedia, the free", sent):
+                continue
+            words = set(re.findall(r"[a-z0-9]+", sent.lower()))
+            score = len(qwords & words)
+            if qwords and score == 0:
+                continue
+            scored.append((score * 100 - order, -len(sent), sent))
+    out, seen = [], set()
+    for _score, _neg, sent in sorted(scored, reverse=True):
+        key = sent.lower()[:80]
+        if key in seen:
+            continue
+        seen.add(key); out.append(sent)
+        if len(out) >= limit:
+            break
+    return out
+
+def _wiki_search(query, limit=3):
+    out = []
+    try:
+        url = ("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json"
+               f"&srlimit={limit}&srsearch={urllib.parse.quote(query)}")
+        req = urllib.request.Request(url, headers={"user-agent": _WEB_UA})
+        d = json.load(urllib.request.urlopen(req, timeout=8))
+        for hit in d.get("query", {}).get("search", []):
+            title = hit.get("title", "")
+            if not title:
+                continue
+            snippet = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", hit.get("snippet", "")))).strip()
+            out.append((f"Wikipedia: {title}",
+                        "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_")),
+                        snippet))
+    except Exception:
+        pass
+    return out
+
+def web_search(query, limit=5):
+    """Search the web (DuckDuckGo/Brave + Wikipedia). [(title,url,snippet)]"""
+    query = re.sub(r"\s+", " ", str(query or "")).strip()[:300]
+    if not query:
+        return []
+    cached = _WEB_CACHE.get(("search", query.lower()))
+    if cached and time.time() - cached[0] < 600:
+        return cached[1]
+    results, seen = [], set()
+    try:
+        for title, url, snippet in _web_search(query, limit=limit, timeout=8):
+            if url.lower() not in seen:
+                seen.add(url.lower()); results.append((title, url, snippet))
+    except Exception:
+        pass
+    for title, url, snippet in _wiki_search(query, limit=3):
+        if url.lower() not in seen and len(results) < limit + 2:
+            seen.add(url.lower()); results.append((title, url, snippet))
+    cleaned = []
+    for title, url, snippet in results:
+        title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", title))).strip()[:160]
+        snippet = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", snippet or ""))).strip()[:400]
+        if re.search(r"xmlns|class=|src=|viewBox", snippet):
+            snippet = ""
+        if title and url.startswith("http"):
+            cleaned.append((title, url, snippet))
+    _WEB_CACHE[("search", query.lower())] = (time.time(), cleaned)
+    return cleaned
+
+def _clean_search_query(q):
+    query = re.sub(r"(?i)\b(search( the)? (web|internet|online)( for)?|web search|internet (pe|par|mein|me) (dekho|search karo|dhoondho)|online (dekho|check karo|search karo)|google (karo|par dekho)|source(s)? ke saath|with sources?|cite sources?)\b", " ", str(q or ""))
+    return re.sub(r"\s+", " ", query).strip(" ?!.") or str(q or "").strip()
+
+def _web_answer(question, hinglish=False):
+    """Search + scrape top public pages, answer with citations.
+    Returns '' when offline/blocked so callers fall back locally."""
+    query = _clean_search_query(question)
+    results = web_search(query, limit=5)
+    if not results:
+        return ""
+    sources, facts = [], []
+    for title, url, snippet in results[:4]:
+        page = scrape_page(url) if len(sources) < 3 else None
+        sentences = _relevant_sentences(page["blocks"], query, limit=2) if page else []
+        if not sentences and snippet:
+            sentences = _relevant_sentences([snippet], query, limit=1)
+            if not sentences and snippet and not re.search(r"<[a-z/]|xmlns|class=|src=|viewBox", snippet):
+                sentences = [snippet[:300]]
+        if not sentences:
+            continue
+        sources.append((title, url))
+        n = len(sources)
+        for sent in sentences[:2]:
+            if sent.lower()[:80] not in {f.lower()[:80] for f in facts}:
+                facts.append(f"{sent} [{n}]")
+        if len(facts) >= 4:
+            break
+    if not facts or not sources:
+        return ""
+    intro = ("Internet par search karke jo mila, sources ke saath:\n" if hinglish
+             else "Here is what I found on the web, with sources:\n")
+    src_label = "Sources:" if not hinglish else "Sources (yahi pages padhe hain):"
+    src_lines = "\n".join(f"[{i}] {title} - {url}" for i, (title, url) in enumerate(sources, 1))
+    return intro + "\n".join(f"- {f}" for f in facts[:4]) + f"\n\n{src_label}\n{src_lines}"
+
+def _scrape_answer(question, hinglish=False):
+    m = re.search(r"https?://[^\s)>\]]+", str(question or ""))
+    if not m:
+        return ""
+    url = m.group(0).rstrip(".,")
+    page = scrape_page(url)
+    if not page:
+        return ("Us page ko main surakshit tareeke se nahi padh paya - woh private/local address, "
+                "robots.txt se blocked, ya offline ho sakta hai. Sirf public pages scrape karta hu."
+                if hinglish else
+                "I could not safely scrape that page - it may be a private/local address, "
+                "blocked by robots.txt, or offline. I only scrape public pages.")
+    if re.search(r"(?i)\b(summar|overview|about this page|page me kya)\b", str(question)):
+        sentences = _relevant_sentences(page["blocks"][:12], page["title"], limit=4)
+    else:
+        sentences = _relevant_sentences(page["blocks"], _clean_search_query(question), limit=4)
+    if not sentences:
+        sentences = [b[:300] for b in page["blocks"][:3]]
+    intro = f"Page padha: {page['title']}\n" if hinglish else f"I read the page: {page['title']}\n"
+    return intro + "\n".join(f"- {s} [1]" for s in sentences) + f"\n\nSources:\n[1] {page['title']} - {page['url']}"
+
+def _wants_web(q):
+    """Explicit search/scrape or recent-data questions use the internet."""
+    if re.search(r"https?://", q):
+        return True
+    return bool(re.search(
+        r"\b(search|google|internet|web search|scrape|browse|latest|recent|today|current (news|price|rate|affairs|score)|"
+        r"news|price|rate|weather|score|live|aaj|abhi|taaza|khabar|daam|mausam|"
+        r"202[5-9]|203\d)\b", q))
+
+def _ai_models_answer(q):
+    """Honest deterministic answers about Claude/ChatGPT/Gemini - the small
+    local model must never invent who made them or crown a fake winner."""
+    hing = _looks_hinglish(q) or any(w in q for w in ("kya hai", "kaun", "batao", "samjhao"))
+    has_claude = "claude" in q
+    has_chatgpt = "chatgpt" in q or "chat gpt" in q
+    has_gemini = "gemini" in q
+    if has_claude and has_chatgpt and re.search(r"\b(better|best|vs|versus|noob|pro|kaun|kya|compare|fark|difference)\b", q):
+        if hing:
+            return ("Sach ye hai ki dono me se koi har kaam me best nahi hai, aur koi noob bhi nahi hai. "
+                    "Claude (Anthropic ka model) lambe documents, careful likhne aur coding me bahut strong mana jata hai. "
+                    "ChatGPT (OpenAI ka model) general sawalon, tools, voice/image features aur bade ecosystem me strong hai. "
+                    "Kaunsa better lagega ye kaam par hai: lamba code/document ho to Claude aksar pasand aata hai, "
+                    "roz ke mixed kaam aur features chahiye to ChatGPT. Dono hi bade cloud models hain; main owner ke PC "
+                    "par chalne wala chhota local AI hu, ek topic par specialized.")
+        return ("Honestly, neither is better at everything, and neither is a 'noob'. "
+                "Claude, made by Anthropic, is known for careful writing, coding and handling long documents. "
+                "ChatGPT, made by OpenAI, is known for broad general ability, tools, voice/image features and a large ecosystem. "
+                "Which feels better depends on the task: long code or documents often favour Claude; everyday mixed tasks "
+                "and features often favour ChatGPT. Both are large cloud models - unlike me, a small local AI running on "
+                "the owner's PC, specialized on one topic.")
+    if has_claude and re.search(r"\b(what|who|kya|kaun|about)\b", q):
+        if hing:
+            return ("Claude Anthropic company ke bade AI models hain - internet par chalne wala cloud AI assistant, "
+                    "likhne, coding, analysis aur sawalon ke jawab ke liye, lambe documents sambhalne me khaas strong. "
+                    "Ye open-source nahi hai. Main usse alag hu: owner ke PC par locally chalne wala chhota model, "
+                    "ek topic par specialized, bina internet ke bhi jawab de sakta hu - aur ab web search karke sources bhi de sakta hu.")
+        return ("Claude is a family of large AI models made by Anthropic - a cloud AI assistant you chat with over "
+                "the internet for writing, coding, analysis and questions, known for careful answers and handling "
+                "long documents. It is not open-source. I am different: a small model running locally on the owner's "
+                "PC, specialized on one topic, able to answer offline - and now able to search the web and cite sources too.")
+    if has_chatgpt and re.search(r"\b(what|who|kya|kaun|about)\b", q):
+        return ("ChatGPT OpenAI ka bada cloud AI assistant hai - sawal, likhna, coding, voice aur image jaise kaam "
+                "internet par karta hai. Main owner ke PC par chalne wala chhota local AI hu, ek topic par specialized."
+                if hing else
+                "ChatGPT is a large cloud AI assistant made by OpenAI, used over the internet for questions, writing, "
+                "coding, voice and image tasks. I am a small local AI running on the owner's PC, specialized on one topic.")
+    if has_gemini and re.search(r"\b(what|who|kya|kaun|about)\b", q):
+        return ("Gemini Google ke bade cloud AI models hain - search, likhne, coding aur multimodal kaam ke liye. "
+                "Odin me Gemini sirf teacher ki tarah training data banane me madad kar sakta hai; core jawab local model deta hai."
+                if hing else
+                "Gemini is Google's family of large cloud AI models for search, writing, coding and multimodal tasks. "
+                "In Odin, Gemini can only help as a teacher making training data; the core answers come from the local model.")
+    return None
 
 # --- QnA log file on the user's PC -------------------------------------------
 # Every share/API question and answer is appended to ~/.odin/logs/qna.log,
@@ -2279,7 +2665,7 @@ def _general_answer(q):
             return f"Hinglish/Hindi me: {hi}"
     return None
 
-def ask(topic, question, voice=False, brief=False, fast=False, history=None):
+def ask(topic, question, voice=False, brief=False, fast=False, history=None, web=None):
     topic = str(topic or "general")
     question = str(question or "")
     q = question.strip().lower().strip("?!. ").replace(",", "")
@@ -2287,6 +2673,16 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None):
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
     if q in {"hi", "hello", "hey", "hii", "hiii", "namaste", "yo", "hello odin", "hi odin", "good morning", "good afternoon", "good evening", "hello how are you", "hi how are you", "how are you"}:
         return ("Hello! I am Odin, running locally on this PC. Ask me anything." if topic in {"general","default",""} else f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}.")
+    _models = _ai_models_answer(q)
+    if _models:
+        return _models
+    if _web_enabled(web) and re.search(r"https?://", question):
+        return _scrape_answer(question, hinglish=_looks_hinglish(q))
+    if web is True or (_web_enabled(web) and _wants_web(q)):
+        _web = _web_answer(question, hinglish=_looks_hinglish(q))
+        if _web:
+            return _web
+        # offline/blocked: fall through to the local answer below
     _complex = _complex_answer(q)
     if _complex:
         return _complex
@@ -2323,7 +2719,7 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None):
         return (f"My name is {_nm}. I am your own AI, built with Odin and running locally on this PC. "
                 "No API key is needed for me to answer; my knowledge comes from my local model and the documents trained into me.")
     if any(p in q for p in ("what can you do", "help me", "your features")):
-        return f"I can answer questions about {topic}, explain concepts with examples, and work fully offline. Add documents with: odin rag add <file>, or connect me to your app with: odin serve."
+        return f"I can answer questions about {topic}, explain concepts with examples, search the web and scrape public pages with cited sources for recent facts, and still work offline when there is no internet. Add documents with: odin rag add <file>, or connect me to your app with: odin serve."
     if fast and (topic, q) in _ASK_CACHE:
         return _ASK_CACHE[(topic, q)]
     m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:%|percent)\s+of\s+([0-9]+(?:\.[0-9]+)?)", q)
@@ -2398,9 +2794,9 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None):
             pass
     hits = rag_search(topic, question, k=2 if fast else 3)
     if fast:  # small context = much faster prompt processing on a 0.6B model
-        context = "\n\n".join(f"[{h['source']}] {h['text'][:600]}" for h in hits)[:1200]
+        context = "\n\n".join(h['text'][:600] for h in hits)[:1200]
     else:
-        context = "\n\n".join(f"[{h['source']}] {h['text']}" for h in hits)
+        context = "\n\n".join(h['text'] for h in hits)
     cfg = load_config()
     model_path = cfg.get("model_path")
     llama = find_llama()
@@ -2454,6 +2850,10 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None):
         return rag
     if general:
         return general
+    if _web_enabled(web) and len(q.split()) >= 3 and re.search(r"[aeiou]", q):
+        _web = _web_answer(question, hinglish=_looks_hinglish(q))
+        if _web:
+            return _web
     if topic in {"general", "default", ""}:
         return ("I do not know that yet - it is outside my built-in knowledge. "
                 "Try a science, maths, history or general-knowledge question, for example: 'What is gravity?' "
@@ -3653,6 +4053,9 @@ def _api_clean(text):
     """
     text = re.sub(r"\033\[[0-9;]*m", "", str(text or ""))
     text = text.replace("> EOF by user", "")
+    # Internal training/RAG labels must never reach the user.
+    text = re.sub(r"(?im)^\s*\[(auto-training|training|rag|document|chunk)[^\]]*\]\s*", "", text)
+    text = re.sub(r"(?m)^\s*\*\*\s*", "", text)
     for tok in ("<|im_end|>", "<|endoftext|>", "<end_of_turn>", "</s>"):
         text = text.split(tok)[0]
     # Rendered thinking block from _clean_answer (header + border lines).
@@ -3998,8 +4401,14 @@ class OdinAI:
         cfg = load_config()
         self.topic = topic or cfg.get("topic", "general")
         self.name = ai_display_name(self.topic)
-    def ask(self, question):
-        return _api_clean(ask(self.topic, str(question)))
+    def ask(self, question, web=None):
+        return _api_clean(ask(self.topic, str(question), web=web))
+    def web_search(self, query, limit=5):
+        """Search the web: [(title, url, snippet)] with sources."""
+        return web_search(str(query), limit=limit)
+    def scrape(self, url):
+        """Scrape one public page safely (private/local URLs refused)."""
+        return scrape_page(str(url))
     def chat(self, messages):
         """OpenAI-style messages list -> answer string (last user message)."""
         for m in reversed(list(messages or [])):
@@ -4032,9 +4441,9 @@ class OdinAI:
                 "knowledge_chunks": len(data.get("chunks", [])), "local": True,
                 "databases": list(_load_databases())}
 
-def ask_ai(question, topic=None):
+def ask_ai(question, topic=None, web=None):
     """One-line library call: from odin import ask_ai; ask_ai('What is physics?')"""
-    return OdinAI(topic).ask(question)
+    return OdinAI(topic).ask(question, web=web)
 
 class OdinClient:
     """Talk to a running/deployed Odin API from Python (stdlib only).
@@ -4058,8 +4467,10 @@ class OdinClient:
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "ignore")
             raise RuntimeError(f"Odin API error {e.code}: {body[:300]}") from None
-    def ask(self, question):
-        return self._call("POST", "/ask", {"question": str(question)}).get("answer", "")
+    def ask(self, question, web=None):
+        payload = {"question": str(question)}
+        if web is not None: payload["web"] = bool(web)
+        return self._call("POST", "/ask", payload).get("answer", "")
     def chat(self, messages, model="odin"):
         data = self._call("POST", "/v1/chat/completions", {"model": model, "messages": messages})
         return data["choices"][0]["message"]["content"]
@@ -4069,8 +4480,12 @@ class OdinClient:
 # --- MCP server (stdio JSON-RPC): Claude Desktop / Cursor / any MCP client ---
 def _mcp_tools():
     return [
-        {"name": "odin_ask", "description": "Ask the user's local Odin AI a question. Answers run on this PC, offline.",
-         "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}, "topic": {"type": "string"}}, "required": ["question"]}},
+        {"name": "odin_ask", "description": "Ask the user's local Odin AI a question. It can search the web and scrape public pages with cited sources for recent/external facts; set web=false to force offline.",
+         "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}, "topic": {"type": "string"}, "web": {"type": "boolean"}}, "required": ["question"]}},
+        {"name": "odin_web_search", "description": "Search the web and return titles, URLs and snippets (sources).",
+         "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+        {"name": "odin_scrape", "description": "Scrape one public web page safely and return its readable text blocks. Private/local URLs are refused.",
+         "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
         {"name": "odin_list_ais", "description": "List the AIs built with Odin on this PC (name, topic, knowledge size).",
          "inputSchema": {"type": "object", "properties": {}}},
         {"name": "odin_search_knowledge", "description": "Search the documents/knowledge trained into an Odin AI (RAG).",
@@ -4084,7 +4499,14 @@ def _mcp_tools():
 def _mcp_call_tool(name, args):
     args = args or {}
     if name == "odin_ask":
-        return OdinAI(args.get("topic") or None).ask(str(args.get("question", "")))
+        web = args.get("web") if isinstance(args.get("web"), bool) else None
+        return OdinAI(args.get("topic") or None).ask(str(args.get("question", "")), web=web)
+    if name == "odin_web_search":
+        return json.dumps([{"title": t, "url": u, "snippet": sn}
+                           for t, u, sn in web_search(str(args.get("query", "")))], indent=2)
+    if name == "odin_scrape":
+        page = scrape_page(str(args.get("url", "")))
+        return json.dumps(page, indent=2) if page else "Could not safely scrape that page (private/local, robots-blocked, or offline)."
     if name == "odin_list_ais":
         topics = sorted(d.name for d in (HOME / "topics").iterdir() if d.is_dir()) if (HOME / "topics").exists() else []
         return json.dumps([OdinAI(t).info() for t in topics] or [{"note": "No AI built yet. Run odin, option 1."}], indent=2)
@@ -4128,7 +4550,7 @@ def cmd_mcp(args):
         ui_note("Paste this into the app's MCP settings (claude_desktop_config.json or Cursor MCP settings), then restart the app:")
         print(json.dumps({"mcpServers": {"odin": {"command": "odin", "args": ["mcp"]}}}, indent=2))
         ui_note("If 'odin' is not on PATH there, use command \"python\" with args [\"-m\", \"odin.cli\", \"mcp\"].")
-        ui_note("Tools you get: odin_ask, odin_list_ais, odin_search_knowledge, odin_query_database, odin_info.")
+        ui_note("Tools you get: odin_ask, odin_web_search, odin_scrape, odin_list_ais, odin_search_knowledge, odin_query_database, odin_info.")
         return
     # stdio transport: one JSON-RPC message per line, nothing else on stdout.
     for line in sys.stdin:
@@ -4814,10 +5236,11 @@ def cmd_serve(args):
             if isinstance(payload.get("history"), list):
                 history = [h for h in payload["history"] if isinstance(h, dict)][-8:] or history
             session = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session", "")))[:32] or "api"
+            web_flag = payload.get("web") if isinstance(payload.get("web"), bool) else None
             if not q:
                 self._send(400, {"error": 'Send JSON like {"question": "What is physics?"} or OpenAI-style {"messages": [{"role": "user", "content": "..."}]}'}); return
             with lock:  # one local model: answer one request at a time
-                answer = _api_clean(ask(topic, q[:4000], history=history))
+                answer = _api_clean(ask(topic, q[:4000], history=history, web=web_flag))
             _log_qna("api", self.client_address[0], session, name, topic, q, answer)
             if path == "/v1/chat/completions":
                 self._send(200, {"id": "chatcmpl-odin-" + secrets.token_hex(6), "object": "chat.completion",
@@ -4925,7 +5348,7 @@ button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:1
 <header><b>{n}</b><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.<br>Specialized only on {t}, not specialized on other topics. A teacher API generated the knowledge chunks for this topic; bigger base models may answer broader topics better.</span></header>
 <div id="chat"><div class="msg ai">Hello! Ask me anything about {t}.</div></div>
 <form id="f"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><button id="b">Ask</button></form>
-<footer>Answers come from a small local AI specialized only on {t} - off-topic answers can be weak or wrong. If this page stops, the owner's PC went offline.<br>Odin {VERSION} build {BUILD}</footer>
+<footer>Answers come from a small local AI specialized only on {t} - it can search the web and scrape public pages with cited sources; off-topic answers can still be weak or wrong. If this page stops, the owner's PC went offline.<br>Odin {VERSION} build {BUILD}</footer>
 <script>
 const urlK=new URLSearchParams(location.search).get('k')||(location.pathname.match(/^\\/k\\/([^\\/]+)/)||[])[1]||'';
 const embeddedK=__ODIN_EMBEDDED_KEY__;
@@ -5286,15 +5709,16 @@ def cmd_share(args):
                 q = str(payload.get("question", "")).strip()[:2000]
                 session = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session", "")))[:32] or "share"
                 body_key = str(payload.get("k", ""))
+                web_flag = payload.get("web") if isinstance(payload.get("web"), bool) else None
             except Exception:
-                q = ""; session = "share"; body_key = ""
+                q = ""; session = "share"; body_key = ""; web_flag = None
             if not self._key_ok(body_key):
                 self._send(403, json.dumps({"error": "This link is missing its private key. Ask the owner for the full link."})); return
             if not q:
                 self._send(400, json.dumps({"error": "Type a question first."})); return
             with lock:  # one local model: answer one friend at a time
                 try:
-                    answer = ask(topic, q, fast=True, history=histories.get(session, []))
+                    answer = ask(topic, q, fast=True, history=histories.get(session, []), web=web_flag)
                 except Exception:
                     answer = ""
             answer = _api_clean(answer)  # final answer only - no thinking on the share page
@@ -5447,7 +5871,11 @@ def main():
     sub.add_parser("version", help="show Odin version")
     sub.add_parser("run", help="setup wizard: detect system, choose model, download, set topic")
     sub.add_parser("system", help="show system info and recommended model")
-    a = sub.add_parser("ask", help="ask your local AI"); a.add_argument("question", nargs="+"); a.add_argument("--topic")
+    a = sub.add_parser("ask", help="ask your local AI (web search + scraping built in)"); a.add_argument("question", nargs="+"); a.add_argument("--topic")
+    a.add_argument("--web", action="store_true", help="force a web search with cited sources")
+    a.add_argument("--no-web", action="store_true", help="offline only, never search the web")
+    wb = sub.add_parser("web", help="search the web, scrape top public pages, answer with cited sources"); wb.add_argument("query", nargs="+"); wb.add_argument("--topic")
+    sc = sub.add_parser("scrape", help="scrape one public web page safely (private/local URLs refused)"); sc.add_argument("url"); sc.add_argument("--question", default="", help="what to look for on the page")
     r = sub.add_parser("rag", help="manage topic documents"); r.add_argument("action", choices=["add", "search"]); r.add_argument("files", nargs="+"); r.add_argument("--topic")
     t = sub.add_parser("train-data", help="generate LoRA training data from your documents"); t.add_argument("--topic"); t.add_argument("--limit", type=int, default=100); t.add_argument("--teacher", action="store_true", help="use Gemini/Groq key if set")
     fp = sub.add_parser("force", help="full AI + code self-debug with auto-fix"); fp.add_argument("--auto", action="store_true", help="auto-fix everything possible, including model download")
@@ -5551,6 +5979,9 @@ def cmd_benchmark(args):
         ("gravity hinglish me samjhao", ("gravity", "kheench")),
         ("15% of 200", ("30",)),
         ("capital of Japan", ("tokyo",)),
+        ("what is claude", ("anthropic",)),
+        ("which one is better chatgpt or claude?", ("neither", "anthropic", "openai")),
+        ("can you prepare me a 2 day plan for cbse class 11th maths study schedule", ("sets", "probability")),
         ("Mujhe exam se dar lag raha hai", ("dar", "normal")),
         ("Newton ka dusra niyam samjhao", ("f = ma",)),
         ("mitochondria hinglish me samjhao", ("mitochondria", "energy")),
@@ -5650,7 +6081,7 @@ def cmd_benchmark(args):
     ]
     results = []
     for q, keys in tests:
-        a = str(ask(topic, q))
+        a = str(ask(topic, q, web=False))
         ok = all(k in a.lower() for k in keys) and "i do not know" not in a.lower()
         results.append({"question": q, "passed": bool(ok), "answer": a})
     passed = sum(1 for r in results if r["passed"])
@@ -5684,7 +6115,14 @@ def _dispatch(args):
     elif args.cmd == "system":
         banner(); info = system_info(); print(json.dumps(info, indent=2)); print("Recommended:", recommend(info)["name"])
     elif args.cmd == "ask":
-        cfg = load_config(); print(ask(args.topic or cfg.get("topic", "general"), " ".join(args.question)))
+        cfg = load_config()
+        web = True if getattr(args, "web", False) else False if getattr(args, "no_web", False) else None
+        print(ask(args.topic or cfg.get("topic", "general"), " ".join(args.question), web=web))
+    elif args.cmd == "web":
+        cfg = load_config(); print(ask(args.topic or cfg.get("topic", "general"), " ".join(args.query), web=True))
+    elif args.cmd == "scrape":
+        q = (args.question + " " if args.question else "Summarize this page ") + args.url
+        print(_scrape_answer(q))
     elif args.cmd == "rag": cmd_rag(args)
     elif args.cmd == "train-data": cmd_train_data(args)
     elif args.cmd == "force": cmd_force(auto=args.auto)
@@ -5770,7 +6208,7 @@ def chunk_plan(model_name=None):
         return {"chunks": 110, "examples": 90, "words": "260-380", "dataset": 280, "label": "big model"}
     return {"chunks": 140, "examples": 110, "words": "300-450", "dataset": 330, "label": "biggest model"}
 
-def _web_search(query, limit=4):
+def _web_search(query, limit=4, timeout=25):
     """Free web search, no API key: DuckDuckGo first, Brave as fallback.
     Returns [(title, url, snippet)] for articles, official and government
     pages. Any engine being blocked just yields fewer sources, never a crash."""
@@ -5778,7 +6216,7 @@ def _web_search(query, limit=4):
     try:
         url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
         req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 Odin/1.0"})
-        page = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "ignore")
+        page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
         for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
             href = html.unescape(m.group(1))
             title = re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
@@ -5797,7 +6235,7 @@ def _web_search(query, limit=4):
         time.sleep(1)  # be polite; search engines rate-limit bursts
         url = "https://search.brave.com/search?q=" + urllib.parse.quote(query)
         req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Odin/1.0"})
-        page = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "ignore")
+        page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
         seen = set()
         for m in re.finditer(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', page, re.S):
             href, title = html.unescape(m.group(1)), re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
@@ -5806,8 +6244,11 @@ def _web_search(query, limit=4):
                     or any(x in host for x in ("brave.com", "duckduckgo", "bing.com", "google."))):
                 continue
             seen.add(host)
-            tail = re.sub(r"<[^>]+>", " ", html.unescape(page[m.end():m.end() + 900]))
+            tail = html.unescape(re.sub(r"(?is)<(script|style|svg)[^>]*>.*?</\1>", " ", page[m.end():m.end() + 2500]))
+            tail = re.sub(r"<[^>]+>", " ", tail)
             snippet = re.sub(r"\s+", " ", tail).strip()[:400]
+            if re.search(r"xmlns|class=|src=|viewBox", snippet):
+                snippet = ""
             out.append((title[:160], href, snippet))
             if len(out) >= limit:
                 break
@@ -6871,6 +7312,10 @@ def show_help():
         c("odin share", "try-link: pick which AI, friends chat on phone, no install"),
         c("odin share NAME", "share that AI directly (topic or AI name)"),
         c("odin share --choose", "choose which AI/model to share from a list"),
+        c("odin web QUERY", "search web + scrape pages, cited sources"),
+        c("odin scrape URL", "scrape one public page safely"),
+        c('odin ask --web "latest news"', "force web search with sources"),
+        c('odin ask --no-web "question"', "offline only, no web search"),
         c("odin benchmark", "quick self-test: random questions, scored"),
         c("odin benchmark --json", "benchmark result as JSON for scripts"),
         c("odin benchmark --save FILE.md", "save benchmark report as Markdown"),
