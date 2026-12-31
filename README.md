@@ -30,6 +30,7 @@ odin
 4. **Test your AI** — ask yourself, or run the automated test where Gemini asks random questions and evaluates the answers.
 5. **My AIs** — every AI you built, with its name, model, topic and fine-tuned status. Name / rename any AI, and fine-tune any AI that is not fine-tuned, right from here. You also name your AI while making it (option 1).
 6. **Account** — Google sign-in and API key management.
+7. **Detailed overview** (menu option 8) — bullet-point technical info for each AI you built: base model, topic, RAG chunks, training examples, fine-tuning method and honest status, runtime, privacy, limits, plus ready answers to judge questions. Saved as `detailed-overview.md` in the AI's folder and included in `.odin` exports.
 
 Type `exit` in any panel to return to the main menu.
 
@@ -46,6 +47,7 @@ odin kaggle             # guided Kaggle sign-in, phone verification + API token
 odin rename "My AI"     # name / rename your AI
 odin force --auto       # self-debug and auto-fix
 odin forget-keys        # forget all API keys for this account
+odin overview [topic]   # detailed overview: bullet tech info + judge Q&A
 odin export [topic]     # save your AI as one shareable .odin file (no API keys inside)
 odin import file.odin   # load an exported AI on any PC
 odin serve              # local API on http://127.0.0.1:8765

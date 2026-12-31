@@ -289,6 +289,10 @@ GENERAL_KNOWLEDGE = [
     (("kaggle",), "Kaggle is a free platform for data science with free GPU notebooks (about 30 GPU hours a week). Odin can fine-tune your AI on a Kaggle GPU: it guides you through Kaggle sign-in, phone verification (needed for GPU), and the API token, then uploads your training examples and starts the job automatically."),
     (("what is an api token", "api token", "access token"), "An API token is a secret key that proves who you are when a program talks to a service API, like a password for software instead of a person. Example: Odin uses your Kaggle API token to upload training data and start a GPU job for you. Never share a token or paste it in public; anyone holding it can act as you."),
     (("name your ai", "rename", "give my ai a name", "name my ai"), "You can name your AI in Odin: while making it (menu option 1) Odin asks 'Name your AI', or later in My AIs (option 4) choose 'Name / rename an AI'. The name is shown in My AIs and Test your AI; the topic stays the same underneath."),
+    (("generate pyq", "generate pyqs", "make pyq", "create pyq", "pyq generation", "generate previous year", "fresh practice questions", "practice questions like"), "To generate fresh PYQ-style practice questions: first study the pattern of real Previous Year Questions (repeated topics, marks, difficulty), then write new questions on the same topics at the same Bloom level without copying the original wording. Example: if a 5-mark binary-search question repeats, make a fresh one with a different array and ask for the trace plus complexity. In Odin, build a pyq topic AI (menu option 1), then ask it in Test your AI (option 3) for a question set with answers and Bloom levels."),
+    (("why not chatgpt", "use chatgpt", "instead of chatgpt", "why odin", "purpose of odin", "why not gemini", "use gemini instead", "big ai models", "why a small model"), "Big cloud AIs like ChatGPT and Gemini are more powerful, but they need internet, cost money per use, and your data leaves your PC. Odin makes your own small AI for one topic that runs offline on a weak laptop, costs nothing per question, and keeps documents private - that is the point: ownership and offline use, not beating a frontier model. Teacher APIs in Odin only help create training data and evaluate tests; answering stays local."),
+    (("really local", "is this local", "are you local", "is it local", "runs locally", "run locally", "work offline", "works offline"), "Yes - this AI runs locally on this PC. The model file and topic documents are stored on this machine and answers are generated here, so it works with no internet and no API key. An API key is only used while building or fine-tuning (to create training data and evaluate tests), never to answer your questions."),
+    (("detailed overview", "judge questions", "what will judges ask", "explain my ai", "technical details of my ai"), "Open menu option 8, Detailed overview (or run 'odin overview'): it shows bullet-point technical details of your AI - base model, topic, RAG chunks, training examples, fine-tuning status and method, runtime, privacy and limits - plus ready answers to judge questions, and saves it as detailed-overview.md in your AI's folder."),
     (("physics",), "Physics is the natural science that studies matter, energy, motion and the fundamental forces of nature. It explains how objects move, how energy transforms, and how the universe behaves from tiny particles to galaxies. Example: Newton's laws describe motion, and F = ma links force, mass and acceleration."),
     (("photosynthesis",), "Photosynthesis is how green plants make food. Using sunlight, water and carbon dioxide, leaves produce glucose and release oxygen: 6CO2 + 6H2O + light -> C6H12O6 + 6O2. Example: a leaf in sunlight stores light energy as chemical energy in glucose."),
     (("gravity", "gravitation"), "Gravity is the attraction between masses. On Earth it pulls objects down with acceleration g = 9.8 m/s^2, so a dropped ball speeds up as it falls. Newton's law: F = G*m1*m2/r^2 - bigger masses attract more, greater distance weakens the pull."),
@@ -1544,6 +1548,7 @@ def main():
     sub.add_parser("forget-keys", help="forget all API keys for this account")
     sub.add_parser("kaggle", help="guided Kaggle sign-in, phone verification and API token setup")
     rn = sub.add_parser("rename", help="name / rename your AI"); rn.add_argument("name", nargs="+"); rn.add_argument("--topic")
+    ov = sub.add_parser("overview", help="detailed overview: bullet tech info + judge questions for your AI"); ov.add_argument("topic", nargs="?", default="")
     ex = sub.add_parser("export", help="export an AI to one shareable .odin file (no API keys, no base model)")
     ex.add_argument("topic", nargs="?", default=""); ex.add_argument("--out", default="")
     im = sub.add_parser("import", help="import an AI from a .odin file")
@@ -1594,6 +1599,7 @@ def _dispatch(args):
     elif args.cmd == "rename":
         cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
         ui_ok(f"Your AI is now called: {set_ai_name(topic, ' '.join(args.name))}")
+    elif args.cmd == "overview": detailed_overview(args.topic or None)
     elif args.cmd == "export": export_ai(args.topic or None, args.out or None)
     elif args.cmd == "import": import_ai(args.file, force=args.force)
     elif args.cmd == "serve": cmd_serve(args)
@@ -1874,7 +1880,8 @@ def show_help():
         "5. Account              Google sign-in, API keys",
         "6. Ongoing jobs         fine-tuning status",
         "7. How your AI is made  visual walkthrough",
-        "8. Exit",
+        "8. Detailed overview    bullet tech info + judge questions",
+        "9. Exit",
         "",
         "odin ask \"question\"     ask directly",
         "odin voice              voice chat: speak, Odin speaks back (local)",
@@ -1890,6 +1897,7 @@ def show_help():
         "odin force --auto       full self-debug + auto-fix",
         "odin serve --host 0.0.0.0   API for phone/other devices",
         "odin system             system info + recommended model",
+        "odin overview [topic]   detailed overview: bullet tech info + judge Q&A",
         "odin export [topic]     save your AI as one .odin file to share/backup",
         "odin import file.odin   load an exported AI on this PC",
     ])
@@ -1911,8 +1919,13 @@ def list_ais():
     ui_option(2, "Export an AI to a .odin file", "(share / backup)")
     ui_option(3, "Import an AI from a .odin file")
     ui_option(4, "Name / rename an AI")
-    ui_option(5, "Back to main menu")
-    action = ask_input("Select 1-5 [Enter = back]: ").strip()
+    ui_option(5, "Detailed overview of an AI", "(bullet tech info + judge questions)")
+    ui_option(6, "Back to main menu")
+    action = ask_input("Select 1-6 [Enter = back]: ").strip()
+    if action == "5":
+        pick = ask_input("Overview of which AI number [Enter = 1]: ").strip()
+        detailed_overview(topics[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(topics) else topics[0])
+        return
     if action == "4":
         pick = ask_input("Rename which AI number [Enter = 1]: ").strip()
         topic = topics[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(topics) else topics[0]
@@ -2088,10 +2101,11 @@ def menu():
         print(f"  \033[38;5;214m{C['b']}5.{C['reset']} Account (Google sign-in, API keys)")
         print(f"  \033[38;5;208m{C['b']}6.{C['reset']} Ongoing jobs (fine-tuning status)")
         print(f"  \033[38;5;214m{C['b']}7.{C['reset']} How your AI is made (visual)")
-        print(f"  \033[38;5;172m{C['b']}8.{C['reset']} Exit")
+        print(f"  \033[38;5;220m{C['b']}8.{C['reset']} Detailed overview (bullet tech info + judge questions)")
+        print(f"  \033[38;5;172m{C['b']}9.{C['reset']} Exit")
         try:
             try:
-                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-8:{C['reset']} ").strip()
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-9:{C['reset']} ").strip()
             except MenuExit as e:
                 print("\nBye."); return
             if choice == "1": menu_train()
@@ -2101,16 +2115,182 @@ def menu():
             elif choice == "5": menu_account()
             elif choice == "6": ongoing_jobs()
             elif choice == "7": how_ai_made()
-            elif choice == "8": print("Bye."); return
+            elif choice == "8": detailed_overview()
+            elif choice == "9": print("Bye."); return
         except MenuExit as e:
             if e.eof:
                 print("\nBye."); return
             print("\nBack to main menu.")
         else:
-            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8"}:
-                print("Please enter a number from 1 to 8.")
+            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8", "9"}:
+                print("Please enter a number from 1 to 9.")
         print()
 
+
+def _fmt_size(n):
+    if n is None: return "not present"
+    if n < 1024: return f"{n} B"
+    if n < 1024 ** 2: return f"{n / 1024:.1f} KB"
+    if n < 1024 ** 3: return f"{n / 1024 ** 2:.1f} MB"
+    return f"{n / 1024 ** 3:.2f} GB"
+
+def detailed_overview(topic=None):
+    """Bullet-point technical overview of one built AI, for judges.
+
+    Reads the real files on this PC (project.json, rag.json, train.jsonl,
+    adapter/) so every number shown is the actual state, not a claim.
+    Prints gold bullets and saves detailed-overview.md in the AI folder.
+    """
+    cfg = load_config()
+    topics = sorted(d.name for d in (HOME / "topics").iterdir() if d.is_dir()) if (HOME / "topics").exists() else []
+    if not topics:
+        print("No AI built yet. Choose option 1 (Make your own AI) first."); return None
+    if topic:
+        topic = re.sub(r"[^a-z0-9]+", "-", str(topic).lower()).strip("-")
+        if topic not in topics:
+            print(f"No AI named '{topic}' on this PC. Your AIs: {', '.join(topics)}"); return None
+    elif len(topics) == 1:
+        topic = topics[0]
+    else:
+        ui_heading("Detailed overview - pick your AI")
+        for i, tp in enumerate(topics, 1):
+            mark = "  (current)" if tp == cfg.get("topic") else ""
+            print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}  {C['dim']}({tp}){mark}{C['reset']}")
+        pick = ask_input(f"Select 1-{len(topics)} [Enter = current]: ").strip()
+        if pick.isdigit() and 1 <= int(pick) <= len(topics):
+            topic = topics[int(pick) - 1]
+        elif cfg.get("topic") in topics:
+            topic = cfg["topic"]
+        else:
+            topic = topics[0]
+    folder = HOME / "topics" / topic
+    proj = load_json(folder / "project.json", {})
+    model_name = proj.get("model") or cfg.get("model") or "not selected yet"
+    model = next((m for m in MODELS if m["name"] == model_name), None)
+    rag = load_json(folder / "rag.json", {})
+    chunks = rag.get("chunks") if isinstance(rag.get("chunks"), list) else []
+    chunk_count = len(chunks) or int(proj.get("chunks") or 0)
+    train_rows, train_unique = 0, 0
+    if (folder / "train.jsonl").is_file():
+        seen = set()
+        for line in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if not line.strip(): continue
+            train_rows += 1
+            try:
+                row = json.loads(line)
+                seen.add(str(row.get("prompt") or row.get("instruction") or line).strip().lower())
+            except Exception:
+                seen.add(line.strip().lower())
+        train_unique = len(seen)
+    if not train_rows:
+        train_rows = int(proj.get("train_examples") or 0); train_unique = train_rows
+    knowledge_words = 0
+    if (folder / "knowledge.md").is_file():
+        knowledge_words = len((folder / "knowledge.md").read_text(encoding="utf-8", errors="ignore").split())
+    adapter_dir = folder / "adapter"
+    adapter_files = [f for f in adapter_dir.rglob("*") if f.is_file()] if adapter_dir.is_dir() else []
+    adapter_bytes = sum(f.stat().st_size for f in adapter_files)
+    has_adapter = (adapter_dir / "adapter_config.json").exists() or any(f.suffix == ".safetensors" for f in adapter_files)
+    job = load_json(HOME / "finetune_job.json", {}) if (HOME / "finetune_job.json").exists() else {}
+    job_line = None
+    if job and job.get("topic") == topic and job.get("status") not in ("done", "finished", "complete"):
+        job_line = f"Fine-tuning job in progress: {job.get('backend', 'cloud')} ({job.get('status', 'running')}) - track it in menu option 6 (Ongoing jobs)"
+    if has_adapter:
+        ft_status = "fine-tuned adapter downloaded on this PC" + (f" (fetched {proj['adapter_fetched_at']})" if proj.get("adapter_fetched_at") else "")
+        ft_next = "Adapter merge into the base GGUF is not automated yet - say this honestly if asked; the adapter files are saved and exported with the AI"
+    elif proj.get("finetuned"):
+        ft_status = "marked fine-tuned, but no adapter files found on this PC (check menu option 6)"
+        ft_next = "Re-fetch the adapter from Ongoing jobs, or fine-tune again from My AIs (option 4)"
+    else:
+        ft_status = "not fine-tuned yet (base model + RAG only)"
+        ft_next = "Fine-tune from My AIs (option 4): Colab (automatic), Drive notebook, or Kaggle"
+    info = system_info()
+    file_lines = []
+    for name in ("project.json", "knowledge.md", "rag.json", "train.jsonl", "judge-report.md", "detailed-overview.md"):
+        f = folder / name
+        file_lines.append(f"{name}: {_fmt_size(f.stat().st_size) if f.is_file() else 'not present'}")
+    sections = [
+        ("Your AI", [
+            f"Name: {ai_display_name(topic)}",
+            f"Topic: {topic}",
+            f"Made with: Odin CLI (make your own AI from just a topic)",
+            f"Stored at: {folder}",
+        ]),
+        ("Base model (the clay)", [
+            f"Model: {model_name}" + (f" - {model['note']}" if model else ""),
+            f"Model file: {model['file']} ({model['size']}, GGUF quantised) - runs on CPU, no GPU needed" if model else "Model file: not recorded yet",
+            f"RAM it needs: about {model['ram_gb']} GB" if model else "RAM it needs: depends on the model you pick",
+            "Already pretrained by its makers: language, general knowledge, basic science and conversation come built in",
+            "Odin does not train a model from zero - it shapes this clay for your topic",
+        ]),
+        ("Topic shaping (RAG memory)", [
+            f"Knowledge document: {knowledge_words} words (knowledge.md)" if knowledge_words else "Knowledge document: not generated yet",
+            f"RAG chunks indexed: {chunk_count}",
+            "How answering works: Odin first retrieves the most relevant chunks from your topic documents, then the local model generates the answer grounded in them",
+            "Weak or unrelated matches are not dumped as answers - the AI says it does not know yet instead",
+        ]),
+        ("Training data", [
+            f"Training examples: {train_rows} ({train_unique} unique questions)",
+            "Each example teaches one idea: definitions, explanations, examples, comparisons, common mistakes, judge-style questions",
+            "Teacher APIs (Gemini/Groq/OpenRouter) are used only to create this data and to evaluate tests - never to answer users",
+        ]),
+        ("Fine-tuning (weight training)", [
+            f"Status: {ft_status}",
+            "Method: QLoRA - base model loaded in 4-bit (NF4), small LoRA adapter trained (rank 16, alpha 32, dropout 0.05)",
+            "LoRA target modules: q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj",
+            "Learning rate 2e-4, batch 2 x 8 gradient accumulation; sizes: Small 200 examples/1 epoch, Medium 1000/2, Large 3000/3",
+            "Where it trains: free cloud GPU - Google Colab (automatic), Drive notebook, or Kaggle; Odin auto-fetches the finished adapter",
+            f"Adapter on this PC: {len(adapter_files)} file(s), {_fmt_size(adapter_bytes)}" if adapter_files else "Adapter on this PC: none yet",
+            ft_next,
+        ] + ([job_line] if job_line else [])),
+        ("Runtime (how it answers)", [
+            "Inference: llama.cpp (llama-completion) running the GGUF model locally on this PC",
+            "Core AI = local model + RAG. No API key and no internet needed to answer",
+            "Also usable as: local HTTP API (odin serve, POST /ask), voice chat (odin voice), one shareable .odin export file",
+            f"This PC: {info['os']}, RAM {info['ram_gb']} GB, {info['cores']} cores, GPU {'yes' if info['gpu'] else 'no'}",
+        ]),
+        ("Privacy and cost", [
+            "Documents, training data and model stay on this PC",
+            "Cost per question: zero - no cloud API calls while answering",
+            "API keys, if saved, are stored per account on this PC and are never included in exports",
+        ]),
+        ("Files on this PC", file_lines),
+        ("Judge questions - ready answers", [
+            "What is the main purpose? Anyone can make their own topic AI in a few steps, even on a weak laptop - offline, private, zero cost per question",
+            "Why not just use ChatGPT/Gemini? Those are stronger but need internet, cost money and take your data. This is your own AI, on your machine, for your topic",
+            "Is it really local? Yes - model file and documents are on this PC; switch off Wi-Fi and ask it live",
+            "Did you train it yourself? The base model is pretrained (the clay); Odin generated the topic knowledge, RAG index and training data automatically, and fine-tunes a LoRA adapter on a free cloud GPU",
+            "How do you know it works? Automatic teacher-evaluated test plus live questions - ask it something from the topic and one general question",
+            "Why such a small model? It must run on a weak hackathon laptop with no GPU; topic focus + RAG makes a small model useful",
+            "What are the limits? Small model, answers limited to its topic documents, slower on weak hardware, adapter merge into GGUF not automated yet",
+            "What next? Merge adapter into the local model, package/library for other languages, online deployment of a trained AI",
+        ]),
+        ("Honest limits", [
+            "A small fine-tune does not reach frontier-model level - topic focus is the win, not general intelligence",
+            "Answers outside the topic documents can be weak; the AI is built to admit that instead of bluffing",
+            "Cloud fine-tuning needs a Google/Kaggle account; answering never does",
+        ]),
+    ]
+    ui_heading(f"Detailed overview - {ai_display_name(topic)}")
+    width = max(40, min(88, shutil.get_terminal_size((88, 24)).columns - 4))
+    for title, bullets in sections:
+        print(f"\n  {GOLD}{C['b']}{title}\033[0m")
+        for b in bullets:
+            print(textwrap.fill(b, width=width, initial_indent=f"  {PALE}•\033[0m ",
+                                subsequent_indent="    ", break_long_words=False, break_on_hyphens=False))
+    md = [f"# {ai_display_name(topic)} - Detailed Overview", "",
+          f"- Topic: {topic}", f"- Base model: {model_name}", f"- Fine-tuning: {ft_status}", ""]
+    for title, bullets in sections:
+        md.append(f"## {title}")
+        md += [f"- {b}" for b in bullets]
+        md.append("")
+    try:
+        (folder / "detailed-overview.md").write_text("\n".join(md), encoding="utf-8")
+        print()
+        ui_ok(f"Saved: {folder / 'detailed-overview.md'} (show this to judges, or export the AI with menu option 4)")
+    except Exception as e:
+        ui_warn(f"Could not save detailed-overview.md: {e}")
+    return topic
 
 def judge_report(topic, model_name):
     folder = HOME / "topics" / topic
@@ -2804,7 +2984,7 @@ def check_finetune(wait=False, quiet=False):
 
 
 # --- Export / import one .odin AI file + launch auto-fetch ---
-EXPORT_FILES = ("project.json", "rag.json", "train.jsonl", "knowledge.md", "judge-report.md")
+EXPORT_FILES = ("project.json", "rag.json", "train.jsonl", "knowledge.md", "judge-report.md", "detailed-overview.md")
 
 def _slug_topic(topic):
     return re.sub(r"[^a-z0-9]+", "-", str(topic or "").lower()).strip("-")[:48].strip("-") or "general"
