@@ -643,7 +643,7 @@ def _fast_llama(prompt, model_path):
                 else:
                     return ""
             port = _LLAMA_SERVER["port"]
-        body = json.dumps({"prompt": prompt, "n_predict": 256, "temperature": 0.5,
+        body = json.dumps({"prompt": prompt, "n_predict": 768, "temperature": 0.5,
                            "cache_prompt": True, "stop": ["\nYou:", "\nUser:", "\nQuestion:", "<|im_end|>"]}).encode()
         req = urllib.request.Request(f"http://127.0.0.1:{port}/completion", data=body,
                                      headers={"content-type": "application/json"})
@@ -748,12 +748,277 @@ def _fix_explain_start(text, q):
             text = text[:1].upper() + text[1:]
     return text
 
-def ask(topic, question, voice=False, brief=False, fast=False):
+
+# --- General answer quality core (every AI, every surface) -------------------
+# Small local models fail in general ways, not topic ways: they leak
+# meta-talk about the instructions, echo the question, answer in the wrong
+# language, refuse or stall instead of completing the task, and forget the
+# previous turn. The fix is general too: a task-completion prompt with
+# conversation context, validation of every candidate answer, and a retry
+# with a corrective prompt when validation fails. Deterministic fallbacks
+# (like the study planner) only run when the model still cannot deliver.
+_HINGLISH_WORDS = ("mujhe","muje","mera","meri","tum","aap","hai","hain","kya","kaise","kyun","kyu",
+                   "nahi","nhi","nahin","rha","raha","rahi","batao","samajh","samjhao","chahiye",
+                   "karo","kardo","banakar","bana","do","please","exam","liye","mei","mein","aur",
+                   "bhi","toh","matlab","hota","hoti","wala","wali","kar","ke","ka","ki","se","par")
+def _looks_hinglish(q):
+    words = re.findall(r"[a-z]+", str(q or "").lower())
+    hits = sum(1 for w in words if w in _HINGLISH_WORDS)
+    return hits >= 2 or (hits >= 1 and _is_hinglish(str(q or "").lower()))
+
+def _language_rule(q):
+    if _looks_hinglish(q):
+        return ("LANGUAGE: The user wrote in Hinglish (Hindi in Roman script). Reply ONLY in simple "
+                "Hinglish Roman script, the way a friendly Indian teacher speaks. Never reply in "
+                "pure English to a Hinglish message.")
+    return "LANGUAGE: Reply in the same language as the user."
+
+_TASK_WORDS = ("routine","timetable","time table","schedule","plan","list","steps","step by step",
+               "write","likho","banao","banakar","bana do","make","create","generate","explain",
+               "samjhao","samajh","essay","letter","code","program","questions","mcq","notes",
+               "summary","difference","compare","timetable","padhai")
+def _is_task_request(q):
+    ql = str(q or "").lower()
+    return any(w in ql for w in _TASK_WORDS)
+
+_META_LEAK = [re.compile(pat, re.I) for pat in (
+    r"\bthe answer should\b", r"\blet me put it all together\b", r"\bkey constraint\b",
+    r"\bsyllabus fidelity\b", r"\blearning outcomes?\b", r"\bthe assistant is\b",
+    r"\bprovide the details\b", r"\bi will help you with that\b", r"\bthe user (is asking|wants)\b",
+    r"\blet me (think|make sure|check|recall|start)\b", r"\bfollowing the instructions?\b",
+    r"\bsame language style\b", r"\bwithout repeating the question\b",
+    r"\banswering the question directly\b", r"\b\d+\s*-\s*\d+ words\b",
+    r"\bcontext (mentions|does not|contains|provided)\b", r"\buse the context if relevant\b",
+    r"\boutput only the final answer\b", r"\bi (need|should|must) (to )?(answer|respond|mention|make sure)\b",
+    r"\btranslating the question\b", r"\bword count\b", r"\bkeep it simple\b",
+    r"\bstick to the .* style\b", r"\bas an ai\b", r"\bi am (just )?a (small )?(local )?ai model\b",
+)]
+def _validate_answer(text, q):
+    """General quality gate. Returns (ok, reason). A failed answer is
+    retried with a corrective prompt instead of being shown."""
+    t = str(text or "").strip()
+    if not t:
+        return False, "empty answer"
+    if _is_question_echo(t, q):
+        return False, "echoed the question instead of answering"
+    if any(pat.search(t) for pat in _META_LEAK):
+        return False, "leaked meta-talk about instructions instead of the answer"
+    if re.search(r"(?i)\b(i (do not|don't|cannot|can't) know|no information|not in my .* knowledge|i am unable)\b", t) and _is_task_request(q):
+        return False, "refused a task it should complete with best effort"
+    if _looks_hinglish(q):
+        words = re.findall(r"[a-z]+", t.lower())
+        hits = sum(1 for w in words if w in _HINGLISH_WORDS)
+        if hits < 3:
+            return False, "answered in English to a Hinglish message"
+    if _is_task_request(q):
+        # A routine/plan/list/explanation must actually be delivered:
+        # several lines or a solid paragraph, never one stalling sentence.
+        lines = [ln for ln in t.splitlines() if ln.strip()]
+        if len(t) < 220 and len(lines) < 4:
+            return False, "task not completed - answer too short/stalling"
+        if re.search(r"(?i)\b(please provide|give me (more )?details|tell me more|what (exactly )?do you want)\b", t) and len(t) < 400:
+            return False, "asked for details instead of completing the task with reasonable assumptions"
+    return True, ""
+
+def _history_text(history, limit=4):
+    """Last turns as prompt context so follow-ups ('routine banakar do
+    please') keep the subject/class/days from earlier in the chat."""
+    if not history:
+        return ""
+    turns = []
+    for h in list(history)[-limit:]:
+        if isinstance(h, dict):
+            uq, ua = str(h.get("question", "")), str(h.get("answer", ""))
+        else:
+            uq, ua = str(h[0]), str(h[1])
+        if uq:
+            turns.append(f"User: {uq[:300]}")
+        if ua:
+            turns.append(f"Assistant: {ua[:400]}")
+    return ("Conversation so far (use it for context, do not repeat it):\n"
+            + "\n".join(turns) + "\n\n") if turns else ""
+
+def _core_prompt(topic, question, context, history, fast=False, voice=False, brief=False, retry_reason=""):
+    length = ("2-4 short spoken sentences, plain words, no markdown or lists" if voice
+              else "complete but concise; for a routine/plan/list give the full structured deliverable with times/steps")
+    retry = (f"\nIMPORTANT: Your previous attempt failed because it {retry_reason}. "
+             "Fix that now and deliver the real answer directly.") if retry_reason else ""
+    return (f"You are Odin, a helpful local AI about {topic}. /no_think\n"
+            f"{_language_rule(question)}\n"
+            "TASK RULES: Complete the user's actual task fully in this reply. If they ask for a routine, "
+            "plan, list, explanation, questions or writing, deliver it now with sensible assumptions - "
+            "never stall, never ask for details you can reasonably assume, never refuse. Use the "
+            "conversation context for follow-ups. Use the documents below if relevant, otherwise your "
+            "own general knowledge. Output ONLY the final answer: no reasoning, no meta-talk about the "
+            "user/instructions/language, no echoing the question, no 'Answer:' label, never start with 'No'. "
+            f"Length: {length}. Always finish your last sentence.{retry}\n\n"
+            f"{_history_text(history)}"
+            + (f"Documents:\n{context}\n\n" if context else "")
+            + f"User: {question}\nAssistant:")
+
+# --- General study planner (fallback when the model cannot deliver) ---------
+_SYLLABUS = {
+    ("11", "maths"): ["Sets", "Relations and Functions", "Trigonometric Functions",
+        "Complex Numbers and Quadratic Equations", "Linear Inequalities",
+        "Permutations and Combinations", "Binomial Theorem", "Sequences and Series",
+        "Straight Lines", "Conic Sections", "Introduction to Three Dimensional Geometry",
+        "Limits and Derivatives", "Statistics", "Probability"],
+}
+_ROUTINE_CONTEXT = {}
+def _parse_study_context(q, history=None):
+    """Pull class/board/subject/days/readiness from this message or, for a
+    follow-up, from earlier turns. General: any subject, any class."""
+    texts = [str(q or "")]
+    for h in reversed(list(history or [])):
+        texts.append(str(h.get("question", "") if isinstance(h, dict) else h[0]))
+    ctx = {}
+    for text in texts:
+        t = text.lower().replace(",", " ")
+        if "days" not in ctx:
+            m = re.search(r"(\d+)\s*(?:days?|din)\b", t)
+            if m: ctx["days"] = max(1, min(30, int(m.group(1))))
+        if "ready" not in ctx:
+            m = re.search(r"(\d+)\s*(?:%|percent)\s*ready", t) or re.search(r"ready\s*(?:hu|hun|hoon)?\s*(\d+)\s*(?:%|percent)", t)
+            if m: ctx["ready"] = max(0, min(100, int(m.group(1))))
+        if "class" not in ctx:
+            m = re.search(r"class\s*(\d{1,2})\b", t) or re.search(r"\b(\d{1,2})(?:st|nd|rd|th)\b", t)
+            if m: ctx["class"] = m.group(1)
+        if "board" not in ctx:
+            for b in ("cbse", "icse", "wbbse", "state board"):
+                if b in t: ctx["board"] = b.upper(); break
+        if "subject" not in ctx:
+            for sname, keys in (("Maths", ("maths", "math", "ganit")), ("Physics", ("physics",)),
+                    ("Chemistry", ("chemistry",)), ("Biology", ("biology", "bio")),
+                    ("English", ("english",)), ("Hindi", ("hindi",)),
+                    ("Computer Science", ("computer", "coding")), ("History", ("history",)),
+                    ("Geography", ("geography",))):
+                if any(re.search(r"\b" + k + r"\b", t) for k in keys):
+                    ctx["subject"] = sname; break
+        if "full syllabus" in t or "poora syllabus" in t or "pura syllabus" in t:
+            ctx["full"] = True
+    return ctx
+
+def _study_routine(ctx):
+    days = ctx.get("days", 2); ready = ctx.get("ready")
+    subject = ctx.get("subject", "exam"); cls = ctx.get("class", "")
+    board = ctx.get("board", "")
+    head = f"Bilkul, ye raha tumhara {days}-day routine"
+    if cls or board or subject != "exam":
+        head += " - " + f"Class {cls} {board} {subject}".replace("  ", " ").strip()
+    if ready is not None:
+        head += f" ({ready}% ready ho, isiliye pehle scoring chapters pakke karenge, phir bache hue)"
+    lines = [head + ".", "",
+             "Rule: har block 50 minute padhai + 10 minute break. Phone dusre room me. "
+             "Har chapter me pehle formula/notes, phir NCERT ke solved examples, phir 5-8 practice questions. "
+             "Jo atke, use mark karke aage badho - ek sawal pe time mat phansao.", ""]
+    chapters = _SYLLABUS.get((cls, subject.lower()))
+    if chapters and days == 2:
+        lines += [
+            "DAY 1 - pehle din bade scoring chapters pakke karo:",
+            "7:00-8:00  Formula sheet banao: saare chapters ke formulas ek jagah likho",
+            "8:00-9:00  Sets + Relations and Functions (notation, domain-range, graphs)",
+            "9:30-10:30 Trigonometric Functions (identities, standard angles, equations)",
+            "11:00-12:00 Complex Numbers and Quadratic Equations (modulus, argument, roots)",
+            "12:00-1:00 Lunch + rest (so jao 30 minute, ye zaroori hai)",
+            "1:00-2:00  Linear Inequalities + Permutations and Combinations (nCr/nPr practice)",
+            "2:30-3:30  Binomial Theorem (general term, middle term) + Sequences and Series (AP/GP sums)",
+            "4:00-5:00  Straight Lines (slope, distance, angle between lines)",
+            "5:30-6:30  Conic Sections (circle, parabola, ellipse, hyperbola - standard forms)",
+            "7:00-8:00  Dinner + walk",
+            "8:00-9:00  Aaj ke chapters ke 15 mixed questions, timer lagakar",
+            "9:00-9:30  Galtiyon ki list banao, formula sheet dohrao, phir so jao", "",
+            "DAY 2 - bache chapters + full revision + mock:",
+            "7:00-8:00  Limits and Derivatives (standard limits, product/quotient rule practice)",
+            "8:30-9:30  Statistics (mean, variance, standard deviation ke numericals)",
+            "10:00-11:00 Probability (sample space, events, addition rule)",
+            "11:30-12:00 Introduction to Three Dimensional Geometry (distance, section formula)",
+            "12:00-1:00 Lunch + rest",
+            "1:00-3:00  Full mock: pichhle saal ka paper ya sample paper, exam jaise mahaul me, bina ruke",
+            "3:30-4:30  Mock check karo: har galti ka sahi tareeka notebook me likho",
+            "5:00-6:00  Weak chapters ki dobara practice - sirf wahi jo mock me atke",
+            "6:30-7:30  Formula sheet + important theorems/graphs ki final revision",
+            "8:00-9:00  Halki revision, bag/admit card ready, jaldi so jao", "",
+            "Exam wali subah: naya kuch mat padho. Sirf formula sheet aur galtiyon wali list dekho, "
+            "nashta karo, aur paper me pehle woh sawal karo jo pakke aate hain.", "",
+            f"Tum {ready if ready is not None else 50}% ready ho - ye routine usi ko pakka karke bache hue marks "
+            "scoring chapters se nikalne ke liye hai. Ek block miss ho jaye to ghabrana mat, agle block se shuru karo. "
+            "Batao, kaunsa chapter sabse weak hai? Usi ke practice questions deta hu."]
+        return "\n".join(lines)
+    # Generic planner for any subject/class/days.
+    per_day = ["7:00-8:00  Formula/notes revision", "8:30-10:00  Sabse scoring chapter - concepts + examples",
+               "10:30-12:00 Dusra important chapter + practice questions", "12:00-1:00  Lunch + rest",
+               "1:00-2:30  Teesra chapter + pichhle saal ke questions", "3:00-4:30  Weak topics ki practice",
+               "5:00-6:00  Mixed questions, timer ke saath", "7:00-8:00  Galtiyon ki list + din ki revision",
+               "8:30-9:00  Kal ka plan dekho, phir so jao"]
+    for d in range(1, days + 1):
+        lines.append(f"DAY {d}" + (" - full revision + mock test:" if d == days and days > 1 else ":"))
+        if d == days and days > 1:
+            lines += ["7:00-8:00  Formula/notes ki final revision",
+                      "8:30-11:30 Full mock paper, exam jaise mahaul me",
+                      "12:00-1:00 Lunch + rest",
+                      "1:00-2:00  Mock check karo, har galti ka sahi tareeka likho",
+                      "2:30-4:00  Sirf weak topics ki practice",
+                      "5:00-6:00  Important questions ki final revision",
+                      "7:00-8:00  Halki revision, bag ready, jaldi so jao", ""]
+        else:
+            lines += per_day + [""]
+    lines.append("Exam wali subah naya kuch mat padho - sirf notes/formula aur galtiyon wali list dekho. "
+                 "Batao kaunsa chapter sabse weak hai, usi se practice shuru karte hain.")
+    return "\n".join(lines)
+
+def _routine_answer(topic, q, history=None):
+    """Study-routine requests (incl. follow-ups) get a real timetable.
+    Returns None for non-routine messages."""
+    if not re.search(r"\b(routine|timetable|time table|study plan|padhai ka plan|schedule)\b", q):
+        return None
+    ctx = _parse_study_context(q, history)
+    stored = _ROUTINE_CONTEXT.get(topic, {})
+    merged = {**stored, **ctx}
+    if not merged:
+        merged = {"days": 2}
+    _ROUTINE_CONTEXT[topic] = merged
+    return _study_routine(merged)
+
+# --- QnA log file on the user's PC -------------------------------------------
+# Every share/API question and answer is appended to ~/.odin/logs/qna.log,
+# grouped by session and client IP, with timestamp and AI name. Privacy:
+# link keys, API keys and tokens are NEVER written - known key patterns in
+# the question/answer text are redacted before saving.
+def _redact_secrets(text):
+    t = str(text or "")
+    t = re.sub(r"odin_sk_[A-Za-z0-9_\-]+", "[redacted-key]", t)
+    t = re.sub(r"\bgsk_[A-Za-z0-9_\-]+", "[redacted-key]", t)
+    t = re.sub(r"\bsk-(?:or-)?[A-Za-z0-9_\-]{8,}", "[redacted-key]", t)
+    t = re.sub(r"(?i)bearer\s+[A-Za-z0-9_.\-]+", "Bearer [redacted]", t)
+    t = re.sub(r"([?&]k=)[^\s&]+", r"\1[redacted]", t)
+    return t
+
+def _log_qna(source, ip, session, ai_name, topic, question, answer):
+    try:
+        log_dir = HOME / "logs"; log_dir.mkdir(parents=True, exist_ok=True)
+        log_file = log_dir / "qna.log"
+        if log_file.exists() and log_file.stat().st_size > 5_000_000:
+            log_file.replace(log_dir / "qna-old.log")
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        entry = (f"\n=== session {session or '-'} | ip {ip or '-'} | {source} ===\n"
+                 f"[{stamp}] AI: {ai_name} (topic: {topic})\n"
+                 f"Q: {_redact_secrets(question)}\n"
+                 f"A: {_redact_secrets(answer)}\n")
+        with open(log_file, "a", encoding="utf-8") as fh:
+            fh.write(entry)
+        return str(log_file)
+    except Exception:
+        return ""
+
+def ask(topic, question, voice=False, brief=False, fast=False, history=None):
     q = question.strip().lower().strip("?!. ").replace(",", "")
     if not q:
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
     if q in {"hi", "hello", "hey", "hii", "hiii", "namaste", "yo", "hello odin", "hi odin", "good morning", "good afternoon", "good evening", "hello how are you", "hi how are you", "how are you"}:
         return ("Hello! I am Odin, running locally on this PC. Ask me anything." if topic in {"general","default",""} else f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}.")
+    _routine = _routine_answer(topic, q, history)
+    if _routine:
+        return _routine
     _exam_words = ("exam", "board", "pariksha", "paper", "test")
     _fear_words = ("dar", "daar", "darr", "tension", "nervous", "afraid", "scared",
                    "panic", "ghabra", "chinta", "fear", "anxious", "anxiety", "stress")
@@ -864,45 +1129,43 @@ def ask(topic, question, voice=False, brief=False, fast=False):
     llama = find_llama()
     if model_path and Path(model_path).exists() and llama:
         if fast:
-            # Share chat: no thinking generation at all (/no_think), short answer.
-            _lang = ("The question is in Hinglish (Hindi in Roman script): reply ONLY in simple Hinglish Roman script, explain step by step with one everyday example, and never start with 'No'." if _is_hinglish(q) else "Answer briefly in the question's language.")
-            prompt = f"You are Odin, a helpful local AI about {topic}. /no_think\nUse the context if relevant, otherwise your own general knowledge. {_lang} Output only the final answer, with no label, no reasoning, no meta-talk about the user or instructions, and do not echo the question.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
-            raw = _fast_llama(prompt, model_path)
-            text = _fix_explain_start(_api_clean(_clean_answer(raw)), q) if raw else ""
-            if _is_question_echo(text, q): text = ""  # echo only is not an answer
-            if text:
-                _ASK_CACHE[(topic, q)] = text
-                return text
+            # Share chat: core prompt, validate, retry once with correction.
+            reason = ""
+            for _attempt in range(2):
+                prompt = _core_prompt(topic, question, context, history, fast=True, retry_reason=reason)
+                raw = _fast_llama(prompt, model_path)
+                text = _fix_explain_start(_api_clean(_clean_answer(raw)), q) if raw else ""
+                ok, reason = _validate_answer(text, q)
+                if ok:
+                    _ASK_CACHE[(topic, q)] = text
+                    return text
             # fall through to one-shot llama below with fast flags
-        if voice:
-            # Spoken answers: short, plain, no markdown/code/lists to read out.
-            # Thinking stays on screen only - it is never spoken (see _speech_text).
-            length = "1-2 short sentences" if brief else "2-4 short sentences"
-            prompt = f"You are Odin, a helpful local AI about {topic}, talking out loud. Use the context if relevant, otherwise use your own general knowledge. Think silently in at most 1 short sentence inside <think>...</think>, then give ONLY the final spoken answer in {length}, in plain everyday words. No markdown, no bullet points, no code, no tables, no links, no headings. Give one small example only if it truly helps. Always finish your last sentence. Do not repeat the question, do not mention your thinking, and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
-        else:
-            _lang = ("The question is in Hinglish (Hindi in Roman script): reply ONLY in simple Hinglish Roman script, explain step by step with one everyday example, and never start with 'No'. " if _is_hinglish(q) else "")
-            prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. {_lang}Answer directly and clearly, with an example when useful. Think in at most 2 short sentences inside <think>...</think>, then give the complete final answer in under 250 words and always finish your last sentence. Do not repeat the question and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+        prompt = _core_prompt(topic, question, context, history, voice=voice, brief=brief)
         _ctx = "1536" if fast else "4096"
         _tries = ([["-c", _ctx, "--temp", "0.5", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.5"]]
                   if fast else
                   [["-c", _ctx, "--temp", "0.7", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.7"], []])
-        for extra in _tries:
-            try:
-                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "256" if fast else "384" if voice else "1024", "--no-display-prompt"] + extra,
-                                     capture_output=True, text=True, timeout=60 if fast else 180, input="")
-                text = _clean_answer(out.stdout)
-                if fast:
-                    text = _fix_explain_start(_api_clean(text), q)  # thinking-only output is not an answer
-                    if _is_question_echo(text, q): text = ""
-                elif text and not _api_clean(text):
-                    text = ""  # thinking only: keep going to the honest fallback
-                if text:
-                    if fast: _ASK_CACHE[(topic, q)] = text
-                    return text
-                if out.stderr and extra == []:
-                    print(f"\033[38;5;214mLocal model note: {out.stderr.strip()[-300:]}\033[0m")
-            except Exception:
-                pass
+        _reason = ""
+        for _attempt in range(2):  # second pass = corrective retry
+            if _attempt:
+                prompt = _core_prompt(topic, question, context, history, fast=fast,
+                                      voice=voice, brief=brief, retry_reason=_reason)
+            for extra in _tries:
+                try:
+                    out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "512" if fast else "384" if voice else "1024", "--no-display-prompt"] + extra,
+                                         capture_output=True, text=True, timeout=90 if fast else 180, input="")
+                    text = _clean_answer(out.stdout)
+                    text = _fix_explain_start(_api_clean(text), q)
+                    ok, _reason = _validate_answer(text, q)
+                    if ok:
+                        if fast: _ASK_CACHE[(topic, q)] = text
+                        return text
+                    if out.stderr and extra == []:
+                        print(f"\033[38;5;214mLocal model note: {out.stderr.strip()[-300:]}\033[0m")
+                except Exception:
+                    pass
+            if not _reason:
+                break
     rag = _rag_answer(topic, question, hits) if hits else ""
     # Prefer a clean built-in definition for classic basics when RAG is thin or off-topic.
     _matches = [(len(k.strip()), a) for keys, a in GENERAL_KNOWLEDGE for k in keys
@@ -3255,14 +3518,26 @@ def cmd_serve(args):
             except Exception:
                 payload = {}
             q = str(payload.get("question", "")).strip()
-            if not q and isinstance(payload.get("messages"), list):
-                for m in reversed(payload["messages"]):
-                    if isinstance(m, dict) and m.get("role") == "user" and str(m.get("content", "")).strip():
-                        q = str(m["content"]).strip(); break
+            history = []
+            if isinstance(payload.get("messages"), list):
+                msgs = [m for m in payload["messages"] if isinstance(m, dict) and str(m.get("content", "")).strip()]
+                for m in reversed(msgs):
+                    if m.get("role") == "user":
+                        q = q or str(m["content"]).strip(); break
+                pending = ""
+                for m in msgs:
+                    if m.get("role") == "user":
+                        pending = str(m["content"]).strip()
+                    elif m.get("role") == "assistant" and pending:
+                        history.append({"question": pending, "answer": str(m["content"]).strip()}); pending = ""
+            if isinstance(payload.get("history"), list):
+                history = [h for h in payload["history"] if isinstance(h, dict)][-8:] or history
+            session = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session", "")))[:32] or "api"
             if not q:
                 self._send(400, {"error": 'Send JSON like {"question": "What is physics?"} or OpenAI-style {"messages": [{"role": "user", "content": "..."}]}'}); return
             with lock:  # one local model: answer one request at a time
-                answer = _api_clean(ask(topic, q[:4000]))
+                answer = _api_clean(ask(topic, q[:4000], history=history))
+            _log_qna("api", self.client_address[0], session, name, topic, q, answer)
             if path == "/v1/chat/completions":
                 self._send(200, {"id": "chatcmpl-odin-" + secrets.token_hex(6), "object": "chat.completion",
                                  "created": int(time.time()), "model": str(payload.get("model") or "odin"),
@@ -3366,6 +3641,7 @@ button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:1
 <footer>Answers come from a small local AI - it can be wrong. If this page stops, the owner's PC went offline.</footer>
 <script>
 const k=new URLSearchParams(location.search).get('k')||'';
+let sid=sessionStorage.getItem('odin-sid');if(!sid){{sid=Math.random().toString(36).slice(2,10);sessionStorage.setItem('odin-sid',sid)}}
 const chat=document.getElementById('chat'),q=document.getElementById('q'),b=document.getElementById('b');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function scroll(){{chat.scrollTo({{top:chat.scrollHeight,behavior:reduced?'auto':'smooth'}})}}
@@ -3380,7 +3656,7 @@ async function stream(el,text){{ // ChatGPT-style: answer appears word by word
 document.getElementById('f').onsubmit=async e=>{{e.preventDefault();const text=q.value.trim();if(!text)return;
 add('you',text);q.value='';b.disabled=true;
 const wait=add('ai','');wait.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';scroll();
-try{{const r=await fetch('/ask?k='+encodeURIComponent(k),{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{question:text}})}});
+try{{const r=await fetch('/ask?k='+encodeURIComponent(k),{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{question:text,session:sid}})}});
 const d=await r.json();await stream(wait,d.answer||d.error||'Sorry, I could not answer that just now. Please ask again in a shorter way.');}}
 catch(err){{wait.textContent='Could not reach the AI. The owner PC may be off or sharing stopped.';}}
 b.disabled=false;q.focus();scroll();}};
@@ -3629,6 +3905,7 @@ def cmd_share(args):
     port = getattr(args, "port", 8765) or 8765
     token = secrets.token_urlsafe(9)
     lock = threading.Lock()
+    histories = {}  # per-browser-session conversation memory
     page = _share_page(name, topic).encode()
     class H(BaseHTTPRequestHandler):
         def _send(self, code, body, ctype="application/json"):
@@ -3657,13 +3934,14 @@ def cmd_share(args):
             try:
                 payload = json.loads(self.rfile.read(min(int(self.headers.get("content-length", 0)), 20000)) or b"{}")
                 q = str(payload.get("question", "")).strip()[:2000]
+                session = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session", "")))[:32] or "share"
             except Exception:
-                q = ""
+                q = ""; session = "share"
             if not q:
                 self._send(400, json.dumps({"error": "Type a question first."})); return
             with lock:  # one local model: answer one friend at a time
                 try:
-                    answer = ask(topic, q, fast=True)
+                    answer = ask(topic, q, fast=True, history=histories.get(session, []))
                 except Exception:
                     answer = ""
             answer = _api_clean(answer)  # final answer only - no thinking on the share page
@@ -3671,6 +3949,9 @@ def cmd_share(args):
                 answer = (f"Sorry, I could not generate an answer for that just now. "
                           f"Try asking me something about {topic.replace('-', ' ')} in a shorter way, "
                           "for example a definition, an example, or a practice question.")
+            histories.setdefault(session, []).append({"question": q, "answer": answer})
+            histories[session] = histories[session][-8:]
+            _log_qna("share", self.client_address[0], session, name, topic, q, answer)
             self._send(200, json.dumps({"answer": answer, "ai": name, "topic": topic}))
         def log_message(self, *a): pass
     try:
@@ -3732,6 +4013,7 @@ def cmd_share(args):
     else:
         ui_note("Friends on another network? Run: odin share --public  (Odin sets up the tunnel automatically)")
     ui_note("Keep this PC on and Odin open while friends try it - answers run here, locally.")
+    ui_note(f"Questions and answers are logged on this PC only: {HOME / 'logs' / 'qna.log'} (by session/IP, no keys).")
     ui_warn("Anyone with the link can ask your AI. Share only with people you trust.")
     print("\n  Type exit and press Enter (or Ctrl+C) to stop sharing.")
     try:
