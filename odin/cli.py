@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "advanced-rag-1"  # visible stamp: proves which build served a page
+BUILD = "own-ai-rag-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -166,11 +166,48 @@ def download(model):
     print(f"\n{C['green']}Done:{C['reset']} {dest}")
     return dest
 
-def chunks(text, words=350):
-    parts = re.split(r"\n\s*\n", text)
+def _clean_doc_text(text):
+    """Prose-clean a document before chunking, generally for any topic:
+    fenced code blocks, HTML, images and markdown scaffolding are not
+    knowledge sentences, and dumping them as answers is a bug. Inline
+    code text (commands, names) is kept, link text is kept."""
+    text = str(text or "")
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)          # fenced code
+    text = re.sub(r"~~~.*?~~~", " ", text, flags=re.S)
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)          # images
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)       # links -> text
+    text = re.sub(r"<[^>]+>", " ", text)                       # HTML tags
+    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", text)          # heading markers
+    text = re.sub(r"(?m)^\s*[-*+]\s+", "", text)               # bullet markers
+    text = text.replace("**", "").replace("__", "").replace("`", "")
+    text = re.sub(r"(?m)^\s*\|?[\s:|-]+\|?\s*$", " ", text)    # table rules
+    text = text.replace("|", " ")
+    return text
+
+def chunks(text, words=180):
+    """Split a document into retrieval-sized prose chunks. Smaller,
+    heading-aware chunks retrieve the right passage instead of a whole
+    page section, which is what makes RAG answers specific."""
+    parts = re.split(r"\n\s*\n", _clean_doc_text(text))
     out, cur = [], []
     for p in parts:
-        cur += p.split()
+        p_words = p.split()
+        if not p_words:
+            continue
+        if len(p_words) > words:  # one huge paragraph: split by sentences
+            if cur:
+                out.append(" ".join(cur)); cur = []
+            buf = []
+            for sent in re.split(r"(?<=[.!?])\s+", " ".join(p_words)):
+                buf += sent.split()
+                if len(buf) >= words:
+                    out.append(" ".join(buf)); buf = []
+            if buf:
+                cur = buf
+            continue
+        if cur and len(cur) + len(p_words) > words:
+            out.append(" ".join(cur)); cur = []
+        cur += p_words
         if len(cur) >= words:
             out.append(" ".join(cur)); cur = []
     if cur: out.append(" ".join(cur))
@@ -1012,6 +1049,12 @@ def _clean_answer(text, prompt=""):
     return text.strip()
 
 def _rag_answer(topic, question, hits):
+    """Extractive answer from retrieved chunks (no-model / weak-model path).
+    General rules for any topic: clean prose sentences only - never code
+    fences, HTML, headings or command lists; score by distinct question
+    terms covered, not raw repeats, so a keyword-stuffed chunk cannot
+    hijack the answer; a term mentioned only inside an example/code
+    snippet is not an answer."""
     stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where","which","who","define","explain","give","me","about","with","example","examples","please","tell","it","its","does","do","did","much","many","can","could","would","should","are","was","were","be","been","this","that","there","their","they","we","you","i","my","your","as","at","by","from","if","then","than","so","such","into","over","under"}
     def stem(w):
         for suf in ("ing", "edly", "ed", "es", "s", "e"):
@@ -1021,34 +1064,59 @@ def _rag_answer(topic, question, hits):
     qwords = [stem(w) for w in re.findall(r"[a-z0-9]+", question.lower()) if w not in stop]
     if not qwords:
         return ""
+    qset = set(qwords)
     scored = []
     for h in hits:
         clean_text = re.sub(r"(?i)\[(auto-training|training|rag|document|chunk)[^\]]*\]", " ", h["text"])
-        clean_text = clean_text.replace("**", " ")
+        clean_text = _clean_doc_text(clean_text)
         for sent in re.split(r"(?<=[.!?])\s+", clean_text.replace("\n", " ")):
-            sent = sent.strip()
-            if len(sent) < 25:
+            sent = re.sub(r"\s+", " ", sent).strip(" -#")
+            if len(sent) < 25 or len(sent) > 700:
                 continue
-            swords = [stem(w) for w in re.findall(r"[a-z0-9]+", sent.lower())]
-            score = sum(swords.count(w) for w in set(qwords))
+            if "```" in sent or "</" in sent or sent.count("http") > 1:
+                continue
+            if sent.count("#") >= 2 or sent.lower().count("odin ") >= 4:
+                continue  # heading/command-list dump, not a sentence
+            if re.search(r"\b\w+\([^)]*\)", sent) or re.search(r"[\"'][^\"']*\?[\"']", sent):
+                continue  # code snippet / quoted example question, not knowledge
+            swords = {stem(w) for w in re.findall(r"[a-z0-9]+", sent.lower())}
+            covered = qset & swords
+            if not covered:
+                continue
+            score = len(covered) * 2
             # a definition-style sentence for the asked term is the best opener
-            if re.match(r"(?i)^" + re.escape(qwords[0]) + r"\b[^.]{0,60}\b(is|are|means)\b", sent):
+            if re.match(r"(?i)^" + re.escape(qwords[0]) + r"\b[^.]{0,80}\b(is|are|means)\b", sent):
                 score += 3
-            if score:
-                scored.append((score, len(scored), sent))
+            if len(sent) > 420:
+                score -= 1
+            scored.append((score, len(scored), sent, covered))
     if not scored:
         return ""
-    best = max(sc[0] for sc in scored)
-    picked, seen = [], set()
-    for score, order, sent in sorted(scored, key=lambda x: -x[0]):
-        if score < max(1, best * 0.5) or sent.lower() in seen:
+    # Greedy set-cover: keep adding the sentence that covers the most
+    # still-uncovered question terms, up to 4 clean sentences.
+    picked, seen, covered_all = [], set(), set()
+    pool = sorted(scored, key=lambda x: (-x[0], x[1]))
+    while pool and len(picked) < 4:
+        best_item, best_gain = None, 0
+        for item in pool:
+            gain = len(item[3] - covered_all) * 2 + (1 if item[0] >= 5 else 0)
+            if gain > best_gain:
+                best_item, best_gain = item, gain
+        if best_item is None:
+            break
+        pool.remove(best_item)
+        if best_item[2].lower() in seen:
             continue
-        seen.add(sent.lower()); picked.append((order, sent))
-        if len(picked) >= 2:
+        seen.add(best_item[2].lower())
+        picked.append(best_item)
+        covered_all |= best_item[3]
+        if covered_all >= qset and len(picked) >= 2:
             break
     if not picked:
-        picked = [(scored[0][1], max(scored, key=lambda x: x[0])[2])]
-    return _finish_sentence(" ".join(sent for _, sent in picked)[:1200])  # best-matching sentence first
+        return ""
+    picked.sort(key=lambda x: -x[0])
+    answer = " ".join(item[2] for item in picked)
+    return _finish_sentence(answer[:1200])
 
 _ASK_CACHE = {}
 _LLAMA_SERVER = {"proc": None, "port": None, "model": None}
@@ -3950,8 +4018,15 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     rag = _rag_answer(topic, question, hits) if hits else ""
     if rag:
         rag += _rag_sources(hits)
-    # Prefer a clean built-in definition for classic basics when RAG is thin or off-topic.
-    _local = general if (general and (not rag or len(rag) < 120)) else (rag or general)
+    # Prefer whichever local source actually covers the question terms:
+    # a built-in definition beats a long off-topic chunk, and a grounded
+    # topic chunk beats a generic definition on the AI's own topic.
+    _rag_cov = _term_coverage(_terms, rag) if rag else 0.0
+    _gen_cov = _term_coverage(_terms, general) if general else 0.0
+    if general and (not rag or len(rag) < 120 or _gen_cov > _rag_cov):
+        _local = general
+    else:
+        _local = rag or general
     if _local and _answer_confidence(_local, q) >= 0.55:
         return _local
     # Unknown or weak local answer: automatically search the web, scrape
