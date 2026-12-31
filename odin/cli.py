@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "auto-setup-1"  # visible stamp: proves which build served a page
+BUILD = "higher-model-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -28,14 +28,14 @@ def key_path(name):
         new.write_text(old.read_text(encoding="utf-8", errors="ignore"), encoding="utf-8")
     return new
 MODELS = [
-    {"key": "1", "name": "Qwen3 0.6B", "file": "Qwen3-0.6B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "ram_gb": 2, "size": "~640 MB", "note": "Weakest laptop, fastest"},
-    {"key": "2", "name": "Llama 3.2 1B Instruct", "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "note": "Best for 4 GB RAM, no GPU"},
-    {"key": "3", "name": "Qwen3 1.7B", "file": "Qwen3-1.7B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf", "ram_gb": 6, "size": "~1.8 GB", "note": "Better answers, needs 6 GB+ RAM"},
-    {"key": "4", "name": "Qwen3 4B", "file": "Qwen3-4B-Q4_K_M.gguf", "url": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf", "ram_gb": 8, "size": "~2.5 GB", "note": "Strongest, needs 8 GB+ RAM"},
-    {"key": "5", "name": "Gemma 3 1B", "file": "gemma-3-1b-it-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "note": "Google small model"},
-    {"key": "6", "name": "Phi-4 Mini 3.8B", "file": "Phi-4-mini-instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf", "ram_gb": 8, "size": "~2.5 GB", "note": "Microsoft, strong reasoning"},
-    {"key": "7", "name": "Llama 3.2 3B Instruct", "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf", "ram_gb": 6, "size": "~2 GB", "note": "Meta, balanced"},
-    {"key": "8", "name": "Qwen3 8B", "file": "Qwen3-8B-Q4_K_M.gguf", "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf", "ram_gb": 16, "size": "~5 GB", "note": "Strongest, 16 GB+ RAM"},
+    {"key": "1", "name": "Qwen3 0.6B", "file": "Qwen3-0.6B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "ram_gb": 2, "size": "~640 MB", "params_b": 0.6, "train_base": "Qwen/Qwen3-0.6B", "train_vram_gb": 6, "note": "Weakest laptop, fastest"},
+    {"key": "2", "name": "Llama 3.2 1B Instruct", "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "params_b": 1.0, "train_base": "meta-llama/Llama-3.2-1B-Instruct", "train_vram_gb": 8, "train_note": "HF gated model: accept the licence first", "note": "Best for 4 GB RAM, no GPU"},
+    {"key": "3", "name": "Qwen3 1.7B", "file": "Qwen3-1.7B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf", "ram_gb": 6, "size": "~1.8 GB", "params_b": 1.7, "train_base": "Qwen/Qwen3-1.7B", "train_vram_gb": 10, "note": "Sweet spot: better answers, needs 6 GB+ RAM"},
+    {"key": "4", "name": "Qwen3 4B", "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "ram_gb": 8, "size": "~2.5 GB", "params_b": 4.0, "train_base": "Qwen/Qwen3-4B-Instruct-2507", "train_vram_gb": 14, "note": "Strong answers, needs 8 GB+ RAM; slower on CPU"},
+    {"key": "5", "name": "Gemma 3 1B", "file": "gemma-3-1b-it-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "params_b": 1.0, "train_base": "google/gemma-3-1b-it", "train_vram_gb": 8, "train_note": "HF gated model: accept the licence first", "note": "Google small model"},
+    {"key": "6", "name": "Phi-4 Mini 3.8B", "file": "Phi-4-mini-instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf", "ram_gb": 8, "size": "~2.5 GB", "params_b": 3.8, "train_base": "microsoft/Phi-4-mini-instruct", "train_vram_gb": 14, "note": "Microsoft, strong reasoning"},
+    {"key": "7", "name": "Llama 3.2 3B Instruct", "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf", "ram_gb": 6, "size": "~2 GB", "params_b": 3.0, "train_base": "meta-llama/Llama-3.2-3B-Instruct", "train_vram_gb": 12, "train_note": "HF gated model: accept the licence first", "note": "Meta, balanced"},
+    {"key": "8", "name": "Qwen3 8B", "file": "Qwen3-8B-Q4_K_M.gguf", "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf", "ram_gb": 16, "size": "~5 GB", "params_b": 8.0, "train_base": "Qwen/Qwen3-8B", "train_vram_gb": 20, "train_note": "Free T4 (16 GB) is tight for 8B QLoRA; Kaggle/stronger GPU preferred", "note": "Strongest, 16 GB+ RAM; slow on CPU"},
 ]
 C = {"b": "\033[1m", "cyan": "\033[93m", "green": "\033[33m", "dim": "\033[2m", "reset": "\033[0m"}
 
@@ -133,7 +133,104 @@ def system_info():
 def recommend(info):
     ram = info["ram_gb"] or 4
     ok = [m for m in MODELS if m["ram_gb"] <= ram]
-    return max(ok, key=lambda m: (m["ram_gb"], MODELS.index(m))) if ok else MODELS[0]
+    if not ok: return MODELS[0]
+    # Balanced default: 4B is the quality/speed sweet spot on strong PCs;
+    # 8B stays available but is not forced just because RAM allows it.
+    sweet = [m for m in ok if _params_b(m) <= 4.0]
+    return max(sweet or ok, key=lambda m: (_params_b(m) + (0.25 if m["name"].startswith("Qwen") else 0), m["ram_gb"]))
+
+def model_by_name(name):
+    return next((m for m in MODELS if m["name"] == name), None)
+
+def _params_b(model):
+    if isinstance(model, dict) and model.get("params_b"):
+        return float(model["params_b"])
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*B\b", str((model or {}).get("name") if isinstance(model, dict) else model or ""), re.I)
+    return float(m.group(1)) if m else 1.0
+
+def estimate_train_minutes(model, examples=200, epochs=1):
+    """Rough free-T4 QLoRA estimate (setup/model download excluded).
+    Honest range, not a promise: sequence length and GPU queue move it."""
+    steps = max(1, int(examples or 200)) * max(1, int(epochs or 1))
+    per_100 = {0.6: 1.5, 1.0: 2.2, 1.7: 3.2, 3.0: 5.2, 3.8: 6.2, 4.0: 6.5, 8.0: 13}
+    rate = min(per_100.items(), key=lambda kv: abs(kv[0] - _params_b(model)))[1]
+    mid = max(5, round(steps / 100 * rate))
+    return max(3, round(mid * 0.65)), max(6, round(mid * 1.6))
+
+def model_plan(model, ram_gb=None, examples=200, epochs=1):
+    """Compatibility + training plan for one catalogue model."""
+    ram = float(ram_gb or 0) or None
+    warnings = []
+    fits = True if ram is None else model["ram_gb"] <= ram
+    if ram is not None and not fits:
+        warnings.append(f"Needs about {model['ram_gb']} GB RAM to run; this PC reports {ram:g} GB - expect swapping or failure.")
+    elif ram is not None and ram - model["ram_gb"] < 2:
+        warnings.append("RAM headroom is tight: close browsers/other apps while chatting, or pick the next smaller model.")
+    if _params_b(model) >= 4:
+        warnings.append("CPU answers will be slower than 0.6B/1.7B; quality is the trade, not speed.")
+    if model.get("train_note"):
+        warnings.append(model["train_note"] + ".")
+    lo, hi = estimate_train_minutes(model, examples, epochs)
+    return {"model": model["name"], "params_b": _params_b(model), "download": model["size"],
+            "run_ram_gb": model["ram_gb"], "pc_ram_gb": ram, "fits_pc": fits,
+            "train_base": model.get("train_base", ""), "train_vram_gb": model.get("train_vram_gb"),
+            "examples": int(examples or 200), "epochs": int(epochs or 1),
+            "train_minutes_estimate": [lo, hi], "warnings": warnings,
+            "adapter_rule": "LoRA adapter only merges into this exact train_base; it cannot attach to a different size/family."}
+
+def dataset_readiness(topic):
+    """Counts that decide whether fine-tuning is worth GPU time yet."""
+    folder = HOME / "topics" / topic
+    def rows(name):
+        f = folder / name
+        if not f.exists(): return []
+        out = []
+        for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.strip():
+                try: out.append(json.loads(line))
+                except Exception: pass
+        return out
+    train, ev = rows("train.jsonl"), rows("eval.jsonl")
+    cats = Counter(str(r.get("category") or "uncategorised") for r in train + ev)
+    proj = load_json(folder / "project.json", {})
+    total = len(train) + len(ev)
+    verdict = ("ready for a quick fine-tune test" if total >= 200 else
+               "usable for a smoke test; generate more before a long run" if total >= 50 else
+               "too little data - build/generate examples first")
+    return {"topic": topic, "model": proj.get("model") or load_config().get("model", ""),
+            "train_examples": len(train), "held_out_examples": len(ev), "unique_examples": total,
+            "categories": dict(cats), "category_count": len(cats), "verdict": verdict}
+
+def cmd_model_plan(args):
+    """Compare higher models before downloading/training: RAM, matching
+    train base, GPU/VRAM, time estimate, data readiness, benchmark plan."""
+    info = system_info(); ram = getattr(args, "ram", None) or info.get("ram_gb") or 4
+    examples = getattr(args, "examples", 200) or 200; epochs = getattr(args, "epochs", 1) or 1
+    wanted = [m for m in MODELS if m["name"] in ("Qwen3 0.6B", "Qwen3 1.7B", "Qwen3 4B", "Qwen3 8B")]
+    plans = [model_plan(m, ram, examples, epochs) for m in wanted]
+    cfg = load_config(); topic = getattr(args, "topic", None) or cfg.get("topic", "general")
+    ready = dataset_readiness(topic)
+    bench = ["Same held-out eval.jsonl before and after (never trained on)",
+             "odin benchmark --json on each model, same topic/questions",
+             "10 topic + 10 general/Hinglish + 5 follow-up questions, exact Q&A saved",
+             "Record first-token/total time and RAM; a bigger model wins only if quality gain beats slowdown"]
+    if getattr(args, "json", False):
+        print(json.dumps({"pc": info, "plans": plans, "dataset": ready, "benchmark_plan": bench}, indent=2)); return
+    ui_heading(f"Higher model plan - this PC: {ram:g} GB RAM")
+    for i, pl in enumerate(plans, 1):
+        lo, hi = pl["train_minutes_estimate"]
+        print(f"  {i}. {pl['model']}  download {pl['download']}  run RAM ~{pl['run_ram_gb']} GB  "
+              f"{'fits' if pl['fits_pc'] else 'DOES NOT FIT'}")
+        print(f"     Train base: {pl['train_base']}  | QLoRA VRAM ~{pl['train_vram_gb']} GB  | "
+              f"{examples} examples x {epochs} epoch(s): ~{lo}-{hi} min on a free T4 (queue/download extra)")
+        for w in pl["warnings"]: ui_warn(w)
+    ui_info(f"Dataset for '{topic}': {ready['unique_examples']} unique "
+            f"(train {ready['train_examples']} + held-out {ready['held_out_examples']}), "
+            f"{ready['category_count']} categories - {ready['verdict']}.")
+    print("  Benchmark plan:")
+    for b in bench: print(f"   - {b}")
+    ui_note("Recommendation: 1.7B is the sweet spot for most laptops; try 4B when RAM is 8 GB+ "
+            "and slower CPU answers are acceptable. Adapter and local GGUF must share the same base.")
 
 def config_path(): return HOME / "config.json"
 def load_json(path, default):
@@ -8115,6 +8212,10 @@ def main():
     st.add_argument("--yes", "-y", action="store_true", help="install without asking (sizes still printed)")
     st.add_argument("--dry-run", action="store_true", help="show the install plan, download nothing")
     sub.add_parser("system", help="show system info and recommended model")
+    mp = sub.add_parser("model-plan", help="compare 0.6B/1.7B/4B/8B: RAM, matching train base, GPU time, data readiness, benchmark plan")
+    mp.add_argument("--topic"); mp.add_argument("--ram", type=float, default=None, help="pretend this much RAM (GB)")
+    mp.add_argument("--examples", type=int, default=200); mp.add_argument("--epochs", type=int, default=1)
+    mp.add_argument("--json", action="store_true", help="print the plan as JSON")
     a = sub.add_parser("ask", help="ask your local AI (web search + scraping built in)"); a.add_argument("question", nargs="+"); a.add_argument("--topic")
     a.add_argument("--web", action="store_true", help="force a web search with cited sources")
     a.add_argument("--no-web", action="store_true", help="offline only, never search the web")
@@ -8376,6 +8477,7 @@ def _dispatch(args):
     if args.cmd == "version": print(f"odin {VERSION}")
     elif args.cmd == "run": cmd_run(args)
     elif args.cmd == "setup": cmd_setup(args)
+    elif args.cmd == "model-plan": cmd_model_plan(args)
     elif args.cmd == "system":
         banner(); info = system_info(); print(json.dumps(info, indent=2)); print("Recommended:", recommend(info)["name"])
     elif args.cmd == "ask":
@@ -9009,11 +9111,14 @@ def _teacher_training_rows(topic, target, progress=True):
     return rows[:target], rejected
 
 def _adapter_merge_guide(topic):
+    _proj = load_json(HOME / "topics" / topic / "project.json", {})
+    _model = model_by_name(_proj.get("model") or load_config().get("model", "")) or {}
+    _base = _proj.get("adapter_base_model") or _model.get("train_base") or "Qwen/Qwen3-4B-Instruct-2507"
     return (
         "# Using your fine-tuned adapter\n\n"
-        "The adapter was trained on the base model Qwen/Qwen3-4B-Instruct-2507. "
+        f"The adapter was trained on the base model {_base}. "
         "It only works merged into that same base - it cannot be attached to a "
-        "different size model (for example a 0.6B GGUF).\n\n"
+        "different size or family model (for example a 0.6B GGUF).\n\n"
         "1. Merge: load the base model and the adapter with PEFT "
         "(`PeftModel.from_pretrained(base, adapter_dir)`), call `merge_and_unload()`, "
         "and save the merged model and tokenizer.\n"
@@ -9400,7 +9505,7 @@ def menu_train():
     ai_name = ask_input(f"Name your AI [Enter = {default_name}]: ").strip()[:60] or default_name
     ui_ok(f"Your AI is called: {ai_name}")
     compat = [m for m in MODELS if m["ram_gb"] <= ram] or [MODELS[0]]
-    rec = compat[-1]
+    rec = recommend(info) if recommend(info) in compat else compat[-1]
     # Gemini picks model from config, fallback largest compatible
     try:
         pick = teacher(f"PC config: {info}. Models: {[m['name'] for m in compat]}. Reply ONLY the best model name for local AI.")
@@ -9412,6 +9517,9 @@ def menu_train():
     for i, m in enumerate(compat, 1):
         have = (HOME / "models" / m["file"]).exists()
         print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{'  [already downloaded]' if have else ''}{C['reset']}")
+        _pl = model_plan(m, ram)
+        print(f"     {C['dim']}Fine-tune base: {_pl['train_base']} | QLoRA VRAM ~{_pl['train_vram_gb']} GB | 200 examples x1: ~{_pl['train_minutes_estimate'][0]}-{_pl['train_minutes_estimate'][1]} min on free T4{C['reset']}")
+        for _w in _pl["warnings"]: ui_warn(_w)
     print("\nSee model strength comparison?\n  [38;5;220m[1m1.[0m Yes\n  [38;5;220m[1m2.[0m No")
     show_cmp = ask_input("Select 1-2 [Enter = no]: ").strip()
     if show_cmp == "1":
@@ -9927,6 +10035,8 @@ def show_help():
         c("odin scrape URL", "scrape one public page safely"),
         c('odin ask --web "latest news"', "force web search with sources"),
         c('odin ask --no-web "question"', "offline only, no web search"),
+        c("odin model-plan", "compare 0.6B/1.7B/4B/8B RAM, train base, GPU time"),
+        c("odin model-plan --json", "higher-model plan as JSON for scripts"),
         c("odin benchmark", "quick self-test: random questions, scored"),
         c("odin benchmark --json", "benchmark result as JSON for scripts"),
         c("odin benchmark --save FILE.md", "save benchmark report as Markdown"),
@@ -10319,7 +10429,7 @@ def detailed_overview(topic=None, speak_overview=False, ask_speak=False):
             f"Status: {ft_status}",
             "Method: QLoRA - base model loaded in 4-bit (NF4), small LoRA adapter trained (rank 16, alpha 32, dropout 0.05)",
             "LoRA target modules: q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj",
-            "Learning rate 2e-4, batch 2 x 8 gradient accumulation; sizes: Small 200 examples/1 epoch, Medium 1000/2, Large 3000/3",
+            "Learning rate 2e-4, effective batch 16 (per-device batch scales with model size); sizes: Small 200 examples/1 epoch, Medium 1000/2, Large 3000/3; training base always matches the selected local model (see odin model-plan)",
             "Where it trains: free cloud GPU - Google Colab (automatic), Drive notebook, or Kaggle; Odin auto-fetches the finished adapter",
             f"Adapter on this PC: {len(adapter_files)} file(s), {_fmt_size(adapter_bytes)}" if adapter_files else "Adapter on this PC: none yet",
             ft_next,
@@ -10471,7 +10581,9 @@ from datasets import Dataset
 from peft import LoraConfig
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from trl import SFTConfig, SFTTrainer
-BASE = "Qwen/Qwen3-4B-Instruct-2507"
+BASE = "BASE_PLACEHOLDER"
+PARAMS_B = PARAMS_PLACEHOLDER
+import time as _time; _started = _time.time()
 files = ["train.jsonl"]
 print("Dataset files:", files)
 rows = [json.loads(l) for l in open(files[0]) if l.strip()]
@@ -10506,7 +10618,9 @@ _train = rows[len(_holdout):] or rows
 print("Train:", len(_train), "| held-out (never trained on):", len(_holdout))
 ds = Dataset.from_list([fmt(r) for r in _train])
 model = AutoModelForCausalLM.from_pretrained(BASE, quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16), device_map="auto")
-trainer = SFTTrainer(model=model, train_dataset=ds, peft_config=LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"], task_type="CAUSAL_LM"), args=SFTConfig(output_dir="odin-adapter", per_device_train_batch_size=2, gradient_accumulation_steps=8, num_train_epochs=EPOCHS_PLACEHOLDER, learning_rate=2e-4, logging_steps=10, save_strategy="epoch", fp16=True, report_to=[]))
+_batch, _accum = (4, 4) if PARAMS_B <= 2 else (2, 8) if PARAMS_B <= 4.5 else (1, 16)
+print(f"Base {BASE} ({PARAMS_B}B) | batch {_batch} x accum {_accum} | epochs EPOCHS_PLACEHOLDER")
+trainer = SFTTrainer(model=model, train_dataset=ds, peft_config=LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"], task_type="CAUSAL_LM"), args=SFTConfig(output_dir="odin-adapter", per_device_train_batch_size=_batch, gradient_accumulation_steps=_accum, gradient_checkpointing=PARAMS_B >= 4, max_length=1024, num_train_epochs=EPOCHS_PLACEHOLDER, learning_rate=2e-4, logging_steps=10, save_strategy="epoch", fp16=True, report_to=[]))
 trainer.train()
 trainer.save_model("odin-adapter")
 tok.save_pretrained("odin-adapter")
@@ -10518,7 +10632,7 @@ with open(_os.path.join("odin-adapter", "MERGE-GUIDE.md"), "w") as _f:
              "and select it in Odin menu option 1. It cannot attach to a different size model. "
              "This AI is specialized only on its topic; bigger base models may answer broader topics better.\\n")
 with open(_os.path.join("odin-adapter", "training-summary.json"), "w") as _f:
-    json.dump({"base_model": BASE, "train_examples": len(_train), "held_out_examples": len(_holdout)}, _f, indent=2)
+    json.dump({"base_model": BASE, "params_b": PARAMS_B, "epochs": EPOCHS_PLACEHOLDER, "train_examples": len(_train), "held_out_examples": len(_holdout), "train_seconds": round(_time.time() - _started, 1)}, _f, indent=2)
 if _holdout:
     with open(_os.path.join("odin-adapter", "held-out.jsonl"), "w") as _f:
         _f.write("\\n".join(json.dumps(r) for r in _holdout))
@@ -10676,6 +10790,25 @@ def _colab_download_adapter(session, zip_path, recover=True):
             print(f"  [colab] Recovery exec failed: {e}")
     return _adapter_zip_ok(zip_path)
 
+def train_script_for(topic, epochs):
+    """Training script matched to the AI's selected local model.
+    This is the higher-model compatibility rule: a 1.7B AI trains on the
+    1.7B base, a 4B AI on 4B Instruct - never a silent size mismatch."""
+    proj = load_json(HOME / "topics" / topic / "project.json", {})
+    model = model_by_name(proj.get("model") or load_config().get("model", ""))
+    if not model:
+        model = model_by_name("Qwen3 4B")
+        ui_warn("Selected model not in the catalogue; training base defaults to Qwen3 4B. "
+                "The adapter will only merge into that base.")
+    plan = model_plan(model, system_info().get("ram_gb"), examples=200, epochs=epochs)
+    ui_info(f"Training base: {plan['train_base']} (matches {model['name']}) | "
+            f"QLoRA VRAM ~{plan['train_vram_gb']} GB | estimate ~{plan['train_minutes_estimate'][0]}-"
+            f"{plan['train_minutes_estimate'][1]} min for 200 examples x {epochs} epoch(s) on a free T4.")
+    for w in plan["warnings"]: ui_warn(w)
+    return (TRAIN_SCRIPT.replace("BASE_PLACEHOLDER", model["train_base"])
+            .replace("PARAMS_PLACEHOLDER", str(_params_b(model)))
+            .replace("EPOCHS_PLACEHOLDER", str(epochs))), model
+
 def colab_finetune(topic, limit, epochs, mode="auto"):
     import zipfile, webbrowser
     _save_job(topic, "drive" if mode == "drive" else "colab", "running")
@@ -10685,7 +10818,7 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
     out = HOME / "colab"; out.mkdir(parents=True, exist_ok=True)
     data = out / "train.jsonl"
     data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
-    train_script = TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs))
+    train_script, _train_model = train_script_for(topic, epochs)
     script = ("from google.colab import drive; drive.mount('/content/drive')\n"
               "import shutil, glob; hits = glob.glob('/content/drive/MyDrive/train.jsonl'); "
               "shutil.copy(hits[0], 'train.jsonl') if hits else None\n" + train_script
@@ -10913,7 +11046,7 @@ def kaggle_finetune(topic, limit, epochs):
     ds_slug = f"{username}/odin-{topic}"[:60].rstrip("-")
     (work / "dataset" / "dataset-metadata.json").write_text(json.dumps(
         {"title": f"Odin training {topic}", "id": ds_slug, "licenses": [{"name": "CC0-1.0"}]}, indent=2), encoding="utf-8")
-    script = TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs))
+    script, _train_model = train_script_for(topic, epochs)
     script = script.replace('files = ["train.jsonl"]',
         'import glob as _g; files = _g.glob("/kaggle/input/**/train.jsonl", recursive=True) or ["train.jsonl"]')
     script += ("\nimport shutil, os\n"
@@ -10972,9 +11105,15 @@ def finetune_menu():
     ui_note("Odin first builds a clean, deduped quality dataset (topic + Hinglish + explain-simply + "
             "routines + follow-up context + general knowledge), scores your AI on held-out questions, "
             "then trains. No manual data work.")
-    print("  [38;5;220m[1m1.[0m Small   ~30 min   200 examples, 1 epoch   quick test")
-    print("  [38;5;220m[1m2.[0m Medium  ~1-2 hrs  1000 examples, 2 epochs  recommended")
-    print("  [38;5;220m[1m3.[0m Large   ~3-5 hrs  3000 examples, 3 epochs  best quality")
+    _ready = dataset_readiness(topic)
+    _model = model_by_name(_ready["model"]) or model_by_name("Qwen3 4B")
+    ui_info(f"Model: {_model['name']} -> matching train base {_model['train_base']} "
+            f"(adapter cannot attach to a different size).")
+    ui_info(f"Data now: {_ready['unique_examples']} unique (train {_ready['train_examples']} + "
+            f"held-out {_ready['held_out_examples']}), {_ready['category_count']} categories - {_ready['verdict']}.")
+    for _n, _label, _ex, _ep, _note in ((1, "Small", 200, 1, "quick test"), (2, "Medium", 1000, 2, "recommended"), (3, "Large", 3000, 3, "best quality")):
+        _lo, _hi = estimate_train_minutes(_model, _ex, _ep)
+        print(f"  {_n}. {_label:<7} ~{_lo}-{_hi} min on free T4   {_ex} examples, {_ep} epoch(s)   {_note}")
     choice = ask_input("Select 1-3 [Enter = 2]: ").strip() or "2"
     sizes = {"1": (200, 1), "2": (1000, 2), "3": (3000, 3)}
     limit, epochs = sizes.get(choice, sizes["2"])
@@ -11491,7 +11630,7 @@ def _install_adapter_zip(zpath, topic):
         proj_file = HOME / "topics" / topic / "project.json"
         proj = load_json(proj_file, {}); proj["finetuned"] = True
         proj["adapter_merged"] = False
-        proj["adapter_base_model"] = "Qwen/Qwen3-4B-Instruct-2507"
+        proj["adapter_base_model"] = (model_by_name(proj.get("model") or load_config().get("model", "")) or {}).get("train_base", "Qwen/Qwen3-4B-Instruct-2507")
         proj["adapter_fetched_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         try:
             (HOME / "topics" / topic / "MERGE-GUIDE.md").write_text(_adapter_merge_guide(topic), encoding="utf-8")

@@ -251,16 +251,28 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
 
 ## Models
 
-| Model | Size | RAM needed |
-|---|---|---|
-| Qwen3 0.6B | ~640 MB | 2 GB |
-| Llama 3.2 1B Instruct | ~800 MB | 4 GB |
-| Gemma 3 1B | ~800 MB | 4 GB |
-| Qwen3 1.7B | ~1.8 GB | 6 GB |
-| Llama 3.2 3B Instruct | ~2 GB | 6 GB |
-| Qwen3 4B | ~2.5 GB | 8 GB |
-| Phi-4 Mini 3.8B | ~2.5 GB | 8 GB |
-| Qwen3 8B | ~5 GB | 16 GB |
+| Model | Size | RAM needed | Matching fine-tune base |
+|---|---|---|---|
+| Qwen3 0.6B | ~640 MB | 2 GB | Qwen/Qwen3-0.6B |
+| Llama 3.2 1B Instruct | ~800 MB | 4 GB | meta-llama/Llama-3.2-1B-Instruct (gated) |
+| Gemma 3 1B | ~800 MB | 4 GB | google/gemma-3-1b-it (gated) |
+| Qwen3 1.7B | ~1.8 GB | 6 GB | Qwen/Qwen3-1.7B |
+| Llama 3.2 3B Instruct | ~2 GB | 6 GB | meta-llama/Llama-3.2-3B-Instruct (gated) |
+| Qwen3 4B | ~2.5 GB | 8 GB | Qwen/Qwen3-4B-Instruct-2507 |
+| Phi-4 Mini 3.8B | ~2.5 GB | 8 GB | microsoft/Phi-4-mini-instruct |
+| Qwen3 8B | ~5 GB | 16 GB | Qwen/Qwen3-8B |
+
+**Trying a higher model?** Run `odin model-plan` first. It compares Qwen3
+0.6B / 1.7B / 4B / 8B on your PC: download size, RAM fit, the exact
+fine-tune base, QLoRA VRAM, a free-T4 time estimate for your example/epoch
+count, your dataset readiness (unique train + held-out examples), and the
+benchmark plan. 1.7B is the sweet spot for most laptops; 4B gives stronger
+answers on 8 GB+ RAM but slower CPU replies; 8B needs 16 GB+ RAM and a
+stronger GPU than a free T4 for comfortable QLoRA. Selection and fine-tune
+screens show the same warnings before you commit. The LoRA adapter only
+merges into its exact matching base - a 1.7B adapter cannot attach to a
+0.6B or 4B GGUF - so Odin always trains on the base that matches the
+model you selected.
 
 ## How every AI is trained (built into creation + fine-tuning)
 
@@ -270,7 +282,7 @@ The answer-quality rules are baked into the training process itself, not patched
 
 ## Automatic fine-tuning
 
-`odin fine-tune` runs QLoRA training on a free cloud GPU. Pick **Google Colab (automatic)** and Odin provisions a T4 GPU, trains, and downloads the adapter by itself; **Google Drive notebook** uploads the notebook + training data to your Drive and opens it in Colab for one Run All click; or **Kaggle GPU**, where Odin guides you step by step through Kaggle sign-in, phone verification (Kaggle requires it for GPU) and creating the API token (`kaggle.json`, saved only on your PC), then uploads your training data and starts the job automatically. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in. Menu option **6. Ongoing jobs** tracks the Colab/Drive/Kaggle job (Kaggle kernels are checked directly and the finished adapter is downloaded for you), and and Odin fetches the finished adapter by itself — on every launch and every return to the main menu it checks your Google Drive directly (when signed in), plus Downloads (including browser duplicates like `odin-adapter (1).zip`), Desktop and your local Drive folder, then installs it and tells you. No manual download or unzip needed. Before training, Odin rebuilds the quality dataset above and scores your AI on held-out questions; after the adapter downloads it scores again and prints merge guidance (`MERGE-GUIDE.md`): merge the adapter into the same base model it was trained on (Qwen/Qwen3-4B-Instruct-2507), convert to GGUF with llama.cpp, optionally quantize, then select the GGUF in Odin. Until that merge, the local model is unchanged and Odin says so.
+`odin fine-tune` runs QLoRA training on a free cloud GPU. Pick **Google Colab (automatic)** and Odin provisions a T4 GPU, trains, and downloads the adapter by itself; **Google Drive notebook** uploads the notebook + training data to your Drive and opens it in Colab for one Run All click; or **Kaggle GPU**, where Odin guides you step by step through Kaggle sign-in, phone verification (Kaggle requires it for GPU) and creating the API token (`kaggle.json`, saved only on your PC), then uploads your training data and starts the job automatically. Small / Medium / Large sizes are built in, with a time estimate for your selected model shown before you choose (bigger base = longer training). Menu option **6. Ongoing jobs** tracks the Colab/Drive/Kaggle job (Kaggle kernels are checked directly and the finished adapter is downloaded for you), and and Odin fetches the finished adapter by itself — on every launch and every return to the main menu it checks your Google Drive directly (when signed in), plus Downloads (including browser duplicates like `odin-adapter (1).zip`), Desktop and your local Drive folder, then installs it and tells you. No manual download or unzip needed. Before training, Odin rebuilds the quality dataset above and scores your AI on held-out questions; after the adapter downloads it scores again and prints merge guidance (`MERGE-GUIDE.md`): merge the adapter into the same base model it was trained on (the matching base for your selected model, shown by `odin model-plan`), convert to GGUF with llama.cpp, optionally quantize, then select the GGUF in Odin. Until that merge, the local model is unchanged and Odin says so.
 
 ## Easy integration: library, API key, MCP, database, deploy, SDKs
 
