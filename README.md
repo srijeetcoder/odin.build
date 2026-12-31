@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.svg" width="180" alt="Odin logo"></p>
+<p align="center"><img src="docs/Pixel Terminal O Logo.png" width="180" alt="Odin logo"></p>
 
 <h1 align="center">ODIN</h1>
 <p align="center"><b>make your own AI</b></p>
