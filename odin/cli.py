@@ -685,6 +685,10 @@ def main():
     f = sub.add_parser("fine-tune", help="expand training data for a topic/project path"); f.add_argument("path", nargs="?", default="")
     fs = sub.add_parser("finetune-status", help="check Kaggle fine-tune, download adapter when done"); fs.add_argument("--wait", action="store_true")
     sub.add_parser("forget-keys", help="forget all API keys for this account")
+    ex = sub.add_parser("export", help="export an AI to one shareable .odin file (no API keys, no base model)")
+    ex.add_argument("topic", nargs="?", default=""); ex.add_argument("--out", default="")
+    im = sub.add_parser("import", help="import an AI from a .odin file")
+    im.add_argument("file"); im.add_argument("--force", action="store_true", help="overwrite an existing AI with the same topic")
     s = sub.add_parser("serve", help="local HTTP API for frontend integration"); s.add_argument("--port", type=int, default=8765); s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to allow other devices on same Wi-Fi")
     if "--help" in sys.argv or "-h" in sys.argv:
         show_help(); return
@@ -712,6 +716,8 @@ def _dispatch(args):
             f = key_path(name)
             if f.exists(): f.unlink(); n += 1
         print(f"Forgotten {n} API key(s) for this account." if n else "No API keys saved for this account.")
+    elif args.cmd == "export": export_ai(args.topic or None, args.out or None)
+    elif args.cmd == "import": import_ai(args.file, force=args.force)
     elif args.cmd == "serve": cmd_serve(args)
     else: menu()
 
@@ -1034,6 +1040,8 @@ def show_help():
         "odin force --auto       full self-debug + auto-fix",
         "odin serve --host 0.0.0.0   API for phone/other devices",
         "odin system             system info + recommended model",
+        "odin export [topic]     save your AI as one .odin file to share/backup",
+        "odin import file.odin   load an exported AI on this PC",
     ])
 
 def list_ais():
@@ -1048,8 +1056,20 @@ def list_ais():
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
         print(f"  {i}. {tp}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
-    print("\n  [38;5;220m[1m1.[0m Fine-tune an AI that is not fine-tuned\n  [38;5;220m[1m2.[0m Back to main menu")
-    action = ask_input("Select 1-2 [Enter = back]: ").strip()
+    print("\n  [38;5;220m[1m1.[0m Fine-tune an AI that is not fine-tuned")
+    print("  [38;5;220m[1m2.[0m Export an AI to a .odin file (share / backup)")
+    print("  [38;5;220m[1m3.[0m Import an AI from a .odin file")
+    print("  [38;5;220m[1m4.[0m Back to main menu")
+    action = ask_input("Select 1-4 [Enter = back]: ").strip()
+    if action == "2":
+        pick = ask_input("Export which AI number [Enter = 1]: ").strip()
+        topic = topics[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(topics) else topics[0]
+        out = ask_input(f"Save as [Enter = {topic}.odin here]: ").strip()
+        export_ai(topic, out or None); return
+    if action == "3":
+        path = ask_input("Path to the .odin file: ").strip().strip('"')
+        if path: import_ai(path)
+        return
     if action == "1":
         pending = [tp for tp in topics if not (json.loads((HOME / "topics" / tp / "project.json").read_text(encoding="utf-8", errors="ignore")).get("finetuned") if (HOME / "topics" / tp / "project.json").exists() else False)]
         if not pending:
@@ -1167,8 +1187,7 @@ def menu_account():
         print("Logged out. Sign-in screen will show next time.")
 
 def menu():
-    if (HOME / "finetune_job.json").exists():
-        print("Fine-tune job tracked. Checking status..."); check_finetune()
+    auto_fetch_on_launch()
     while True:
         if not account_email():  # guest already chose to continue; do not nag every loop
             sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
@@ -1534,13 +1553,20 @@ def check_finetune(wait=False):
     env = dict(os.environ)
     if token_file.exists(): env["KAGGLE_API_TOKEN"] = token_file.read_text(encoding="utf-8", errors="ignore").strip()
     while True:
-        r = subprocess.run(["kaggle", "kernels", "status", job["kernel"]], env=env, text=True, capture_output=True)
+        try:
+            r = subprocess.run(["kaggle", "kernels", "status", job["kernel"]], env=env, text=True, capture_output=True, timeout=30)
+        except (subprocess.TimeoutExpired, OSError):
+            print("Could not reach Kaggle (offline?). Your job is safe - Odin will fetch the adapter automatically next launch.")
+            return
         out = (r.stdout + r.stderr).strip(); print(out[-500:])
         low = out.lower()
         if "complete" in low:
             topic = job.get("topic") or load_config().get("topic", "general")
             dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["kaggle", "kernels", "output", job["kernel"], "-p", str(dest)], env=env)
+            try:
+                subprocess.run(["kaggle", "kernels", "output", job["kernel"], "-p", str(dest)], env=env, timeout=600)
+            except (subprocess.TimeoutExpired, OSError):
+                print("Adapter download did not finish (offline?). Odin will retry automatically next launch."); return
             if not any(dest.iterdir()):
                 print("Kaggle says complete but no adapter files downloaded. Not marking as fine-tuned; check the kernel output page.")
                 print(f"Logs: https://www.kaggle.com/code/{job['kernel']}"); return
@@ -1558,6 +1584,198 @@ def check_finetune(wait=False):
         if not wait:
             print("Still running. Run odin finetune-status --wait to wait and auto-download."); return
         print("Still training, checking again in 60 seconds..."); time.sleep(60)
+
+
+# --- Export / import one .odin AI file + launch auto-fetch ---
+EXPORT_FILES = ("project.json", "rag.json", "train.jsonl", "knowledge.md", "judge-report.md")
+
+def _slug_topic(topic):
+    return re.sub(r"[^a-z0-9]+", "-", str(topic or "").lower()).strip("-")[:48].strip("-") or "general"
+
+def _sanitize(obj):
+    """Drop anything secret-looking before it can enter an exported file."""
+    if isinstance(obj, dict):
+        return {k: _sanitize(v) for k, v in obj.items()
+                if not any(w in k.lower() for w in ("key", "token", "secret", "password", "credential"))}
+    if isinstance(obj, list):
+        return [_sanitize(v) for v in obj]
+    return obj
+
+def export_ai(topic=None, out=None):
+    """Bundle one AI into a single .odin file: knowledge, training data,
+    judge report and adapter if present. Never API keys, never the base
+    model weights (the manifest names the model so import can fetch it)."""
+    import hashlib, zipfile
+    cfg = load_config()
+    topic = _slug_topic(topic or cfg.get("topic", ""))
+    folder = HOME / "topics" / topic
+    if not folder.is_dir():
+        print(f"No AI named '{topic}' on this PC. Build one with menu option 1, or check My AIs (option 4).")
+        return None
+    proj = _sanitize(load_json(folder / "project.json", {}))
+    model_name = proj.get("model") or cfg.get("model", "")
+    model = next((m for m in MODELS if m["name"] == model_name), None)
+    entries = {}  # arcname -> bytes
+    for name in EXPORT_FILES:
+        f = folder / name
+        if f.is_file():
+            entries[f"ai/{name}"] = (json.dumps(proj, indent=2).encode() if name == "project.json"
+                                     else f.read_bytes())
+    adapter_dir = folder / "adapter"
+    if adapter_dir.is_dir():
+        for f in sorted(adapter_dir.rglob("*")):
+            if f.is_file() and f.name != "odin-adapter.zip":
+                entries[f"ai/adapter/{f.relative_to(adapter_dir).as_posix()}"] = f.read_bytes()
+    if "ai/rag.json" not in entries and "ai/project.json" not in entries:
+        print(f"'{topic}' has no knowledge or project data yet - nothing worth exporting.")
+        return None
+    manifest = {
+        "format": "odin-ai", "version": 1, "topic": topic,
+        "model": model_name, "model_file": model["file"] if model else "",
+        "model_url": model["url"] if model else "",
+        "finetuned": bool(proj.get("finetuned")) and any(k.startswith("ai/adapter/") for k in entries),
+        "chunks": proj.get("chunks"), "train_examples": proj.get("train_examples"),
+        "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "contains": sorted(entries),
+        "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in entries.items()},
+        "note": "No API keys and no base-model weights inside. Import with: odin import <file>.odin",
+    }
+    out_path = Path(out).expanduser() if out else Path.cwd() / f"{topic}.odin"
+    if out_path.suffix.lower() != ".odin":
+        out_path = out_path.with_suffix(".odin")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps(manifest, indent=2))
+        for arc, data in entries.items():
+            z.writestr(arc, data)
+    size_kb = max(1, out_path.stat().st_size // 1024)
+    print(f"{C['green']}Exported your AI:{C['reset']} {out_path} ({size_kb} KB)")
+    print(f"  Topic: {topic} | Model: {model_name or 'not set'} | Fine-tuned adapter: {'yes' if manifest['finetuned'] else 'no'}")
+    print("  Inside: knowledge, training data, judge report" + (", adapter" if manifest["finetuned"] else ""))
+    print("  Not inside: API keys, base model weights (import fetches the model if missing).")
+    print(f"  Share it, back it up, or load it anywhere with: odin import {out_path.name}")
+    return out_path
+
+def import_ai(path, force=False):
+    """Load a .odin file into ~/.odin/topics/<topic>. Safe extraction only:
+    allowlisted files, no path traversal, checksums verified first."""
+    import hashlib, zipfile
+    src = Path(str(path)).expanduser()
+    if not src.is_file():
+        print(f"File not found: {src}"); return None
+    try:
+        z = zipfile.ZipFile(src)
+        manifest = json.loads(z.read("manifest.json").decode("utf-8", "ignore"))
+    except Exception:
+        print("That is not a valid .odin AI file (manifest missing or unreadable)."); return None
+    if manifest.get("format") != "odin-ai":
+        print("That file was not exported by Odin."); return None
+    topic = _slug_topic(manifest.get("topic", ""))
+    dest = HOME / "topics" / topic
+    if dest.is_dir() and any(dest.iterdir()) and not force:
+        print(f"An AI named '{topic}' already exists on this PC.")
+        print(f"Re-run with: odin import {src.name} --force   (this replaces its knowledge/data)")
+        return None
+    names = [n for n in z.namelist() if n.startswith("ai/") and not n.endswith("/")]
+    allowed = {f"ai/{n}" for n in EXPORT_FILES}
+    names = [n for n in names if n in allowed or n.startswith("ai/adapter/")]
+    if not names:
+        print("The .odin file contains no AI data."); return None
+    hashes = manifest.get("sha256", {})
+    payload = {}
+    for n in names:
+        if ".." in Path(n).parts:
+            print(f"Refusing unsafe path inside file: {n}"); return None
+        data = z.read(n)
+        if n in hashes and hashlib.sha256(data).hexdigest() != hashes[n]:
+            print(f"Checksum mismatch for {n} - file is damaged or tampered. Import stopped.")
+            return None
+        payload[n] = data
+    for n, data in payload.items():
+        target = dest / n[len("ai/"):]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    proj_file = dest / "project.json"
+    proj = _sanitize(load_json(proj_file, {}))
+    proj["topic"] = topic
+    if manifest.get("model"):
+        proj["model"] = manifest["model"]
+    proj["finetuned"] = bool(manifest.get("finetuned")) and (dest / "adapter").is_dir()
+    proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    cfg = load_config(); cfg["topic"] = topic
+    if manifest.get("model"):
+        cfg["model"] = manifest["model"]
+        model_file = HOME / "models" / manifest.get("model_file", "")
+        if manifest.get("model_file") and model_file.is_file():
+            cfg["model_path"] = str(model_file)
+    save_config(cfg)
+    print(f"{C['green']}Imported your AI:{C['reset']} {topic} (model: {manifest.get('model') or 'not set'}"
+          f"{', fine-tuned adapter included' if proj['finetuned'] else ''})")
+    if manifest.get("model_file") and not (HOME / "models" / manifest["model_file"]).is_file():
+        print(f"  Base model {manifest['model_file']} is not on this PC yet.")
+        print("  Menu option 1 downloads it (your imported knowledge stays), then test with option 3.")
+    else:
+        print("  Ready offline. Test it with menu option 3, or: odin ask \"your question\"")
+    return topic
+
+def _install_adapter_zip(zpath, topic):
+    """Extract a Colab/Kaggle adapter zip into the topic, mark fetched.
+    Returns file count, or 0 if the zip holds no adapter."""
+    import zipfile
+    try:
+        z = zipfile.ZipFile(zpath)
+    except Exception:
+        return 0
+    names = [n for n in z.namelist() if not n.endswith("/")]
+    if not any(n.endswith("adapter_config.json") or n.endswith(".safetensors") for n in names):
+        return 0
+    dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
+    count = 0
+    for n in names:
+        rel = n[len("odin-adapter/"):] if n.startswith("odin-adapter/") else n
+        if ".." in Path(rel).parts or not rel:
+            continue
+        target = dest / rel; target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(z.read(n)); count += 1
+    if count:
+        proj_file = HOME / "topics" / topic / "project.json"
+        proj = load_json(proj_file, {}); proj["finetuned"] = True
+        proj["adapter_fetched_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        proj_file.parent.mkdir(parents=True, exist_ok=True)
+        proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    return count
+
+def auto_fetch_on_launch():
+    """On every launch, fetch a finished fine-tune without being asked.
+    Offline-first: an odin-adapter.zip the browser downloaded from Colab
+    (Downloads folder) is picked up with no internet at all. A tracked
+    Kaggle job is checked next; offline or slow network never blocks or
+    crashes the menu - it simply retries on the next launch."""
+    try:
+        cfg = load_config()
+        job = load_json(HOME / "finetune_job.json", {})
+        topics = [d.name for d in (HOME / "topics").iterdir() if d.is_dir()] if (HOME / "topics").exists() else []
+        topic = job.get("topic") or cfg.get("topic") or (topics[0] if len(topics) == 1 else "")
+        if topic and (HOME / "topics" / topic).is_dir():
+            already = (HOME / "topics" / topic / "adapter" / "adapter_config.json").exists()
+            for cand in (Path.home() / "Downloads" / "odin-adapter.zip", HOME / "odin-adapter.zip",
+                         HOME / "topics" / topic / "adapter" / "odin-adapter.zip"):
+                if cand.is_file() and not already:
+                    n = _install_adapter_zip(cand, topic)
+                    if n:
+                        keep = HOME / "topics" / topic / "adapter" / "odin-adapter.zip"
+                        if cand.resolve() != keep.resolve():
+                            keep.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.move(str(cand), str(keep))
+                        print(f"{C['green']}Fine-tune fetched automatically:{C['reset']} adapter for '{topic}' "
+                              f"installed from {cand.name} ({n} files, works offline).")
+                        print("  Adapter is on this PC; merging it into the base model is still pending.")
+                        break
+        if (HOME / "finetune_job.json").exists():
+            print("Fine-tune job tracked. Checking if it finished...")
+            check_finetune()
+    except Exception as e:
+        print(f"{C['dim']}Auto-fetch skipped this launch ({str(e)[:80]}). Odin will retry next time.{C['reset']}")
 
 
 def cmd_force(auto=False):

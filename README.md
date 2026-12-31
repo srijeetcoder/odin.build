@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/Pixel Terminal O Logo.png" width="300" alt="Odin logo"></p>
+<p align="center"><img src="docs/logo.svg" width="180" alt="Odin logo"></p>
 
 <h1 align="center">ODIN</h1>
 <p align="center"><b>make your own AI</b></p>
@@ -44,6 +44,8 @@ odin rag add notes.pdf  # add documents to your topic
 odin fine-tune          # automatic Kaggle GPU fine-tuning
 odin force --auto       # self-debug and auto-fix
 odin forget-keys        # forget all API keys for this account
+odin export [topic]     # save your AI as one shareable .odin file (no API keys inside)
+odin import file.odin   # load an exported AI on any PC
 odin serve              # local API on http://127.0.0.1:8765
 ```
 
