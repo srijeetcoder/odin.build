@@ -54,6 +54,8 @@ odin share              # try-link: friends chat on phone/PC browser, no install
 odin share --public     # public link too (cloudflared/ngrok if installed)
 odin serve              # local API on http://127.0.0.1:8765
 odin integrate          # library + API key + MCP + database + deploy guide
+odin sdk                # SDK snippets: JS/TS/Python/Rust/PHP/Go/Java/C#/Ruby/Swift/Kotlin/cURL
+odin sdk all --write    # write every SDK snippet into ./odin-sdk/
 odin api-key create     # make a key that protects your Odin API
 odin serve --require-key # API only key holders can ask (OpenAI-style too)
 odin mcp --config       # add Odin to Claude Desktop / Cursor (MCP)
@@ -137,7 +139,21 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
 
 `odin fine-tune` runs QLoRA training on a free cloud GPU. Pick **Google Colab (automatic)** and Odin provisions a T4 GPU, trains, and downloads the adapter by itself; **Google Drive notebook** uploads the notebook + training data to your Drive and opens it in Colab for one Run All click; or **Kaggle GPU**, where Odin guides you step by step through Kaggle sign-in, phone verification (Kaggle requires it for GPU) and creating the API token (`kaggle.json`, saved only on your PC), then uploads your training data and starts the job automatically. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in. Menu option **6. Ongoing jobs** tracks the Colab/Drive/Kaggle job (Kaggle kernels are checked directly and the finished adapter is downloaded for you), and and Odin fetches the finished adapter by itself — on every launch and every return to the main menu it checks your Google Drive directly (when signed in), plus Downloads (including browser duplicates like `odin-adapter (1).zip`), Desktop and your local Drive folder, then installs it and tells you. No manual download or unzip needed.
 
-## Easy integration: library, API key, MCP, database, deploy
+## Easy integration: library, API key, MCP, database, deploy, SDKs
+
+**SDK snippets for every language** - JavaScript, TypeScript, Python, Rust,
+PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL/PowerShell:
+
+```bash
+odin sdk                # list all languages
+odin sdk rust           # print one snippet (php, typescript, go, ...)
+odin sdk all --write    # write ./odin-sdk/ with every file + README
+odin sdk javascript --base-url https://my-odin.example.com   # deployed API
+```
+
+Every snippet calls `POST /ask` on your Odin API and reads the key from
+the `ODIN_API_KEY` environment variable - no real key is hardcoded.
+Also in the menu: **2. Connect / share -> 6. SDK snippets**.
 
 Run `odin integrate` for copy-paste snippets, or read
 [docs/INTEGRATION.md](docs/INTEGRATION.md). In short:

@@ -292,7 +292,8 @@ GENERAL_KNOWLEDGE = [
     (("deploy odin", "deploy online", "put odin online", "host odin", "odin on render", "odin on railway", "deploy my ai online", "online deployment"), "Run: odin deploy --write - Odin creates an odin-deploy folder with a Dockerfile, docker-compose.yml, render.yaml, fly.toml, .env.example and a step-by-step DEPLOY.md for Docker, Render, Railway, Fly.io and a plain VPS. Set ODIN_API_KEY and ODIN_ENV=production on the host so only key holders can ask, and the server binds 0.0.0.0:$PORT automatically. Honest note: a free host may not have RAM for a big model, and your topic data must be copied there (odin export / import) - for a quick demo from your own PC, 'odin share --public' is simpler."),
     (("connect odin to a database", "connect to a database", "database connection", "read my sqlite", "sqlite database", "connect my database", "odin database", "postgres", "mysql"), "Yes: run 'odin db add app.db' to connect a SQLite database (built in, nothing to install), then 'odin db tables', 'odin db query \"SELECT name FROM students LIMIT 5\"' (read-only - Odin refuses INSERT/UPDATE/DELETE), and 'odin db learn students' to teach your AI from a table's rows. In Python: ai.connect_database('app.db'); ai.query_database('SELECT ...'). For Postgres/MySQL set ODIN_DATABASE_URL and install the driver (pip install psycopg, or mysql-connector-python); the password stays in the environment, never in Odin's files."),
     (("openai compatible", "openai-compatible", "chat completions", "v1/chat"), "Yes - 'odin serve' also speaks the OpenAI chat format: POST /v1/chat/completions with {\"model\": \"odin\", \"messages\": [{\"role\": \"user\", \"content\": \"What is physics?\"}]} and GET /v1/models. So tools that accept a custom OpenAI base URL can point at http://127.0.0.1:8765/v1 with your Odin API key (odin api-key create) as the key. The simple POST /ask {\"question\": ...} endpoint still works too."),
-    (("integrate odin", "integration", "connect odin to my app", "use odin in my app", "odin sdk", "javascript", "node js", "nodejs"), "Four easy ways to integrate Odin: 1) Python library - from odin import OdinAI; OdinAI().ask('...'). 2) HTTP API - odin serve, then POST /ask or OpenAI-style /v1/chat/completions from JavaScript, Node, or any language (fetch example in 'odin integrate'). 3) MCP - odin mcp --config for Claude Desktop / Cursor. 4) Database - odin db add app.db. Protect the API with odin api-key create + odin serve --require-key, and deploy online with odin deploy --write. Run 'odin integrate' for copy-paste snippets for every option."),
+    (("sdk", "rust", "php", "typescript", "golang", "snippet", "snippets", "use odin from", "odin in my app language"), "Run: odin sdk - ready-made client snippets for JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL/PowerShell. Print one with 'odin sdk rust' (or php, typescript...), or write them all into an odin-sdk folder with 'odin sdk all --write'. Each snippet calls POST /ask on your Odin API (start it with: odin serve --require-key) and reads the key from the ODIN_API_KEY environment variable, so no real key is hardcoded. Deployed online? Add --base-url https://your-odin.example.com."),
+    (("integrate odin", "integration", "connect odin to my app", "use odin in my app", "javascript", "node js", "nodejs"), "Four easy ways to integrate Odin: 1) Python library - from odin import OdinAI; OdinAI().ask('...'). 2) HTTP API - odin serve, then POST /ask or OpenAI-style /v1/chat/completions from JavaScript, Node, or any language (fetch example in 'odin integrate'). 3) MCP - odin mcp --config for Claude Desktop / Cursor. 4) Database - odin db add app.db. Protect the API with odin api-key create + odin serve --require-key, and deploy online with odin deploy --write. Run 'odin sdk' for ready snippets in JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL, and 'odin integrate' for the full guide."),
     (("try my ai on phone", "try on phone", "friend try", "friends try", "share my ai", "share link", "try link", "without installing", "no install", "phone browser", "share with friends", "let others try", "others try my ai"), "Yes - run 'odin share' (or menu option 2, then 'Share a try-link'). Odin starts your AI on this PC and prints one private link like http://192.168.1.5:8765/?k=xxxx. Send that link to a friend: it opens a chat page in their phone or PC browser, nothing to install, and answers still come from your local model on this PC - so keep this PC on and Odin running while they try it. The link works on the same Wi-Fi; for friends outside, 'odin share --public' makes a public tunnel link if cloudflared or ngrok is installed. Anyone with the link can ask your AI, so share it only with people you trust and press Ctrl+C to stop sharing."),
     (("kaggle phone", "phone verify", "phone verification", "verify my phone", "verify phone"), "To phone-verify on Kaggle: sign in at kaggle.com, open your profile picture, then Settings, find Phone Verification, enter your number and the SMS code Kaggle sends. Phone verification unlocks GPU notebooks and internet access in kernels, which Odin needs for Kaggle fine-tuning. In Odin, choose fine-tune, then Kaggle, and Odin walks you through sign-in, phone verification and the API token step by step."),
     (("kaggle api", "kaggle token", "kaggle.json"), "Your Kaggle API token is in the kaggle.json file Kaggle gives you: kaggle.com, profile picture, Settings, API section, Create New Token. It downloads kaggle.json with your username and key. Keep it private like a password. Odin's guided Kaggle setup asks for that file (or the username and key) and saves it only on your PC."),
@@ -2063,6 +2064,425 @@ def cmd_deploy(args):
     print("    odin deploy --write\n")
     print(files["DEPLOY.md"])
 
+# --- SDK snippets for every language: one local AI, called from any stack.
+# Snippets talk to `odin serve` (POST /ask). The API key is read from the
+# ODIN_API_KEY environment variable - never hardcode a real key in code. ---
+SDK_SNIPPETS = {
+"javascript": ("JavaScript (Node 18+ / browser)", "odin.js", "node odin.js", r'''// Odin SDK - JavaScript. Start the API first:  odin serve --require-key
+// Key: set ODIN_API_KEY in your environment (odin api-key create my-app).
+// Browser note: never ship a real key in public frontend code - call Odin
+// from your backend, or use a key only on localhost demos.
+const BASE = process.env.ODIN_BASE_URL || "__ODIN_BASE_URL__";
+const KEY = process.env.ODIN_API_KEY || "";
+
+export async function askOdin(question) {
+  const res = await fetch(`${BASE}/ask`, {
+    method: "POST",
+    headers: { "content-type": "application/json",
+               ...(KEY ? { authorization: `Bearer ${KEY}` } : {}) },
+    body: JSON.stringify({ question }),
+  });
+  if (!res.ok) throw new Error(`Odin API ${res.status}: ${await res.text()}`);
+  return (await res.json()).answer;
+}
+
+export async function odinHealth() {
+  const res = await fetch(`${BASE}/health`);
+  return res.json(); // { ok, ai, topic, local, auth_required }
+}
+
+// OpenAI-style chat also works: POST __ODIN_BASE_URL__/v1/chat/completions
+// { model: "odin", messages: [{ role: "user", content: "..." }] }
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  console.log(await askOdin("What is physics?"));
+}
+'''),
+"typescript": ("TypeScript", "odin.ts", "npx tsx odin.ts", r'''// Odin SDK - TypeScript. Start the API first:  odin serve --require-key
+const BASE = process.env.ODIN_BASE_URL ?? "__ODIN_BASE_URL__";
+const KEY = process.env.ODIN_API_KEY ?? "";
+
+export interface OdinHealth { ok: boolean; ai: string; topic: string;
+  local: boolean; auth_required: boolean }
+
+export async function askOdin(question: string): Promise<string> {
+  const res = await fetch(`${BASE}/ask`, {
+    method: "POST",
+    headers: { "content-type": "application/json",
+               ...(KEY ? { authorization: `Bearer ${KEY}` } : {}) },
+    body: JSON.stringify({ question }),
+  });
+  if (!res.ok) throw new Error(`Odin API ${res.status}: ${await res.text()}`);
+  const data = (await res.json()) as { answer: string };
+  return data.answer;
+}
+
+export async function odinHealth(): Promise<OdinHealth> {
+  const res = await fetch(`${BASE}/health`);
+  return (await res.json()) as OdinHealth;
+}
+
+console.log(await askOdin("What is physics?"));
+'''),
+"python": ("Python (no dependencies)", "odin_client.py", "python odin_client.py", r'''"""Odin SDK - Python, standard library only.
+Start the API first:  odin serve --require-key
+Same-PC offline alternative:  from odin import OdinAI; OdinAI().ask("...")
+"""
+import json, os, urllib.request
+
+BASE = os.environ.get("ODIN_BASE_URL", "__ODIN_BASE_URL__")
+KEY = os.environ.get("ODIN_API_KEY", "")
+
+def ask_odin(question: str) -> str:
+    req = urllib.request.Request(
+        BASE + "/ask",
+        data=json.dumps({"question": question}).encode(),
+        headers={"content-type": "application/json",
+                 **({"authorization": f"Bearer {KEY}"} if KEY else {})},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=180) as res:
+        return json.load(res)["answer"]
+
+def odin_health() -> dict:
+    with urllib.request.urlopen(BASE + "/health", timeout=10) as res:
+        return json.load(res)
+
+if __name__ == "__main__":
+    print(ask_odin("What is physics?"))
+'''),
+"rust": ("Rust (reqwest + serde_json)", "odin.rs", "cargo run (deps below)", r'''// Odin SDK - Rust. Start the API first:  odin serve --require-key
+// Cargo.toml dependencies:
+//   reqwest = { version = "0.12", features = ["json"] }
+//   serde_json = "1"
+//   tokio = { version = "1", features = ["full"] }
+use serde_json::{json, Value};
+
+fn base() -> String {
+    std::env::var("ODIN_BASE_URL").unwrap_or_else(|_| "__ODIN_BASE_URL__".into())
+}
+
+pub async fn ask_odin(question: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let mut req = reqwest::Client::new()
+        .post(format!("{}/ask", base()))
+        .json(&json!({ "question": question }));
+    if let Ok(key) = std::env::var("ODIN_API_KEY") {
+        req = req.bearer_auth(key);
+    }
+    let data: Value = req.send().await?.error_for_status()?.json().await?;
+    Ok(data["answer"].as_str().unwrap_or_default().to_string())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    println!("{}", ask_odin("What is physics?").await?);
+    Ok(())
+}
+'''),
+"php": ("PHP (cURL extension)", "odin.php", "php odin.php", r'''<?php
+// Odin SDK - PHP. Start the API first:  odin serve --require-key
+$BASE = getenv("ODIN_BASE_URL") ?: "__ODIN_BASE_URL__";
+$KEY  = getenv("ODIN_API_KEY") ?: "";
+
+function ask_odin(string $question): string {
+    global $BASE, $KEY;
+    $ch = curl_init($BASE . "/ask");
+    $headers = ["content-type: application/json"];
+    if ($KEY !== "") $headers[] = "authorization: Bearer " . $KEY;
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_POSTFIELDS => json_encode(["question" => $question]),
+        CURLOPT_TIMEOUT => 180,
+    ]);
+    $body = curl_exec($ch);
+    if ($body === false) throw new Exception("Odin API: " . curl_error($ch));
+    $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    if ($status >= 400) throw new Exception("Odin API $status: $body");
+    return json_decode($body, true)["answer"];
+}
+
+echo ask_odin("What is physics?") . PHP_EOL;
+'''),
+"go": ("Go (standard library)", "odin.go", "go run odin.go", r'''// Odin SDK - Go. Start the API first:  odin serve --require-key
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"time"
+)
+
+func askOdin(question string) (string, error) {
+	base := os.Getenv("ODIN_BASE_URL")
+	if base == "" {
+		base = "__ODIN_BASE_URL__"
+	}
+	body, _ := json.Marshal(map[string]string{"question": question})
+	req, err := http.NewRequest("POST", base+"/ask", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("content-type", "application/json")
+	if key := os.Getenv("ODIN_API_KEY"); key != "" {
+		req.Header.Set("authorization", "Bearer "+key)
+	}
+	client := &http.Client{Timeout: 180 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	var data struct {
+		Answer string `json:"answer"`
+		Error  string `json:"error"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&data); err != nil {
+		return "", err
+	}
+	if res.StatusCode >= 400 {
+		return "", fmt.Errorf("Odin API %d: %s", res.StatusCode, data.Error)
+	}
+	return data.Answer, nil
+}
+
+func main() {
+	answer, err := askOdin("What is physics?")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(answer)
+}
+'''),
+"java": ("Java 11+ (HttpClient, no dependencies)", "Odin.java", "java Odin.java", r'''// Odin SDK - Java 11+. Start the API first:  odin serve --require-key
+import java.net.URI;
+import java.net.http.*;
+import java.time.Duration;
+
+public class Odin {
+    static final String BASE = System.getenv().getOrDefault(
+            "ODIN_BASE_URL", "__ODIN_BASE_URL__");
+    static final String KEY = System.getenv().getOrDefault("ODIN_API_KEY", "");
+
+    public static String ask(String question) throws Exception {
+        String json = "{\"question\":\"" + question
+                .replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(BASE + "/ask"))
+                .timeout(Duration.ofSeconds(180))
+                .header("content-type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json));
+        if (!KEY.isEmpty()) b.header("authorization", "Bearer " + KEY);
+        HttpResponse<String> res = HttpClient.newHttpClient()
+                .send(b.build(), HttpResponse.BodyHandlers.ofString());
+        if (res.statusCode() >= 400)
+            throw new RuntimeException("Odin API " + res.statusCode() + ": " + res.body());
+        // Minimal parse of {"answer":"..."} - use Jackson/Gson in real apps.
+        String body = res.body();
+        int i = body.indexOf("\"answer\":\"") + 10;
+        StringBuilder out = new StringBuilder();
+        for (int j = i; j < body.length(); j++) {
+            char c = body.charAt(j);
+            if (c == '\\' && j + 1 < body.length()) {
+                char n = body.charAt(++j);
+                out.append(n == 'n' ? '\n' : n);
+            } else if (c == '"') break;
+            else out.append(c);
+        }
+        return out.toString();
+    }
+
+    public static void main(String[] args) throws Exception {
+        System.out.println(ask("What is physics?"));
+    }
+}
+'''),
+"csharp": ("C# / .NET (HttpClient)", "Odin.cs", "dotnet run", r'''// Odin SDK - C#. Start the API first:  odin serve --require-key
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+
+public static class Odin
+{
+    static readonly string Base =
+        Environment.GetEnvironmentVariable("ODIN_BASE_URL") ?? "__ODIN_BASE_URL__";
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(180) };
+
+    public static async Task<string> AskAsync(string question)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, Base + "/ask");
+        req.Content = new StringContent(
+            JsonSerializer.Serialize(new { question }), Encoding.UTF8, "application/json");
+        var key = Environment.GetEnvironmentVariable("ODIN_API_KEY");
+        if (!string.IsNullOrEmpty(key))
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        using var res = await Http.SendAsync(req);
+        var body = await res.Content.ReadAsStringAsync();
+        if (!res.IsSuccessStatusCode)
+            throw new Exception($"Odin API {(int)res.StatusCode}: {body}");
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.GetProperty("answer").GetString() ?? "";
+    }
+}
+
+Console.WriteLine(await Odin.AskAsync("What is physics?"));
+'''),
+"ruby": ("Ruby (standard library)", "odin.rb", "ruby odin.rb", r'''# Odin SDK - Ruby. Start the API first:  odin serve --require-key
+require "net/http"
+require "json"
+require "uri"
+
+BASE = ENV.fetch("ODIN_BASE_URL", "__ODIN_BASE_URL__")
+KEY  = ENV.fetch("ODIN_API_KEY", "")
+
+def ask_odin(question)
+  uri = URI(BASE + "/ask")
+  req = Net::HTTP::Post.new(uri, "content-type" => "application/json")
+  req["authorization"] = "Bearer #{KEY}" unless KEY.empty?
+  req.body = JSON.generate({ question: question })
+  res = Net::HTTP.start(uri.host, uri.port, read_timeout: 180) { |h| h.request(req) }
+  raise "Odin API #{res.code}: #{res.body}" if res.code.to_i >= 400
+  JSON.parse(res.body)["answer"]
+end
+
+puts ask_odin("What is physics?")
+'''),
+"swift": ("Swift (URLSession)", "Odin.swift", "swift Odin.swift", r'''// Odin SDK - Swift. Start the API first:  odin serve --require-key
+import Foundation
+
+let base = ProcessInfo.processInfo.environment["ODIN_BASE_URL"] ?? "__ODIN_BASE_URL__"
+let key = ProcessInfo.processInfo.environment["ODIN_API_KEY"] ?? ""
+
+func askOdin(_ question: String) async throws -> String {
+    var req = URLRequest(url: URL(string: base + "/ask")!)
+    req.httpMethod = "POST"
+    req.setValue("application/json", forHTTPHeaderField: "content-type")
+    if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "authorization") }
+    req.httpBody = try JSONSerialization.data(withJSONObject: ["question": question])
+    let (data, res) = try await URLSession.shared.data(for: req)
+    let status = (res as HTTPURLResponse).statusCode
+    guard status < 400 else {
+        throw NSError(domain: "Odin", code: status,
+                      userInfo: [NSLocalizedDescriptionKey: String(decoding: data, as: UTF8.self)])
+    }
+    let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    return json?["answer"] as? String ?? ""
+}
+
+print(try await askOdin("What is physics?"))
+'''),
+"kotlin": ("Kotlin/JVM (java.net.http, no dependencies)", "Odin.kt", "kotlinc -script Odin.kt", r'''// Odin SDK - Kotlin/JVM. Start the API first:  odin serve --require-key
+import java.net.URI
+import java.net.http.*
+import java.time.Duration
+
+val base: String = System.getenv("ODIN_BASE_URL") ?: "__ODIN_BASE_URL__"
+val key: String = System.getenv("ODIN_API_KEY") ?: ""
+
+fun askOdin(question: String): String {
+    val json = """{"question":"${question.replace("\\", "\\\\").replace("\"", "\\\"")}"}"""
+    val builder = HttpRequest.newBuilder(URI.create("$base/ask"))
+        .timeout(Duration.ofSeconds(180))
+        .header("content-type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(json))
+    if (key.isNotEmpty()) builder.header("authorization", "Bearer $key")
+    val res = HttpClient.newHttpClient()
+        .send(builder.build(), HttpResponse.BodyHandlers.ofString())
+    check(res.statusCode() < 400) { "Odin API ${res.statusCode()}: ${res.body()}" }
+    // Minimal parse - use kotlinx.serialization in real apps.
+    return Regex(""""answer":"((?:[^"\\]|\\.)*)"""")
+        .find(res.body())!!.groupValues[1]
+        .replace("\\n", "\n").replace("\\\"", "\"")
+}
+
+fun main() = println(askOdin("What is physics?"))
+'''),
+"curl": ("cURL + PowerShell", "odin-curl.sh", "bash odin-curl.sh", r'''#!/usr/bin/env bash
+# Odin SDK - cURL. Start the API first:  odin serve --require-key
+BASE="${ODIN_BASE_URL:-__ODIN_BASE_URL__}"
+
+curl -s "$BASE/ask" \
+  -H "content-type: application/json" \
+  -H "authorization: Bearer ${ODIN_API_KEY:-}" \
+  -d '{"question": "What is physics?"}'
+echo
+
+# Health check (no key needed):
+#   curl -s "$BASE/health"
+#
+# PowerShell equivalent:
+#   $headers = @{ authorization = "Bearer $env:ODIN_API_KEY" }
+#   Invoke-RestMethod -Method Post -Uri "$env:ODIN_BASE_URL/ask" `
+#     -Headers $headers -ContentType "application/json" `
+#     -Body '{"question": "What is physics?"}'
+'''),
+}
+SDK_ALIASES = {"js": "javascript", "node": "javascript", "nodejs": "javascript",
+               "ts": "typescript", "py": "python", "rs": "rust", "golang": "go",
+               "c#": "csharp", "cs": "csharp", "dotnet": "csharp", "rb": "ruby",
+               "kt": "kotlin", "sh": "curl", "bash": "curl", "powershell": "curl"}
+
+def sdk_snippet(lang, base_url="http://127.0.0.1:8765"):
+    lang = SDK_ALIASES.get(lang.strip().lower(), lang.strip().lower())
+    if lang not in SDK_SNIPPETS:
+        return None
+    label, filename, run_hint, code = SDK_SNIPPETS[lang]
+    return label, filename, run_hint, code.replace("__ODIN_BASE_URL__", base_url.rstrip("/"))
+
+def cmd_sdk(args):
+    base_url = getattr(args, "base_url", "") or "http://127.0.0.1:8765"
+    lang = (getattr(args, "language", "") or "").strip().lower()
+    lang = SDK_ALIASES.get(lang, lang)
+    if lang and lang not in SDK_SNIPPETS and lang != "all":
+        ui_warn(f"Unknown language: {lang}")
+        ui_note("Available: " + ", ".join(SDK_SNIPPETS) + "  (or: all)")
+        return
+    if getattr(args, "write", False):
+        out = Path(getattr(args, "out", "") or "odin-sdk")
+        out.mkdir(parents=True, exist_ok=True)
+        langs = [lang] if lang and lang != "all" else list(SDK_SNIPPETS)
+        for name in langs:
+            label, filename, run_hint, code = sdk_snippet(name, base_url)
+            (out / filename).write_text(code, encoding="utf-8")
+            ui_ok(f"{label}: {out / filename}   run: {run_hint}")
+        (out / "README.md").write_text(
+            "# Odin SDK snippets\n\n"
+            "1. Start your AI's API: `odin api-key create my-app` then "
+            "`odin serve --require-key`\n"
+            "2. Set `ODIN_API_KEY` (and `ODIN_BASE_URL` if deployed online) "
+            "in your environment - never hardcode the key.\n"
+            "3. Copy the file for your language into your project and call "
+            "the ask function.\n\n"
+            "Every snippet calls `POST /ask` on your own Odin; the model "
+            "runs on your PC/server, answers cost nothing per call.\n"
+            "OpenAI-style `POST /v1/chat/completions` works too.\n",
+            encoding="utf-8")
+        ui_note(f"Start the API: odin serve --require-key   (base URL in snippets: {base_url})")
+        return
+    if not lang:
+        ui_heading("Odin SDK snippets - every language")
+        ui_note("Start the API first:  odin api-key create my-app  ->  odin serve --require-key")
+        for i, (name, (label, filename, run_hint, _)) in enumerate(SDK_SNIPPETS.items(), 1):
+            ui_option(i, label, f"(odin sdk {name}  ·  file {filename})")
+        print()
+        ui_info("Print one:   odin sdk rust")
+        ui_info("Write all:   odin sdk all --write      (creates ./odin-sdk/)")
+        ui_info("Deployed?    odin sdk javascript --base-url https://my-odin.example.com")
+        return
+    if lang == "all":
+        for name in SDK_SNIPPETS:
+            label, filename, run_hint, code = sdk_snippet(name, base_url)
+            ui_heading(f"{label}  ({filename} - run: {run_hint})")
+            print(code)
+        return
+    label, filename, run_hint, code = sdk_snippet(lang, base_url)
+    ui_heading(f"Odin SDK - {label}")
+    ui_note(f"Save as {filename}, set ODIN_API_KEY, run: {run_hint}")
+    print(code)
+
 def integration_guide():
     ui_heading("Integrate Odin everywhere")
     print("""  1. PYTHON LIBRARY (no server, offline)
@@ -2104,6 +2524,15 @@ def integration_guide():
        odin deploy                         # read the guide here
      Production refuses to start without ODIN_API_KEY. For a quick demo
      from this PC instead: odin share --public.
+
+  6. SDK SNIPPETS (every language, ready to copy)
+       odin sdk                            # list all languages
+       odin sdk rust                       # print one (js/ts/python/php/go/
+                                           #  java/csharp/ruby/swift/kotlin/curl)
+       odin sdk all --write                # write ./odin-sdk/ with every file
+       odin sdk javascript --base-url https://my-odin.example.com
+     Every snippet calls POST /ask and reads ODIN_API_KEY from the
+     environment - no real key is ever hardcoded.
 """)
 
 def cmd_integrate(args):
@@ -2417,8 +2846,9 @@ def menu_connect():
     ui_option(3, "Integration guide", "(Python library, API key, MCP, database, deploy online)")
     ui_option(4, "Create an API key", "(protect your Odin API)")
     ui_option(5, "Connect a database", "(SQLite / Postgres / MySQL, read-only)")
-    ui_option(6, "Back to main menu")
-    choice = ask_input("Select 1-6 [Enter = 1]: ").strip()
+    ui_option(6, "SDK snippets for every language", "(JS, TS, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL)")
+    ui_option(7, "Back to main menu")
+    choice = ask_input("Select 1-7 [Enter = 1]: ").strip()
     if choice in ("", "1"):
         public = ask_input("Public link for friends outside your Wi-Fi too? (y/N): ").strip().lower() in {"y", "yes"}
         cmd_share(argparse.Namespace(topic="", port=8765, public=public))
@@ -2434,6 +2864,11 @@ def menu_connect():
         src = ask_input("SQLite file path (e.g. app.db): ").strip().strip('"')
         if src:
             cmd_db(argparse.Namespace(action="add", rest=[src], name="", topic=None, limit=100))
+    elif choice == "6":
+        cmd_sdk(argparse.Namespace(language="", write=False, out="", base_url=""))
+        pick = ask_input("Language name to print (Enter = back): ").strip()
+        if pick:
+            cmd_sdk(argparse.Namespace(language=pick, write=False, out="", base_url=""))
 
 def main():
     p = argparse.ArgumentParser(prog="odin", description="Build your own local AI from the terminal")
@@ -2457,6 +2892,11 @@ def main():
     s = sub.add_parser("serve", help="HTTP API for integration (POST /ask + OpenAI-style /v1/chat/completions)"); s.add_argument("--port", type=int, default=None, help="default 8765 or $PORT"); s.add_argument("--host", default=None, help="0.0.0.0 to allow other devices / deployment"); s.add_argument("--topic"); s.add_argument("--require-key", action="store_true", help="require an Odin API key (odin api-key create)"); s.add_argument("--api-key", default="", help="require exactly this key")
     ak = sub.add_parser("api-key", help="create/list/revoke Odin API keys that protect your Odin API"); ak.add_argument("action", choices=["create", "list", "revoke"], nargs="?", default="list"); ak.add_argument("name", nargs="*")
     sub.add_parser("integrate", help="easy integration guide: Python library, API key, MCP, database, deploy")
+    sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
+    sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
+    sdk.add_argument("--write", action="store_true", help="write snippet files (default folder: odin-sdk)")
+    sdk.add_argument("--out", default="", help="folder for --write")
+    sdk.add_argument("--base-url", default="", help="API base URL baked into snippets (default http://127.0.0.1:8765)")
     mc = sub.add_parser("mcp", help="MCP server for Claude Desktop / Cursor (stdio)"); mc.add_argument("--config", action="store_true", help="print the config JSON to paste into the app")
     dp = sub.add_parser("deploy", help="online deployment guide (Docker/Render/Railway/Fly/VPS)"); dp.add_argument("--write", action="store_true", help="write deployment files"); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true")
     db = sub.add_parser("db", help="connect a database (SQLite built in, Postgres/MySQL via ODIN_DATABASE_URL)"); db.add_argument("action", choices=["add", "list", "tables", "query", "learn", "remove"], nargs="?", default="list"); db.add_argument("rest", nargs="*"); db.add_argument("--name", default=""); db.add_argument("--topic"); db.add_argument("--limit", type=int, default=100)
@@ -2514,6 +2954,7 @@ def _dispatch(args):
     elif args.cmd == "serve": cmd_serve(args)
     elif args.cmd == "api-key": cmd_api_key(args)
     elif args.cmd == "integrate": cmd_integrate(args)
+    elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
     elif args.cmd == "db": cmd_db(args)
@@ -2814,6 +3255,8 @@ def show_help():
         "odin share --public     public link too (cloudflared/ngrok)",
         "odin serve --host 0.0.0.0   API for phone/other devices",
         "odin integrate          library + API key + MCP + database + deploy guide",
+        "odin sdk [language]     SDK snippets: JS/TS/Python/Rust/PHP/Go/Java/C#/Ruby/Swift/Kotlin/cURL",
+        "odin sdk all --write    write every SDK snippet into ./odin-sdk/",
         "odin api-key create     make a key that protects your Odin API",
         "odin serve --require-key  API that only key holders can ask",
         "odin mcp --config       add Odin to Claude Desktop / Cursor (MCP)",

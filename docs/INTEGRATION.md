@@ -1,6 +1,6 @@
 # Integrate Odin everywhere
 
-One AI, five easy ways in. Run `odin integrate` in the terminal for the
+One AI, six easy ways in. Run `odin integrate` in the terminal for the
 same guide with copy-paste snippets.
 
 ## 1. Python library (no server, offline)
@@ -101,3 +101,19 @@ automatically. Honest sizing: the smallest model needs ~2 GB RAM, so
 tiny free tiers will struggle; for a quick demo from your own PC,
 `odin share --public` is simpler. Move your AI's knowledge to the
 server with `odin export` / `odin import`.
+
+## 6. SDK snippets (every language)
+
+```bash
+odin sdk                # list: JavaScript, TypeScript, Python, Rust, PHP,
+                        # Go, Java, C#, Ruby, Swift, Kotlin, cURL/PowerShell
+odin sdk rust           # print one ready-to-copy snippet
+odin sdk all --write    # write ./odin-sdk/ with every file + README
+odin sdk javascript --base-url https://my-odin.example.com
+```
+
+Each snippet is a small client for `POST /ask` (plus health where handy)
+that reads `ODIN_API_KEY` / `ODIN_BASE_URL` from the environment - never
+hardcode a real key, and never ship one in public frontend code. Start
+the API with `odin serve --require-key` first. Menu route:
+**2. Connect / share -> 6. SDK snippets for every language**.
