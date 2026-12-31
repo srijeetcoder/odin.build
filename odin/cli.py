@@ -309,6 +309,10 @@ GENERAL_KNOWLEDGE = [
     (("what is an api token", "api token", "access token"), "An API token is a secret key that proves who you are when a program talks to a service API, like a password for software instead of a person. Example: Odin uses your Kaggle API token to upload training data and start a GPU job for you. Never share a token or paste it in public; anyone holding it can act as you."),
     (("name your ai", "rename", "give my ai a name", "name my ai"), "You can name your AI in Odin: while making it (menu option 1) Odin asks 'Name your AI', or later in My AIs (option 4) choose 'Name / rename an AI'. The name is shown in My AIs and Test your AI; the topic stays the same underneath."),
     (("generate pyq", "generate pyqs", "make pyq", "create pyq", "pyq generation", "generate previous year", "fresh practice questions", "practice questions like"), "To generate fresh PYQ-style practice questions: first study the pattern of real Previous Year Questions (repeated topics, marks, difficulty), then write new questions on the same topics at the same Bloom level without copying the original wording. Example: if a 5-mark binary-search question repeats, make a fresh one with a different array and ask for the trace plus complexity. In Odin, build a pyq topic AI (menu option 1), then ask it in Test your AI (option 3) for a question set with answers and Bloom levels."),
+    (("claude kya hai", "claude kya hota hai"), "Claude Anthropic company ke bade AI models hain - internet par chalne wala cloud AI assistant, likhne, coding aur sawalon ke jawab ke liye. Ye AI usse alag hai: ye owner ke PC par locally chalne wala chhota model hai, ek topic par specialized, bina internet ke. Claude bahut bada general model hai jo Anthropic ke servers par chalta hai."),
+    (("what is claude", "who is claude", "claude ai"), "Claude is a family of large AI models made by Anthropic. It is a cloud AI assistant - you chat with it over the internet for writing, coding, analysis and questions, and it is known for careful, thoughtful answers and handling long documents. Unlike this AI, which is a small model running locally on the owner's PC for one topic, Claude is a much bigger general model running on Anthropic's servers, so it needs internet and an account."),
+    (("what is chatgpt", "who is chatgpt", "chatgpt kya hai"), "ChatGPT is a large AI assistant made by OpenAI. It runs in the cloud over the internet and can chat, write, code and answer general questions. This AI is different: it is a small model running locally on the owner's PC, specialized on one topic, working offline with no account."),
+    (("what is gemini", "gemini ai", "gemini kya hai"), "Gemini is Google's family of large AI models, used in Google's AI assistant and developer tools. It runs in the cloud over the internet. In Odin, a teacher API like Gemini is only used while building an AI (to generate topic knowledge and training examples); answering stays local on the owner's PC."),
     (("why not chatgpt", "use chatgpt", "instead of chatgpt", "why odin", "purpose of odin", "why not gemini", "use gemini instead", "big ai models", "why a small model"), "Big cloud AIs like ChatGPT and Gemini are more powerful, but they need internet, cost money per use, and your data leaves your PC. Odin makes your own small AI for one topic that runs offline on a weak laptop, costs nothing per question, and keeps documents private - that is the point: ownership and offline use, not beating a frontier model. Teacher APIs in Odin only help create training data and evaluate tests; answering stays local."),
     (("really local", "is this local", "are you local", "is it local", "runs locally", "run locally", "work offline", "works offline"), "Yes - this AI runs locally on this PC. The model file and topic documents are stored on this machine and answers are generated here, so it works with no internet and no API key. An API key is only used while building or fine-tuning (to create training data and evaluate tests), never to answer your questions."),
     (("voice overview", "hear all voices", "hear every voice", "voice previews", "listen to voices", "all voices preview"), "Run 'odin voice --overview': every natural and offline voice introduces itself by saying 'Hello, I am <name>', one by one. Listen to all of them, then enter the number of the voice you like and Odin sets it. You can also open it from Test your AI, option 4, or Account. To hear the detailed overview of your AI instead, run 'odin overview --speak'."),
@@ -4884,7 +4888,10 @@ def _print_qr(url):
     except Exception:
         return False
 
-def _share_page(name, topic):
+def _share_page(name, topic, key=""):
+    # key is embedded only when the page was opened with the correct
+    # private link, so the chat keeps working even if a tunnel/browser
+    # strips the ?k= query from later requests.
     n = html.escape(name); t = html.escape(topic.replace("-", " "))
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -4916,7 +4923,10 @@ button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:1
 <form id="f"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><button id="b">Ask</button></form>
 <footer>Answers come from a small local AI specialized only on {t} - off-topic answers can be weak or wrong. If this page stops, the owner's PC went offline.</footer>
 <script>
-const k=new URLSearchParams(location.search).get('k')||'';
+const urlK=new URLSearchParams(location.search).get('k')||'';
+const embeddedK=__ODIN_EMBEDDED_KEY__;
+let k=urlK||embeddedK||sessionStorage.getItem('odin-k')||'';
+if(k){{try{{sessionStorage.setItem('odin-k',k)}}catch(e){{}}}}
 let sid=sessionStorage.getItem('odin-sid');if(!sid){{sid=Math.random().toString(36).slice(2,10);sessionStorage.setItem('odin-sid',sid)}}
 const chat=document.getElementById('chat'),q=document.getElementById('q'),b=document.getElementById('b');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -4932,11 +4942,11 @@ async function stream(el,text){{ // ChatGPT-style: answer appears word by word
 document.getElementById('f').onsubmit=async e=>{{e.preventDefault();const text=q.value.trim();if(!text)return;
 add('you',text);q.value='';b.disabled=true;
 const wait=add('ai','');wait.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';scroll();
-try{{const r=await fetch('/ask?k='+encodeURIComponent(k),{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{question:text,session:sid}})}});
+try{{const r=await fetch('/ask?k='+encodeURIComponent(k),{{method:'POST',credentials:'same-origin',headers:{{'content-type':'application/json','x-odin-key':k}},body:JSON.stringify({{question:text,session:sid,k:k}})}});
 const d=await r.json();await stream(wait,d.answer||d.error||'Sorry, I could not answer that just now. Please ask again in a shorter way.');}}
 catch(err){{wait.textContent='Could not reach the AI. The owner PC may be off or sharing stopped.';}}
 b.disabled=false;q.focus();scroll();}};
-</script></body></html>"""
+</script></body></html>""".replace("__ODIN_EMBEDDED_KEY__", json.dumps(key))
 
 def _cloudflared_asset():
     """Official portable cloudflared release asset for this OS/CPU."""
@@ -5184,17 +5194,34 @@ def cmd_share(args):
     histories = {}  # per-browser-session conversation memory
     page = _share_page(name, topic).encode()
     class H(BaseHTTPRequestHandler):
-        def _send(self, code, body, ctype="application/json"):
+        def _send(self, code, body, ctype="application/json", extra_headers=()):
             self.send_response(code); self.send_header("content-type", ctype)
-            self.send_header("cache-control", "no-store"); self.end_headers()
+            self.send_header("cache-control", "no-store")
+            for hk, hv in extra_headers: self.send_header(hk, hv)
+            self.end_headers()
             self.wfile.write(body if isinstance(body, bytes) else body.encode())
-        def _key_ok(self):
+        def _key_ok(self, body_key=""):
             got = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k", [""])[0]
-            return secrets.compare_digest(got, token) or secrets.compare_digest(self.headers.get("x-odin-key", ""), token)
+            cookie = ""
+            for part in self.headers.get("cookie", "").split(";"):
+                if part.strip().startswith("odin_k="):
+                    cookie = part.strip()[len("odin_k="):]
+            return any(secrets.compare_digest(str(c or ""), token)
+                       for c in (got, self.headers.get("x-odin-key", ""), cookie, body_key))
         def do_GET(self):
             path = urllib.parse.urlparse(self.path).path
             if path in ("/", "/index.html"):
-                self._send(200, page, "text/html; charset=utf-8")
+                if self._key_ok():
+                    # Embed the key in the page + set a cookie, so asking
+                    # works even if the ?k= query is lost on the way
+                    # (tunnel/browser stripping it caused a false
+                    # "missing its private key" answer).
+                    secure = "; Secure" if self.headers.get("x-forwarded-proto", "").lower() == "https" else ""
+                    cookie = f"odin_k={token}; Path=/; HttpOnly; SameSite=Lax{secure}"
+                    self._send(200, _share_page(name, topic, token).encode(),
+                               "text/html; charset=utf-8", (("set-cookie", cookie),))
+                else:
+                    self._send(200, page, "text/html; charset=utf-8")
             elif path == "/health":
                 self._send(200, json.dumps({"ok": True, "ai": name, "topic": topic, "model": model_name}))
             elif path == "/api/info":
@@ -5205,14 +5232,15 @@ def cmd_share(args):
         def do_POST(self):
             if urllib.parse.urlparse(self.path).path != "/ask":
                 self._send(404, json.dumps({"error": "POST questions to /ask"})); return
-            if not self._key_ok():
-                self._send(403, json.dumps({"error": "This link is missing its private key. Ask the owner for the full link."})); return
             try:
                 payload = json.loads(self.rfile.read(min(int(self.headers.get("content-length", 0)), 20000)) or b"{}")
                 q = str(payload.get("question", "")).strip()[:2000]
                 session = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session", "")))[:32] or "share"
+                body_key = str(payload.get("k", ""))
             except Exception:
-                q = ""; session = "share"
+                q = ""; session = "share"; body_key = ""
+            if not self._key_ok(body_key):
+                self._send(403, json.dumps({"error": "This link is missing its private key. Ask the owner for the full link."})); return
             if not q:
                 self._send(400, json.dumps({"error": "Type a question first."})); return
             with lock:  # one local model: answer one friend at a time
