@@ -140,6 +140,16 @@ with `odin web "query"` / `odin ask --web "..."`, disable it with
 Note: when web search runs, the question text is sent to the search
 engine - the model and your documents stay on this PC.
 
+The process is visible while it happens, everywhere: terminal chat and
+`odin ask` / `odin web` print each step (Thinking... Searching the web...
+Reading: <source>... Writing the answer with citations... Answer ready),
+the share-link chat shows the same steps live inside the answer bubble
+with clickable sources, and the HTTP API streams them when you send
+`"stream": true` (Server-Sent Events: `status` events, then the final
+`answer` event, then `[DONE]`; OpenAI-style path included). Without
+streaming, API and share responses carry the same steps as a `process`
+list. In Python: `ai.ask(q, status=print)` receives each event dict.
+
 ## Voice chat
 
 Talk to your AI hands-free: **Test your AI → 3. Voice chat**, or `odin voice`.

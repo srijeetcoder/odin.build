@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "web-search-2"  # visible stamp: proves which build served a page
+BUILD = "web-process-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -1129,6 +1129,46 @@ def _web_enabled(web=None):
         return bool(web)
     return os.environ.get("ODIN_WEB", "1").strip().lower() not in ("0", "off", "no", "false")
 
+# --- Visible process status -------------------------------------------------
+# General, surface-independent progress events: thinking, searching the
+# web, reading each source, writing the answer, done. Terminal chat prints
+# them, the share page streams them into the chat bubble, and the HTTP API
+# streams them as SSE/NDJSON (or returns them as a "process" list). This is
+# process visibility only - never the model's private reasoning text.
+def _emit_status(status, stage, message, **extra):
+    if not status:
+        return
+    event = {"type": "status", "stage": stage, "message": str(message)}
+    event.update({k: v for k, v in extra.items() if v not in (None, "", [])})
+    try:
+        status(event)
+    except Exception:
+        pass  # a broken status listener must never break the answer
+
+def _domain_of(url):
+    try:
+        return urllib.parse.urlparse(str(url or "")).netloc or str(url or "")
+    except Exception:
+        return str(url or "")
+
+def _print_status(event, stream=None):
+    stream = stream or sys.stdout
+    icons = {"thinking": "✦", "searching": "⌕", "reading": "▸",
+             "writing": "✎", "done": "✓", "info": "›"}
+    icon = icons.get(event.get("stage"), "›")
+    print(f"  {GOLD}{icon}{C['reset']} {C['dim']}{event.get('message', '')}{C['reset']}",
+          file=stream, flush=True)
+
+def ask_with_process(topic, question, stream=None, **kwargs):
+    """ask() with the live process shown in the terminal."""
+    last = {"message": ""}
+    def show(event):
+        if event.get("message") == last["message"]:
+            return
+        last["message"] = event.get("message", "")
+        _print_status(event, stream=stream)
+    return ask(topic, question, status=show, **kwargs)
+
 def _public_url_ok(url):
     """SSRF guard: only public http/https URLs may be scraped."""
     try:
@@ -1360,7 +1400,7 @@ def _distinctive_terms(question, terms):
             out.add(w.lower())
     return out
 
-def _web_answer(question, hinglish=False):
+def _web_answer(question, hinglish=False, status=None):
     """Search + scrape top public pages, answer with citations.
     Relevance-gated: sources that do not actually cover the question's
     distinctive terms are rejected, so an unknown/fictional topic gets an
@@ -1374,11 +1414,26 @@ def _web_answer(question, hinglish=False):
     if simple and simple.lower() != query.lower():
         attempts.append(simple)
     for attempt in attempts:
+        _emit_status(status, "searching",
+                     ("Internet par search kar raha hu: " if hinglish else "Searching the web: ") + attempt,
+                     query=attempt)
         results = web_search(attempt, limit=5)
         if not results:
+            _emit_status(status, "info",
+                         "Search se kuch nahi mila, dusra tareeka try kar raha hu..." if hinglish
+                         else "No search results yet - trying another way...")
             continue
+        _emit_status(status, "info",
+                     (f"{len(results)} sources mile, sabse kaam ke pages padh raha hu..." if hinglish
+                      else f"Found {len(results)} sources - reading the most relevant pages..."),
+                     sources=[{"title": t, "url": u} for t, u, _sn in results[:5]])
         sources, facts = [], []
         for title, url, snippet in results[:5]:
+            if len(sources) < 3:
+                _emit_status(status, "reading",
+                             ("Padh raha hu: " if hinglish else "Reading: ")
+                             + (title[:90] or _domain_of(url)) + f" ({_domain_of(url)})",
+                             title=title, url=url)
             page = scrape_page(url) if len(sources) < 3 else None
             sentences = _relevant_sentences(page["blocks"], attempt, limit=2) if page else []
             if not sentences and snippet:
@@ -1402,18 +1457,28 @@ def _web_answer(question, hinglish=False):
             if len(facts) >= 4:
                 break
         if facts and sources:
+            _emit_status(status, "writing",
+                         "Sources mil gaye, citations ke saath jawab likh raha hu..." if hinglish
+                         else "Sources read - writing the answer with citations...",
+                         sources=[{"title": t, "url": u} for t, u in sources])
             intro = ("Internet par search karke jo mila, sources ke saath:\n" if hinglish
                      else "Here is what I found on the web, with sources:\n")
             src_label = "Sources:" if not hinglish else "Sources (yahi pages padhe hain):"
             src_lines = "\n".join(f"[{i}] {title} - {url}" for i, (title, url) in enumerate(sources, 1))
             return intro + "\n".join(f"- {f}" for f in facts[:4]) + f"\n\n{src_label}\n{src_lines}"
+    _emit_status(status, "info",
+                 "Internet par bharosemand source nahi mila." if hinglish
+                 else "No reliable source found on the web.")
     return ""
 
-def _scrape_answer(question, hinglish=False):
+def _scrape_answer(question, hinglish=False, status=None):
     m = re.search(r"https?://[^\s)>\]]+", str(question or ""))
     if not m:
         return ""
     url = m.group(0).rstrip(".,")
+    _emit_status(status, "reading",
+                 ("Page padh raha hu: " if hinglish else "Reading the page: ") + _domain_of(url),
+                 url=url)
     page = scrape_page(url)
     if not page:
         return ("Us page ko main surakshit tareeke se nahi padh paya - woh private/local address, "
@@ -1427,6 +1492,10 @@ def _scrape_answer(question, hinglish=False):
         sentences = _relevant_sentences(page["blocks"], _clean_search_query(question), limit=4)
     if not sentences:
         sentences = [b[:300] for b in page["blocks"][:3]]
+    _emit_status(status, "writing",
+                 "Page padh liya, citations ke saath jawab likh raha hu..." if hinglish
+                 else "Page read - writing the answer with citations...",
+                 sources=[{"title": page["title"], "url": page["url"]}])
     intro = f"Page padha: {page['title']}\n" if hinglish else f"I read the page: {page['title']}\n"
     return intro + "\n".join(f"- {s} [1]" for s in sentences) + f"\n\nSources:\n[1] {page['title']} - {page['url']}"
 
@@ -1508,13 +1577,17 @@ def _searchable(question, q):
         return False
     # gibberish guard: at least one term must look like a real word
     return any(re.search(r"[aeiou]", t) and not re.search(r"(.)\1\1", t) for t in terms)
-def _try_web_fallback(question, q, web):
+def _try_web_fallback(question, q, web, status=None):
     """Automatic web search for unknown/weak answers. '' = stay local."""
     if not _web_enabled(web) or not _searchable(question, q):
         return ""
     if not (_is_factual_question(q) or _wants_web(q) or _distinctive_terms(question, _meaningful_terms(q))):
         return ""
-    return _web_answer(question, hinglish=_looks_hinglish(q))
+    _emit_status(status, "info",
+                 "Ye jawab mere paas pakka nahi hai, internet par check kar raha hu..."
+                 if _looks_hinglish(q) else
+                 "I do not have this locally with confidence - checking the web...")
+    return _web_answer(question, hinglish=_looks_hinglish(q), status=status)
 
 def _ai_models_answer(q):
     """Honest deterministic answers about Claude/ChatGPT/Gemini - the small
@@ -2806,7 +2879,7 @@ def _general_answer(q):
             return f"Hinglish/Hindi me: {hi}"
     return None
 
-def ask(topic, question, voice=False, brief=False, fast=False, history=None, web=None):
+def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None):
     topic = str(topic or "general")
     question = str(question or "")
     q = question.strip().lower().strip("?!. ").replace(",", "")
@@ -2818,9 +2891,9 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
     if _models:
         return _models
     if _web_enabled(web) and re.search(r"https?://", question):
-        return _scrape_answer(question, hinglish=_looks_hinglish(q))
+        return _scrape_answer(question, hinglish=_looks_hinglish(q), status=status)
     if web is True or (_web_enabled(web) and _wants_web(q)):
-        _web = _web_answer(question, hinglish=_looks_hinglish(q))
+        _web = _web_answer(question, hinglish=_looks_hinglish(q), status=status)
         if _web:
             return _web
         # offline/blocked: fall through to the local answer below
@@ -2949,12 +3022,14 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
     _local_cov = max(_term_coverage(_terms, context), _term_coverage(_terms, general))
     _specific = bool(_distinctive_terms(question, _terms)) or bool(re.search(r"\b(19|20)\d{2}\b", q))
     if _specific and _is_factual_question(q) and _local_cov < 0.5:
-        _web = _try_web_fallback(question, q, web)
+        _web = _try_web_fallback(question, q, web, status=status)
         if _web:
             return _web
     cfg = load_config()
     model_path = cfg.get("model_path")
     llama = find_llama()
+    if model_path and Path(model_path).exists() and llama:
+        _emit_status(status, "thinking", "Thinking with the local model...")
     if model_path and Path(model_path).exists() and llama:
         if fast:
             # Share chat: core prompt, validate, retry once with correction.
@@ -2968,7 +3043,7 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
                     _ASK_CACHE[(topic, q)] = text
                     return text
                 if ok:  # weak/unknown local answer: search before refusing
-                    _web = _try_web_fallback(question, q, web)
+                    _web = _try_web_fallback(question, q, web, status=status)
                     if _web:
                         return _web
                     if not _REFUSAL_RE.search(text):
@@ -2996,7 +3071,7 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
                         if fast: _ASK_CACHE[(topic, q)] = text
                         return text
                     if ok:  # weak/unknown: automatic web search, then decide
-                        _web = _try_web_fallback(question, q, web)
+                        _web = _try_web_fallback(question, q, web, status=status)
                         if _web:
                             return _web
                         if not _REFUSAL_RE.search(text):
@@ -3016,7 +3091,7 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
         return _local
     # Unknown or weak local answer: automatically search the web, scrape
     # public pages and cite sources before ever refusing.
-    _web = _try_web_fallback(question, q, web)
+    _web = _try_web_fallback(question, q, web, status=status)
     if _web:
         return _web
     if _local and not _REFUSAL_RE.search(_local):
@@ -3036,6 +3111,17 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
             f"Try asking me about {topic} itself, for example: 'What is {topic.replace('-', ' ')}?' "
             "You can also teach me by adding documents: odin rag add <file>. "
             "Once my local model is downloaded I can use its general knowledge too.")
+
+def ask(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None):
+    """Ask an Odin AI. Pass status=callable to watch the live process:
+    thinking -> searching the web -> reading sources -> writing -> done.
+    Events are dicts {type, stage, message, ...}; the answer itself is
+    still returned as a plain string with citations when the web was used."""
+    _emit_status(status, "thinking", "Thinking...")
+    answer = _ask_impl(topic, question, voice=voice, brief=brief, fast=fast,
+                       history=history, web=web, status=status)
+    _emit_status(status, "done", "Answer ready.")
+    return answer
 
 # --- Voice chat: talk to your AI, it talks back. ---
 # Two voice families: natural human-like personas (opt-in, internet for
@@ -4052,7 +4138,7 @@ def voice_chat(topic, speak_answers=True, typed=False):
             say_line("Okay, short answers from now on." if brief else "Okay, detailed answers from now on.")
             continue
         q = normalize_voice_question(q)
-        ans = spinner("Odin is thinking", lambda: ask(topic, q, voice=True, brief=brief))
+        ans = ask_with_process(topic, q, voice=True, brief=brief)
         last_answer = ans
         print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}\n")
         if speak_answers:
@@ -4582,8 +4668,8 @@ class OdinAI:
         cfg = load_config()
         self.topic = topic or cfg.get("topic", "general")
         self.name = ai_display_name(self.topic)
-    def ask(self, question, web=None):
-        return _api_clean(ask(self.topic, str(question), web=web))
+    def ask(self, question, web=None, status=None):
+        return _api_clean(ask(self.topic, str(question), web=web, status=status))
     def web_search(self, query, limit=5):
         """Search the web: [(title, url, snippet)] with sources."""
         return web_search(str(query), limit=limit)
@@ -4622,9 +4708,10 @@ class OdinAI:
                 "knowledge_chunks": len(data.get("chunks", [])), "local": True,
                 "databases": list(_load_databases())}
 
-def ask_ai(question, topic=None, web=None):
-    """One-line library call: from odin import ask_ai; ask_ai('What is physics?')"""
-    return OdinAI(topic).ask(question, web=web)
+def ask_ai(question, topic=None, web=None, status=None):
+    """One-line library call: from odin import ask_ai; ask_ai('What is physics?')
+    Pass status=callable to watch thinking/searching/reading/writing live."""
+    return OdinAI(topic).ask(question, web=web, status=status)
 
 class OdinClient:
     """Talk to a running/deployed Odin API from Python (stdlib only).
@@ -5418,19 +5505,59 @@ def cmd_serve(args):
                 history = [h for h in payload["history"] if isinstance(h, dict)][-8:] or history
             session = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session", "")))[:32] or "api"
             web_flag = payload.get("web") if isinstance(payload.get("web"), bool) else None
+            want_stream = bool(payload.get("stream")) or "text/event-stream" in self.headers.get("accept", "")
             if not q:
                 self._send(400, {"error": 'Send JSON like {"question": "What is physics?"} or OpenAI-style {"messages": [{"role": "user", "content": "..."}]}'}); return
+            process = []
+            if want_stream:
+                # Live process over SSE: status events first (thinking,
+                # searching the web, reading sources, writing), then the
+                # final answer event with citations, then [DONE].
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream; charset=utf-8")
+                self.send_header("cache-control", "no-store, no-cache, must-revalidate")
+                self.send_header("x-accel-buffering", "no")
+                self.send_header("access-control-allow-origin", "*")
+                self.end_headers()
+                def sse(event, data):
+                    try:
+                        self.wfile.write(f"event: {event}\ndata: {json.dumps(data)}\n\n".encode())
+                        self.wfile.flush()
+                    except Exception:
+                        pass
+                def on_status(event):
+                    process.append(event); sse("status", event)
+                with lock:  # one local model: answer one request at a time
+                    answer = _api_clean(ask(topic, q[:4000], history=history, web=web_flag, status=on_status))
+                _log_qna("api", self.client_address[0], session, name, topic, q, answer)
+                if path == "/v1/chat/completions":
+                    sse("message", {"id": "chatcmpl-odin-" + secrets.token_hex(6),
+                                    "object": "chat.completion.chunk", "created": int(time.time()),
+                                    "model": str(payload.get("model") or "odin"),
+                                    "choices": [{"index": 0, "delta": {"role": "assistant", "content": answer},
+                                                 "finish_reason": "stop"}],
+                                    "process": process})
+                else:
+                    sse("answer", {"type": "answer", "answer": answer, "ai": name,
+                                   "topic": topic, "process": process})
+                try:
+                    self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
+                except Exception:
+                    pass
+                return
             with lock:  # one local model: answer one request at a time
-                answer = _api_clean(ask(topic, q[:4000], history=history, web=web_flag))
+                answer = _api_clean(ask(topic, q[:4000], history=history, web=web_flag,
+                                        status=process.append))
             _log_qna("api", self.client_address[0], session, name, topic, q, answer)
             if path == "/v1/chat/completions":
                 self._send(200, {"id": "chatcmpl-odin-" + secrets.token_hex(6), "object": "chat.completion",
                                  "created": int(time.time()), "model": str(payload.get("model") or "odin"),
                                  "choices": [{"index": 0, "message": {"role": "assistant", "content": answer},
                                               "finish_reason": "stop"}],
+                                 "process": process,
                                  "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
             else:
-                self._send(200, {"answer": answer, "ai": name, "topic": topic})
+                self._send(200, {"answer": answer, "ai": name, "topic": topic, "process": process})
         def log_message(self, *a): pass
     try:
         server = ThreadingHTTPServer((host, port), H)
@@ -5441,6 +5568,7 @@ def cmd_serve(args):
     ui_heading(f"{name} API - integrate from anywhere")
     ui_ok(f"Listening on http://{host}:{port}  (topic: {topic})")
     ui_info('POST /ask {"question": "..."}   ·   POST /v1/chat/completions (OpenAI-style)   ·   GET /health')
+    ui_info('Add "stream": true to watch the live process: thinking, searching the web, reading sources, writing.')
     if require_key:
         ui_info("API key required: send  Authorization: Bearer odin_sk_...  (manage: odin api-key list)")
     elif host not in ("127.0.0.1", "localhost", "::1"):
@@ -5517,6 +5645,9 @@ header span{{display:block;color:#b8a86a;font-size:13px;margin-top:2px}}
 .dots i:nth-child(2){{animation-delay:.15s}}.dots i:nth-child(3){{animation-delay:.3s}}
 @keyframes bounce{{0%,60%,100%{{transform:translateY(0);opacity:.4}}30%{{transform:translateY(-6px);opacity:1}}}}
 .cursor::after{{content:"▍";color:#f5c518;animation:blink .8s steps(1) infinite}}
+.process{{font-size:13px;color:#b8a86a;border-bottom:1px dashed #4a3f14;padding-bottom:7px;margin-bottom:8px;display:flex;flex-direction:column;gap:3px}}
+.process div{{animation:msgIn .3s ease both}}.process .done{{color:#8a7d4d}}
+.process a{{color:#f5c518;text-decoration:none;word-break:break-all}}
 @keyframes blink{{50%{{opacity:0}}}}
 form{{display:flex;gap:8px;padding:12px;border-top:1px solid #333}}
 input{{flex:1;padding:12px;border-radius:10px;border:1px solid #4a3f14;background:#141310;color:#f5f0dc;font-size:16px;transition:border-color .2s,box-shadow .2s}}
@@ -5550,8 +5681,21 @@ async function stream(el,text){{ // ChatGPT-style: answer appears word by word
 document.getElementById('f').onsubmit=async e=>{{e.preventDefault();const text=q.value.trim();if(!text)return;
 add('you',text);q.value='';b.disabled=true;
 const wait=add('ai','');wait.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';scroll();
-try{{const r=await fetch('/k/'+encodeURIComponent(k)+'/ask',{{method:'POST',credentials:'same-origin',headers:{{'content-type':'application/json','x-odin-key':k}},body:JSON.stringify({{question:text,session:sid,k:k}})}});
-const d=await r.json();await stream(wait,d.answer||d.error||'Sorry, I could not answer that just now. Please ask again in a shorter way.');}}
+wait.innerHTML='<div class="process"></div><div class="ans"><span class="dots"><i></i><i></i><i></i></span></div>';
+const proc=wait.querySelector('.process'),ansEl=wait.querySelector('.ans');
+function showStatus(ev){{const row=document.createElement('div');row.textContent=ev.message||ev.stage||'Working...';
+if(ev.sources&&ev.sources.length){{ev.sources.slice(0,3).forEach(src=>{{const a=document.createElement('a');a.href=src.url;a.target='_blank';a.rel='noopener';a.textContent='↳ '+(src.title||src.url);const line=document.createElement('div');line.appendChild(a);proc.appendChild(line);}});}}
+proc.appendChild(row);scroll();}}
+try{{const r=await fetch('/k/'+encodeURIComponent(k)+'/ask',{{method:'POST',credentials:'same-origin',headers:{{'content-type':'application/json','x-odin-key':k}},body:JSON.stringify({{question:text,session:sid,k:k,stream:true}})}});
+let final='';
+if(r.body&&r.body.getReader){{const reader=r.body.getReader();const dec=new TextDecoder();let buf='';
+while(true){{const chunk=await reader.read();if(chunk.done)break;buf+=dec.decode(chunk.value,{{stream:true}});
+let nl;while((nl=buf.indexOf('\n'))>=0){{const line=buf.slice(0,nl).trim();buf=buf.slice(nl+1);if(!line)continue;
+try{{const ev=JSON.parse(line);if(ev.type==='status')showStatus(ev);else if(ev.type==='answer')final=ev.answer||'';else if(ev.error)final=ev.error;}}catch(e){{}}}}}}
+if(buf.trim()){{try{{const ev=JSON.parse(buf.trim());if(ev.answer)final=ev.answer;else if(ev.error)final=ev.error;}}catch(e){{}}}}
+}}else{{const d=await r.json();(d.process||[]).forEach(showStatus);final=d.answer||d.error||'';}}
+proc.querySelectorAll('div').forEach(d=>d.classList.add('done'));
+await stream(ansEl,final||'Sorry, I could not answer that just now. Please ask again in a shorter way.');}}
 catch(err){{wait.textContent='Could not reach the AI. The owner PC may be off or sharing stopped.';}}
 b.disabled=false;q.focus();scroll();}};
 </script></body></html>""".replace("__ODIN_EMBEDDED_KEY__", json.dumps(key))
@@ -5891,15 +6035,34 @@ def cmd_share(args):
                 session = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session", "")))[:32] or "share"
                 body_key = str(payload.get("k", ""))
                 web_flag = payload.get("web") if isinstance(payload.get("web"), bool) else None
+                want_stream = bool(payload.get("stream"))
             except Exception:
-                q = ""; session = "share"; body_key = ""; web_flag = None
+                q = ""; session = "share"; body_key = ""; web_flag = None; want_stream = False
             if not self._key_ok(body_key):
                 self._send(403, json.dumps({"error": "This link is missing its private key. Ask the owner for the full link."})); return
             if not q:
                 self._send(400, json.dumps({"error": "Type a question first."})); return
+            process = []
+            on_status = process.append
+            if want_stream:
+                # Stream the live process into the chat bubble as NDJSON:
+                # one status object per line, final line is the answer.
+                self.send_response(200)
+                self.send_header("content-type", "application/x-ndjson; charset=utf-8")
+                self.send_header("cache-control", "no-store, no-cache, must-revalidate, max-age=0")
+                self.send_header("x-accel-buffering", "no")
+                self.send_header("x-odin-build", BUILD)
+                self.end_headers()
+                def on_status(event):
+                    process.append(event)
+                    try:
+                        self.wfile.write((json.dumps(event) + "\n").encode()); self.wfile.flush()
+                    except Exception:
+                        pass
             with lock:  # one local model: answer one friend at a time
                 try:
-                    answer = ask(topic, q, fast=True, history=histories.get(session, []), web=web_flag)
+                    answer = ask(topic, q, fast=True, history=histories.get(session, []),
+                                 web=web_flag, status=on_status)
                 except Exception:
                     answer = ""
             answer = _api_clean(answer)  # final answer only - no thinking on the share page
@@ -5910,7 +6073,16 @@ def cmd_share(args):
             histories.setdefault(session, []).append({"question": q, "answer": answer})
             histories[session] = histories[session][-8:]
             _log_qna("share", self.client_address[0], session, name, topic, q, answer)
-            self._send(200, json.dumps({"answer": answer, "ai": name, "topic": topic}))
+            if want_stream:
+                try:
+                    self.wfile.write((json.dumps({"type": "answer", "answer": answer, "ai": name,
+                                                   "topic": topic, "process": process}) + "\n").encode())
+                    self.wfile.flush()
+                except Exception:
+                    pass
+            else:
+                self._send(200, json.dumps({"answer": answer, "ai": name, "topic": topic,
+                                            "process": process}))
         def log_message(self, *a): pass
     # Windows lets a second server bind a busy port (SO_REUSEADDR), then
     # requests can land on the OLD Odin process: its /k route 404s and
@@ -6298,12 +6470,14 @@ def _dispatch(args):
     elif args.cmd == "ask":
         cfg = load_config()
         web = True if getattr(args, "web", False) else False if getattr(args, "no_web", False) else None
-        print(ask(args.topic or cfg.get("topic", "general"), " ".join(args.question), web=web))
+        print(ask_with_process(args.topic or cfg.get("topic", "general"), " ".join(args.question),
+                               stream=sys.stderr, web=web))
     elif args.cmd == "web":
-        cfg = load_config(); print(ask(args.topic or cfg.get("topic", "general"), " ".join(args.query), web=True))
+        cfg = load_config(); print(ask_with_process(args.topic or cfg.get("topic", "general"),
+                                                    " ".join(args.query), stream=sys.stderr, web=True))
     elif args.cmd == "scrape":
         q = (args.question + " " if args.question else "Summarize this page ") + args.url
-        print(_scrape_answer(q))
+        print(_scrape_answer(q, status=lambda ev: _print_status(ev, stream=sys.stderr)))
     elif args.cmd == "rag": cmd_rag(args)
     elif args.cmd == "train-data": cmd_train_data(args)
     elif args.cmd == "force": cmd_force(auto=args.auto)
@@ -7374,7 +7548,7 @@ def menu_test():
         if not q: continue
         if q.lower() in {"/voice", "voice chat"}:
             voice_chat(topic); continue
-        ans = spinner("Odin is thinking", lambda: ask(topic, q))
+        ans = ask_with_process(topic, q)
         print_answer("Odin:", ans)
 
 def box(title, lines):
