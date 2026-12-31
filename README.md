@@ -298,6 +298,10 @@ MIT. Open source, use it anywhere.
 
 Every share/API question and answer is saved on your PC in `~/.odin/logs/qna.log`, grouped by session and visitor IP (keys are never logged). View it any time with `odin history`, or filter one visitor with `odin history --ip <address>`, filter by text with `odin history --search exam`, or save it as a shareable Markdown file with `odin history --export qna.md`.
 
+## General study knowledge in every AI
+
+Whatever topic an AI is trained on, it also knows study generally: syllabus chapter names for Classes 6-12 across Maths, Physics, Chemistry, Biology, Science, English, Hindi, Social Science, History, Geography, Political Science, Economics, Accountancy, Business Studies, Computer Science and Physical Education, plus JEE/NEET tracks and college units like DSA, DBMS, Operating Systems and Computer Networks. Unknown class/subject lists are web-searched with sources, never invented. Ask for a study plan with days and daily hours, weak chapters only, hard chapters first, important chapters/weightage, fresh PYQ-styled questions with marking schemes, revision method, or follow-ups like "chapter names bhi likho" and "aur questions do" - context is remembered. This general core (study, maths, coding, planning, Hinglish, web search when unsure) is baked into creation, training data and runtime for every AI, not patched per question.
+
 Check your AI honestly any time with `odin benchmark` - random general, Hinglish, maths, conversion, code and planning questions, scored pass/weak with the weak answers shown. Scripts can use `odin benchmark --json` for a machine-readable score and every answer, and `odin benchmark --save report.md` saves a shareable Markdown report with the weak answers listed.
 
 Even before a local model is downloaded, Odin answers everyday requests in your language - diet/workout/interview/budget/travel plans, common comparisons (list vs tuple, TCP vs UDP, RAM vs ROM), and supportive answers when you feel nervous or stressed - in English or Hinglish.

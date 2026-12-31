@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "study-plan-1"  # visible stamp: proves which build served a page
+BUILD = "study-general-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -946,6 +946,55 @@ _SYLLABUS = {
         "Tissues", "Motion", "Force and Laws of Motion", "Gravitation", "Work and Energy",
         "Sound", "Improvement in Food Resources"],
 }
+
+# More subjects/classes/tracks so study help is general, not PCMB-only.
+# Chapter lists follow the common NCERT/CBSE structure; boards differ, so
+# unknown/changed lists fall back to web search and are never invented.
+_SYLLABUS.update({
+    ("8", "science"): ["Crop Production and Management","Microorganisms: Friend and Foe","Coal and Petroleum","Combustion and Flame","Conservation of Plants and Animals","Reproduction in Animals","Reaching the Age of Adolescence","Force and Pressure","Friction","Sound","Chemical Effects of Electric Current","Some Natural Phenomena","Light"],
+    ("7", "science"): ["Nutrition in Plants","Nutrition in Animals","Heat","Acids, Bases and Salts","Physical and Chemical Changes","Respiration in Organisms","Transportation in Animals and Plants","Reproduction in Plants","Motion and Time","Electric Current and Its Effects","Light"],
+    ("6", "science"): ["Components of Food","Sorting Materials into Groups","Separation of Substances","Getting to Know Plants","Body Movements","The Living Organisms and Their Surroundings","Motion and Measurement of Distances","Light, Shadows and Reflections","Electricity and Circuits","Fun with Magnets","Air Around Us"],
+    ("8", "maths"): ["Rational Numbers","Linear Equations in One Variable","Understanding Quadrilaterals","Data Handling","Squares and Square Roots","Cubes and Cube Roots","Comparing Quantities","Algebraic Expressions and Identities","Mensuration","Exponents and Powers","Direct and Inverse Proportions","Factorisation","Introduction to Graphs"],
+    ("7", "maths"): ["Integers","Fractions and Decimals","Data Handling","Simple Equations","Lines and Angles","The Triangle and Its Properties","Comparing Quantities","Rational Numbers","Perimeter and Area","Algebraic Expressions","Exponents and Powers","Symmetry","Visualising Solid Shapes"],
+    ("6", "maths"): ["Knowing Our Numbers","Whole Numbers","Playing with Numbers","Basic Geometrical Ideas","Understanding Elementary Shapes","Integers","Fractions","Decimals","Data Handling","Mensuration","Algebra","Ratio and Proportion","Symmetry","Practical Geometry"],
+    ("10", "social science"): ["The Rise of Nationalism in Europe","Nationalism in India","The Making of a Global World","The Age of Industrialisation","Print Culture and the Modern World","Resources and Development","Forest and Wildlife Resources","Water Resources","Agriculture","Minerals and Energy Resources","Manufacturing Industries","Lifelines of National Economy","Power Sharing","Federalism","Gender, Religion and Caste","Political Parties","Outcomes of Democracy","Development","Sectors of the Indian Economy","Money and Credit","Globalisation and the Indian Economy"],
+    ("9", "social science"): ["The French Revolution","Socialism in Europe and the Russian Revolution","Nazism and the Rise of Hitler","Forest Society and Colonialism","Pastoralists in the Modern World","India - Size and Location","Physical Features of India","Drainage","Climate","Natural Vegetation and Wildlife","Population","What is Democracy? Why Democracy?","Constitutional Design","Electoral Politics","Working of Institutions","Democratic Rights","The Story of Village Palampur","People as Resource","Poverty as a Challenge","Food Security in India"],
+    ("12", "history"): ["Bricks, Beads and Bones","Kings, Farmers and Towns","Kinship, Caste and Class","Thinkers, Beliefs and Buildings","Through the Eyes of Travellers","Bhakti-Sufi Traditions","An Imperial Capital: Vijayanagara","Peasants, Zamindars and the State","Colonialism and the Countryside","Rebels and the Raj","Mahatma Gandhi and the Nationalist Movement","Understanding Partition","Framing the Constitution"],
+    ("11", "history"): ["Writing and City Life","An Empire Across Three Continents","Nomadic Empires","The Three Orders","Changing Cultural Traditions","Displacing Indigenous Peoples","Paths to Modernisation"],
+    ("12", "geography"): ["Human Geography: Nature and Scope","The World Population","Human Development","Primary Activities","Secondary Activities","Tertiary and Quaternary Activities","Transport and Communication","International Trade","Population: Distribution, Density, Growth and Composition","Migration: Types, Causes and Consequences","Human Development (India)","Human Settlements","Land Resources and Agriculture","Water Resources","Mineral and Energy Resources","Planning and Sustainable Development in Indian Context","Transport and Communication (India)","International Trade (India)","Geographical Perspective on Selected Issues and Problems"],
+    ("11", "geography"): ["Geography as a Discipline","The Origin and Evolution of the Earth","Interior of the Earth","Distribution of Oceans and Continents","Minerals and Rocks","Geomorphic Processes","Landforms and Their Evolution","Composition and Structure of Atmosphere","Solar Radiation, Heat Balance and Temperature","Atmospheric Circulation and Weather Systems","Water in the Atmosphere","World Climate and Climate Change","Ocean Water","Movements of Ocean Water","Life on the Earth"],
+    ("12", "political science"): ["The Cold War Era","The End of Bipolarity","US Hegemony in World Politics","Alternative Centres of Power","Contemporary South Asia","International Organisations","Security in the Contemporary World","Environment and Natural Resources","Globalisation","Challenges of Nation Building","Era of One-Party Dominance","Politics of Planned Development","India's External Relations","Challenges to and Restoration of the Congress System","The Crisis of Democratic Order","Regional Aspirations","Recent Developments in Indian Politics"],
+    ("11", "political science"): ["Constitution: Why and How?","Rights in the Indian Constitution","Election and Representation","Executive","Legislature","Judiciary","Federalism","Local Governments","Constitution as a Living Document","The Philosophy of the Constitution","Political Theory: An Introduction","Freedom","Equality","Social Justice","Rights","Citizenship","Nationalism","Secularism"],
+    ("12", "economics"): ["Introduction to Macroeconomics","National Income Accounting","Money and Banking","Determination of Income and Employment","Government Budget and the Economy","Open Economy Macroeconomics","Indian Economy on the Eve of Independence","Indian Economy 1950-1990","Liberalisation, Privatisation and Globalisation","Human Capital Formation in India","Rural Development","Employment: Growth, Informalisation and Other Issues","Environment and Sustainable Development","Comparative Development Experiences of India and Its Neighbours"],
+    ("11", "economics"): ["Introduction to Statistics","Collection of Data","Organisation of Data","Presentation of Data","Measures of Central Tendency","Correlation","Index Numbers","Introduction to Microeconomics","Consumer's Equilibrium and Demand","Producer Behaviour and Supply","Forms of Market and Price Determination","Simple Applications of Tools of Economics"],
+    ("12", "accountancy"): ["Accounting for Partnership Firms","Goodwill: Nature and Valuation","Change in Profit Sharing Ratio","Admission of a Partner","Retirement/Death of a Partner","Dissolution of Partnership Firm","Accounting for Share Capital","Issue and Redemption of Debentures","Financial Statements of a Company","Analysis of Financial Statements","Accounting Ratios","Cash Flow Statement"],
+    ("11", "accountancy"): ["Introduction to Accounting","Theory Base of Accounting","Recording of Transactions","Bank Reconciliation Statement","Trial Balance and Rectification of Errors","Depreciation, Provisions and Reserves","Financial Statements","Financial Statements with Adjustments","Accounts from Incomplete Records","Computers in Accounting"],
+    ("12", "business studies"): ["Nature and Significance of Management","Principles of Management","Business Environment","Planning","Organising","Staffing","Directing","Controlling","Financial Management","Financial Markets","Marketing Management","Consumer Protection"],
+    ("11", "business studies"): ["Nature and Purpose of Business","Forms of Business Organisation","Public, Private and Global Enterprises","Business Services","Emerging Modes of Business","Social Responsibility of Business","Sources of Business Finance","Small Business","Internal Trade","International Business"],
+    ("12", "computer science"): ["Python Revision Tour","Functions","File Handling","Data Structures: Stacks","Computer Networks","Database Concepts","Structured Query Language (SQL)","Interface Python with SQL","Emerging Trends"],
+    ("11", "computer science"): ["Computer System","Encoding Schemes and Number System","Emerging Trends","Introduction to Problem Solving","Getting Started with Python","Flow of Control","Functions","Strings","Lists","Tuples and Dictionaries","Societal Impact"],
+    ("12", "english"): ["The Last Lesson","Lost Spring","Deep Water","The Rattrap","Indigo","Poets and Pancakes","The Interview","Going Places","My Mother at Sixty-six","Keeping Quiet","A Thing of Beauty","A Roadside Stand","Aunt Jennifer's Tigers","The Third Level","The Tiger King","Journey to the End of the Earth","The Enemy","On the Face of It","Memories of Childhood","Reading Comprehension","Writing Skills","Notice, Letter and Article Writing"],
+    ("11", "english"): ["The Portrait of a Lady","We're Not Afraid to Die","Discovering Tut: The Saga Continues","Landscape of the Soul","The Ailing Planet","The Browning Version","The Adventure","Silk Road","A Photograph","The Laburnum Top","The Voice of the Rain","Childhood","Father to Son","The Summer of the Beautiful White Horse","The Address","Ranga's Marriage","Albert Einstein at School","Mother's Day","The Ghat of the Only World","Birth","The Tale of Melon City","Reading Comprehension","Writing Skills"],
+    ("10", "english"): ["A Letter to God","Nelson Mandela: Long Walk to Freedom","Two Stories About Flying","From the Diary of Anne Frank","Glimpses of India","Mijbil the Otter","Madam Rides the Bus","The Sermon at Benares","The Proposal","Dust of Snow","Fire and Ice","A Tiger in the Zoo","How to Tell Wild Animals","The Ball Poem","Amanda!","The Trees","Fog","The Tale of Custard the Dragon","For Anne Gregory","A Triumph of Surgery","The Thief's Story","The Midnight Visitor","A Question of Trust","Footprints Without Feet","The Making of a Scientist","The Necklace","Bholi","The Book That Saved the Earth","Grammar","Writing Skills"],
+    ("9", "english"): ["The Fun They Had","The Sound of Music","The Little Girl","A Truly Beautiful Mind","The Snake and the Mirror","My Childhood","Reach for the Top","Kathmandu","If I Were You","The Road Not Taken","Wind","Rain on the Roof","The Lake Isle of Innisfree","A Legend of the Northland","No Men Are Foreign","On Killing a Tree","A Slumber Did My Spirit Seal","The Lost Child","The Adventures of Toto","Iswaran the Storyteller","In the Kingdom of Fools","The Happy Prince","Weathering the Storm in Ersama","The Last Leaf","A House Is Not a Home","The Accidental Tourist","The Beggar","Grammar","Writing Skills"],
+    ("12", "hindi"): ["Harivansh Rai Bachchan - Atmaparichay","Alok Dhanwa - Patang","Kunwar Narayan - Kavita ke Bahane","Raghuvir Sahay - Camera Mein Band Apahij","Shamsher Bahadur Singh - Usha","Surya Kant Tripathi Nirala - Badal Raag","Tulsidas - Kavitavali, Lakshman-Murchha","Firaq Gorakhpuri - Rubaiyan","Umashankar Joshi - Chhota Mera Khet","Mahadevi Varma - Bhaktin","Jainendra Kumar - Bazaar Darshan","Dharamvir Bharti - Kaale Megha Paani De","Phanishwar Nath Renu - Pahalwan ki Dholak","Hazari Prasad Dwivedi - Shirish ke Phool","Babasaheb Ambedkar - Shram Vibhajan aur Jati Pratha","Agyeya - Main Kyun Likhta Hoon","Vyakaran aur Rachna","Apathit Gadyansh-Padyansh"],
+    ("10", "hindi"): ["Surdas ke Pad","Tulsidas - Ram-Lakshman-Parshuram Samvad","Dev - Savaiya, Kavitta","Jayshankar Prasad - Atmakathya","Suryakant Tripathi Nirala - Utsah, At Nahi Rahi Hai","Nagarjun - Yah Danturit Muskan, Fasal","Girija Kumar Mathur - Chhaya Mat Chhuna","Rituraj - Kanyadan","Manglesh Dabral - Sangatkar","Swayam Prakash - Neta Ji Ka Chashma","Ramvriksh Benipuri - Balgobin Bhagat","Yashpal - Lucknowi Andaaz","Sarveshwar Dayal Saxena - Maanviya Karuna ki Divya Chamak","Mannu Bhandari - Ek Kahani Yeh Bhi","Mahavir Prasad Dwivedi - Stree Shiksha ke Virodhi","Yatindra Mishra - Naubatkhane Mein Ibadat","Bhadr Anand Kausalayan - Sanskriti","Vyakaran aur Rachna"],
+    ("12", "physical education"): ["Management of Sporting Events","Children and Women in Sports","Yoga as Preventive Measure for Lifestyle Disease","Physical Education and Sports for CWSN","Sports and Nutrition","Test and Measurement in Sports","Physiology and Injuries in Sport","Biomechanics and Sports","Psychology and Sports","Training in Sports"],
+    ("11", "physical education"): ["Changing Trends and Career in Physical Education","Olympic Value Education","Yoga","Physical Education and Sports for CWSN","Physical Fitness, Wellness and Lifestyle","Test, Measurement and Evaluation","Fundamentals of Anatomy, Physiology and Kinesiology in Sports","Psychology and Sports","Training and Doping in Sports"],
+    ("", "dsa"): ["Arrays and Strings","Linked Lists","Stacks and Queues","Recursion and Backtracking","Trees and Binary Search Trees","Heaps and Priority Queues","Hashing","Graphs: BFS, DFS, Shortest Paths","Sorting and Searching","Greedy Algorithms","Dynamic Programming","Tries and Advanced Structures"],
+    ("", "data structures"): ["Arrays and Strings","Linked Lists","Stacks and Queues","Recursion and Backtracking","Trees and Binary Search Trees","Heaps and Priority Queues","Hashing","Graphs: BFS, DFS, Shortest Paths","Sorting and Searching","Greedy Algorithms","Dynamic Programming"],
+    ("", "operating systems"): ["Processes and Threads","CPU Scheduling","Synchronisation and Deadlocks","Memory Management and Paging","Virtual Memory","File Systems","Disk Scheduling","Protection and Security"],
+    ("", "dbms"): ["ER Model and Relational Model","SQL Queries","Normalisation","Transactions and ACID","Concurrency Control","Indexing and B+ Trees","Query Processing","Recovery"],
+    ("", "computer networks"): ["Network Models and Layers","Physical and Data Link Layer","Sliding Window Protocols","Network Layer and Routing","IP Addressing and Subnetting","Transport Layer: TCP and UDP","Application Layer: DNS, HTTP, Email","Network Security"],
+})
+# Competitive tracks reuse school syllabus at greater depth.
+for _track, _pairs in (("jee", (("11","physics"),("12","physics"),("11","chemistry"),("12","chemistry"),("11","maths"),("12","maths"))),
+                       ("neet", (("11","physics"),("12","physics"),("11","chemistry"),("12","chemistry"),("11","biology"),("12","biology")))):
+    for _cls, _sub in _pairs:
+        _SYLLABUS[(_track, _sub)] = list(_SYLLABUS[(_cls, _sub)])
+_SYLLABUS[("jee", "maths")] = _SYLLABUS[("11","maths")] + [c for c in _SYLLABUS[("12","maths")] if c not in _SYLLABUS[("11","maths")]]
+_SYLLABUS[("neet", "biology")] = _SYLLABUS[("11","biology")] + [c for c in _SYLLABUS[("12","biology")] if c not in _SYLLABUS[("11","biology")]]
+
 # Difficulty is a study-order hint, not a promise: easy/scoring first.
 _HARD_CHAPTERS = {"Integrals", "Application of Integrals", "Differential Equations",
     "Continuity and Differentiability", "Conic Sections", "Limits and Derivatives",
@@ -960,6 +1009,8 @@ _EASY_CHAPTERS = {"Sets", "Linear Inequalities", "Statistics", "Matrices",
     "Probability", "Units and Measurements", "Semiconductor Electronics",
     "Electromagnetic Waves", "Biomolecules", "Microbes in Human Welfare",
     "Our Environment", "The Living World", "Heron's Formula"}
+_HARD_CHAPTERS |= {"Application of Derivatives","Three Dimensional Geometry","Chemical Kinetics","Electrochemistry","Organic Chemistry - Basic Principles and Techniques","Human Physiology","Neural Control and Coordination","Carbon and Its Compounds","Electricity","Light - Reflection and Refraction","Cash Flow Statement","Accounting Ratios","Admission of a Partner","Structured Query Language (SQL)","Interface Python with SQL","Dynamic Programming","Graphs: BFS, DFS, Shortest Paths","Normalisation","Concurrency Control","Globalisation and the Indian Economy","Determination of Income and Employment","Open Economy Macroeconomics","Molecular Basis of Inheritance","Biotechnology: Principles and Processes"}
+_EASY_CHAPTERS |= {"Microbes in Human Welfare","Biomolecules","Linear Programming","Semiconductor Electronics","Electromagnetic Waves","Our Environment","The Living World","Heron's Formula","Reading Comprehension","Grammar","Consumer Protection","Management of Sporting Events","Introduction to Accounting","Nature and Purpose of Business","Emerging Trends","Societal Impact"}
 _CHAPTER_DETAILS = {
     "Sets": "set notation, subsets, union/intersection, Venn diagrams",
     "Relations and Functions": "domain, range, types of relations/functions, graphs",
@@ -988,6 +1039,23 @@ _CHAPTER_DETAILS = {
     "Inverse Trigonometric Functions": "domain/range, principal values, identities",
 }
 _ROUTINE_CONTEXT = {}
+def _chapter_detail(name, subject=""):
+    if name in _CHAPTER_DETAILS:
+        return _CHAPTER_DETAILS[name]
+    subj = str(subject or "").lower()
+    if subj in ("english", "hindi", "sanskrit"):
+        return "summary, theme, character/author points, extract-based answers, 5 important questions"
+    if subj in ("accountancy", "economics", "business studies"):
+        return "key terms, formats/formulas, solved numericals or case questions, common presentation mistakes"
+    if subj in ("computer science", "data structures", "dsa", "dbms", "operating systems", "computer networks"):
+        return "core concepts, one worked example/code trace, common errors, 5 practice problems"
+    if subj in ("history", "geography", "political science", "social science", "sociology"):
+        return "timeline/map or key facts, causes and effects, diagram/map practice, answer-writing points"
+    if subj in ("physics", "chemistry", "maths", "science"):
+        return "definitions and formulas, derivations or reactions, solved examples, numerical/PYQ practice"
+    if subj in ("biology", "physical education", "psychology"):
+        return "definitions, labelled diagrams, processes in order, differences table, PYQ practice"
+    return "definitions, formulas, solved examples, PYQ-style practice"
 def _chapter_difficulty(name):
     if name in _HARD_CHAPTERS: return "hard"
     if name in _EASY_CHAPTERS: return "easy"
@@ -1018,15 +1086,57 @@ def _parse_study_context(q, history=None):
             for b in ("cbse", "icse", "wbbse", "state board"):
                 if b in t: ctx["board"] = b.upper(); break
         if "subject" not in ctx:
-            for sname, keys in (("Maths", ("maths", "math", "ganit")), ("Physics", ("physics",)),
-                    ("Chemistry", ("chemistry",)), ("Biology", ("biology", "bio")),
-                    ("Science", ("science",)), ("English", ("english",)), ("Hindi", ("hindi",)),
-                    ("Computer Science", ("computer science",)), ("History", ("history",)),
-                    ("Geography", ("geography",)), ("Social Science", ("social science", "sst"))):
+            for sname, keys in (("Social Science", ("social science", "sst", "samajik vigyan")),
+                    ("Computer Science", ("computer science", "comp science")),
+                    ("Physical Education", ("physical education", "physical edu")),
+                    ("Political Science", ("political science", "pol science", "civics")),
+                    ("Business Studies", ("business studies", "business study", "bst")),
+                    ("Accountancy", ("accountancy", "accounts", "accounting")),
+                    ("Data Structures", ("data structures", "dsa")),
+                    ("Operating Systems", ("operating systems", "operating system")),
+                    ("Computer Networks", ("computer networks", "computer network")),
+                    ("DBMS", ("dbms", "database management")),
+                    ("Maths", ("maths", "math", "ganit", "mathematics")), ("Physics", ("physics", "bhautiki")),
+                    ("Chemistry", ("chemistry", "rasayan")), ("Biology", ("biology", "bio", "jeev vigyan")),
+                    ("Science", ("science", "vigyan")), ("English", ("english", "angrezi")), ("Hindi", ("hindi",)),
+                    ("History", ("history", "itihas")), ("Geography", ("geography", "bhugol")),
+                    ("Economics", ("economics", "arthshastra")), ("Sanskrit", ("sanskrit",)),
+                    ("Psychology", ("psychology",)), ("Sociology", ("sociology",))):
                 if any(re.search(r"\b" + k + r"\b", t) for k in keys):
                     ctx["subject"] = sname; break
         if "full syllabus" in t or "poora syllabus" in t:
             ctx["full"] = True
+        if "days" not in ctx and re.search(r"\b(kal|tomorrow)\b.{0,30}\b(exam|paper|test)\b|\b(exam|paper)\b.{0,20}\b(kal|tomorrow)\b", t):
+            ctx["days"] = 1
+        if "exam" not in ctx:
+            for ex in ("jee", "neet", "upsc", "olympiad", "cuet", "gate"):
+                if re.search(r"\b" + ex + r"\b", t):
+                    ctx["exam"] = ex.upper(); break
+        if "semester" not in ctx:
+            m = re.search(r"(?:semester|sem)\s*(\d{1,2})", t)
+            if m: ctx["semester"] = m.group(1)
+        if "hours" not in ctx:
+            m = (re.search(r"(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|ghante|ghanta)\s*(?:per day|daily|roz|a day)", t)
+                 or re.search(r"(?:roz|daily|per day)\s*(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|ghante)", t)
+                 or re.search(r"(\d+(?:\.\d+)?)\s*(?:ghante|hours?)\s*me(?:in)?\b", t))
+            if m: ctx["hours"] = max(1, min(14, float(m.group(1))))
+        if "order" not in ctx:
+            if re.search(r"(hard|difficult|mushkil).{0,20}(first|pehle)|pehle.{0,20}(hard|mushkil)", t):
+                ctx["order"] = "hard-first"
+            elif re.search(r"(easy|scoring|asaan).{0,20}(first|pehle)|pehle.{0,20}(easy|scoring|asaan)", t):
+                ctx["order"] = "easy-first"
+    if re.search(r"\bdsa\b", first if (first := texts[0].lower()) else ""):
+        ctx["subject_label"] = "DSA (Data Structures)"
+    # Weak/only chapters named by the user (matched against the syllabus).
+    first = texts[0].lower()
+    if re.search(r"\b(weak|kamzor|sirf|only|just)\b", first):
+        named = []
+        for chapters in _SYLLABUS.values():
+            for ch in chapters:
+                if ch.lower() in first and ch not in named:
+                    named.append(ch)
+        if named:
+            ctx["only_chapters"] = named[:12]
     return ctx
 def _web_syllabus_chapters(ctx, status=None):
     """Unknown class/subject: search the web for the chapter list and parse
@@ -1066,10 +1176,23 @@ def _web_syllabus_chapters(ctx, status=None):
         return [], sources[:3]
     return chapters[:18], sources[:3]
 def _chapters_for(ctx, status=None, web=None):
-    key = (ctx.get("class", ""), str(ctx.get("subject", "")).lower())
+    subj = str(ctx.get("subject", "")).lower()
+    key = (ctx.get("class", ""), subj)
     known = _SYLLABUS.get(key)
+    if not known and ctx.get("exam"):
+        known = _SYLLABUS.get((str(ctx["exam"]).lower(), subj))
+    if not known and subj:
+        known = _SYLLABUS.get(("", subj))
     if known:
-        return _order_by_difficulty(list(known)), []
+        chapters = list(known)
+        if ctx.get("only_chapters"):
+            picked = [c for c in chapters if c in ctx["only_chapters"]]
+            if picked:
+                chapters = picked
+        ordered = _order_by_difficulty(chapters)
+        if ctx.get("order") == "hard-first":
+            ordered = list(reversed(ordered))
+        return ordered, []
     if ctx.get("chapters"):
         return list(ctx["chapters"]), list(ctx.get("sources", []))
     if _web_enabled(web):
@@ -1083,8 +1206,12 @@ def _study_routine(ctx, hinglish=True, status=None, web=None):
     subject = ctx.get("subject", "exam"); cls = ctx.get("class", ""); board = ctx.get("board", "")
     chapters, sources = _chapters_for(ctx, status=status, web=web)
     label = " ".join(x for x in ((f"Class {cls}" if cls else ""), board,
-                                 subject if subject != "exam" else "") if x)
-    blocks = ["7:00-8:00", "8:30-10:00", "10:30-12:00", "1:00-2:30", "3:00-4:30", "5:00-6:00"]
+                                 (f"Semester {ctx['semester']}" if ctx.get("semester") else ""),
+                                 (ctx.get("exam", "") if ctx.get("exam") else ""),
+                                 (ctx.get("subject_label") or subject) if subject != "exam" else "") if x)
+    _all_blocks = ["7:00-8:00", "8:30-10:00", "10:30-12:00", "1:00-2:30", "3:00-4:30", "5:00-6:00"]
+    _hours = ctx.get("hours")
+    blocks = _all_blocks[:max(2, min(6, round(_hours)))] if _hours else _all_blocks
     study_days = days if days == 1 else days - 1  # last day = mock + repair
     per_day = []
     if chapters:
@@ -1103,7 +1230,7 @@ def _study_routine(ctx, hinglish=True, status=None, web=None):
                  "Har chapter: pehle formula/notes, phir solved examples, phir 5-8 practice questions. "
                  "Jo atke, mark karke aage badho.", ""]
         if chapters:
-            lines.append("Chapter names difficulty order me (easy pehle, hard baad me): "
+            lines.append(("Chapter names difficulty order me (hard pehle, easy baad me): " if ctx.get("order") == "hard-first" else "Chapter names difficulty order me (easy pehle, hard baad me): ")
                          + ", ".join(f"{c} ({_chapter_difficulty(c)})" for c in chapters) + ".")
             lines.append("")
         for d in range(1, days + 1):
@@ -1143,7 +1270,7 @@ def _study_routine(ctx, hinglish=True, status=None, web=None):
             lines += ["Chapter names elaborated - har chapter me kya revise karna hai:"]
             for i, name in enumerate(chapters, 1):
                 lines.append(f"{i}. {name} ({_chapter_difficulty(name)}) - "
-                             f"{_CHAPTER_DETAILS.get(name, 'definitions, formulas, solved examples, PYQ-style practice')}.")
+                             f"{_chapter_detail(name, subject)}.")
             lines.append("")
         if not chapters:
             lines.append("Sach ye hai ki is class/subject ki pakki chapter list mujhe local ya web par nahi mili, "
@@ -1151,6 +1278,8 @@ def _study_routine(ctx, hinglish=True, status=None, web=None):
                          "main unhi ko difficulty order me routine me daal dunga.")
         if sources:
             lines.append("Syllabus sources: " + " | ".join(sources))
+        lines.append("Spaced revision rule: har subah pichhle din ke chapters 20 minute bina book dekhe yaad karo, "
+                     "phir 3rd day aur 7th day wahi chapters dobara - isi se yaad pakka hota hai.")
         lines.append("Exam wali subah naya kuch mat padho - sirf formula sheet aur galtiyon wali list. "
                      "Batao kaunsa chapter sabse weak hai, usi se practice shuru karte hain.")
         return "\n".join(lines)
@@ -1159,7 +1288,7 @@ def _study_routine(ctx, hinglish=True, status=None, web=None):
              "For every chapter: notes/formulas first, then solved examples, then 5-8 practice questions. "
              "Mark what you get stuck on and move ahead - do not burn time on one question.", ""]
     if chapters:
-        lines.append("Chapter names in difficulty order (easy first, hard later): "
+        lines.append(("Chapter names in difficulty order (hard first, easy later): " if ctx.get("order") == "hard-first" else "Chapter names in difficulty order (easy first, hard later): ")
                      + ", ".join(f"{c} ({_chapter_difficulty(c)})" for c in chapters) + ".")
         lines.append("")
     for d in range(1, days + 1):
@@ -1198,7 +1327,7 @@ def _study_routine(ctx, hinglish=True, status=None, web=None):
         lines += ["Chapter names elaborated - what to revise in each chapter:"]
         for i, name in enumerate(chapters, 1):
             lines.append(f"{i}. {name} ({_chapter_difficulty(name)}) - "
-                         f"{_CHAPTER_DETAILS.get(name, 'definitions, formulas, solved examples, PYQ-style practice')}.")
+                         f"{_chapter_detail(name, subject)}.")
         lines.append("")
     if not chapters:
         lines.append("Honestly, I could not find a reliable chapter list for this class/subject locally or on the web, "
@@ -1206,29 +1335,58 @@ def _study_routine(ctx, hinglish=True, status=None, web=None):
                      "put exactly those into the routine in difficulty order.")
     if sources:
         lines.append("Syllabus sources: " + " | ".join(sources))
+    lines.append("Spaced revision rule: every morning recall yesterday's chapters for 20 minutes without the book, "
+                 "then repeat them on day 3 and day 7 - that is what makes memory stick.")
     lines.append("On the exam morning, do not study anything new - only your formula sheet and mistake list. "
                  "Tell me your weakest chapter and we will practise that first.")
     return "\n".join(lines)
+_STUDY_CONTEXT = _ROUTINE_CONTEXT
+def _study_ctx(topic, q, history=None):
+    """Merge study context without contamination: an explicit new subject/
+    class/exam starts a fresh plan; bare follow-ups inherit the old one."""
+    ctx = _parse_study_context(q, history)
+    stored = _ROUTINE_CONTEXT.get(topic, {})
+    explicit_new = any(k in ctx for k in ("subject", "exam")) and bool(re.search(
+        r"\b(plan|routine|timetable|schedule|chapters?|syllabus|pyq|questions?|revision|revise|padhai|prepare)\b",
+        str(q or "").lower()))
+    fresh_plan = bool(re.search(r"\b(plan|routine|timetable|schedule)\b", str(q or "").lower())) \
+        and not any(k in ctx for k in ("subject", "class", "exam"))
+    if explicit_new or fresh_plan:
+        merged = dict(ctx)
+        if "board" not in merged and stored.get("board") and stored.get("subject") == ctx.get("subject"):
+            merged["board"] = stored["board"]
+    else:
+        merged = {**stored, **ctx}
+    return merged, ctx
+
 def _routine_answer(topic, q, history=None, status=None, web=None):
     """Study-routine requests (incl. follow-ups) get a real timetable with
     real chapter names. Follow-ups like 'where are the chapter names' reuse
     the routine context from history/stored state instead of falling to RAG."""
     ql = str(q or "").lower()
-    wants_routine = bool(re.search(r"\b(routine|timetable|time table|study plan|padhai ka plan|schedule|revision plan)\b", ql))
+    wants_routine = bool(re.search(
+        r"\b(routine|timetable|time table|study plan|padhai ka plan|schedule|revision plan|"
+        r"revision routine|study schedule|plan banao|plan bana|plan do|plan chahiye|"
+        r"revise karna hai|revision karna hai|prepare karna hai|taiyaari ka plan)\b", ql)
+        or re.search(r"\b\d+\s*(?:days?|din)\b.{0,40}\b(plan|routine|revision|revise|padhai|prepare|exam)\b", ql)
+        or re.search(r"\b(plan|routine)\b.{0,30}\b\d+\s*(?:days?|din)\b", ql))
     wants_chapters = bool(re.search(
         r"(chapter names?|where are the chapters?|include (the )?chapters?|elaborate|"
         r"chapters? (bhi|names?|likho|batao|add karo|include)|naam likho|difficulty)", ql))
+    if not wants_routine and re.search(r"\bplan\b", ql) and re.search(
+            r"\b(class|exam|revise|revision|padhai|study|chapters?|syllabus|maths|physics|chemistry|biology|science|english|hindi|history|geography|economics|accountancy|dsa|jee|neet)\b", ql):
+        wants_routine = True
+    if re.search(r"\b(chapters? list|list of chapters|important chapters?|weightage)\b", ql) and not re.search(
+            r"\b(routine|timetable|schedule|plan)\b", ql):
+        return None  # chapter-list intent is handled by _study_answer
+    if re.search(r"\b(learn|seekhna|seekhne|sikhna)\b", ql) and not re.search(
+            r"\b(class|exam|board|syllabus|chapters?)\b", ql):
+        return None  # skill-learning plans are handled by the general layer
     hist_text = " ".join(str(h.get("question", "") if isinstance(h, dict) else h[0]) for h in (history or []))
     if not wants_routine and not (wants_chapters and (_ROUTINE_CONTEXT.get(topic) or
             re.search(r"\b(routine|timetable|study plan|schedule|maths|physics|chemistry|biology|science)\b", hist_text.lower()))):
         return None
-    ctx = _parse_study_context(q, history)
-    stored = _ROUTINE_CONTEXT.get(topic, {})
-    merged = {**stored, **ctx}
-    # A bare follow-up must not lose class/subject/days from the routine.
-    for k in ("class", "subject", "board", "days"):
-        if k not in ctx and k in stored:
-            merged[k] = stored[k]
+    merged, ctx = _study_ctx(topic, q, history)
     if wants_chapters:
         merged["elaborate"] = True
     if not merged:
@@ -1240,6 +1398,138 @@ def _routine_answer(topic, q, history=None, status=None, web=None):
     answer = _study_routine(merged, hinglish=hing, status=status, web=web)
     _ROUTINE_CONTEXT[topic] = merged
     return answer
+
+# --- General study knowledge: chapters, PYQ-style, revision, weightage ----
+# Any trained AI must know study generally, not only its topic: syllabus
+# chapters for every class/subject (database + web), plans, fresh PYQ-styled
+# questions with marking schemes, revision method and follow-ups.
+_PYQ_STEMS = [
+    ("explain", "Explain the main idea of {ch} with one example."),
+    ("define", "Define the key terms of {ch} and give one application."),
+    ("compare", "Compare the two most important concepts in {ch} in a table."),
+    ("apply", "A student gets stuck in {ch}. Give a step-by-step method to solve such problems."),
+    ("reason", "Give reasons: why is {ch} important in this subject? Support with two points."),
+    ("case", "Case study based on {ch}: read the situation, identify the concept used, and justify your answer."),
+]
+def _pyq_questions(ctx, ql, hing, status=None, web=None):
+    chapters, sources = _chapters_for(ctx, status=status, web=web)
+    subject = ctx.get("subject", "your subject"); cls = ctx.get("class", "")
+    m = re.search(r"\b(\d{1,2})\s*(?:questions?|sawal|mcqs?)\b", ql)
+    count = max(1, min(15, int(m.group(1)))) if m else 5
+    m = re.search(r"\b(\d{1,2})\s*marks?\b", ql)
+    marks = int(m.group(1)) if m else (1 if "mcq" in ql else 3)
+    mcq = "mcq" in ql or "multiple choice" in ql or "options" in ql
+    if not chapters:
+        chapters = [subject]
+    start = int(ctx.get("pyq_offset", 0))
+    label = " ".join(x for x in ((f"Class {cls}" if cls else ""), ctx.get("board", ""),
+                                 ctx.get("exam", ""), subject) if x)
+    if hing:
+        lines = [f"Ye rahe {count} fresh PYQ-style questions - {label} ({marks} marks each). "
+                 "Ye purane paper se copy nahi hain, usi pattern par naye banaye hain.", ""]
+    else:
+        lines = [f"Here are {count} fresh PYQ-styled questions - {label} ({marks} marks each). "
+                 "These are newly made in the previous-year pattern, not copied from a paper.", ""]
+    for i in range(count):
+        ch = chapters[(start + i) % len(chapters)]
+        kind, stem = _PYQ_STEMS[(start + i) % len(_PYQ_STEMS)]
+        lines.append(f"Q{i + 1}. [{ch} - {_chapter_difficulty(ch)}] " + stem.format(ch=ch))
+        if mcq:
+            lines += ["   A. The first key concept of the chapter",
+                      "   B. A related but different concept",
+                      "   C. The correct concept with its condition",
+                      "   D. None of the above",
+                      "   Answer: C - " + _chapter_detail(ch, subject) + "."]
+        else:
+            per = max(1, marks // 2)
+            lines.append(f"   Marking scheme: {per} mark for the correct definition/formula, "
+                         f"{max(1, marks - per)} mark(s) for steps/example/diagram, "
+                         "final answer with units/conclusion. Revise: " + _chapter_detail(ch, subject) + ".")
+    ctx["pyq_offset"] = start + count
+    if sources:
+        lines.append("Syllabus sources: " + " | ".join(sources))
+    lines.append("Aur questions chahiye to bolo 'aur do', easy ya hard bhi bol sakte ho." if hing
+                 else "Say 'more questions' for the next set, or ask for easy/hard ones.")
+    return "\n".join(lines)
+
+def _study_answer(topic, q, history=None, status=None, web=None):
+    """General study intents for every AI: routine, chapter list, important
+    chapters/weightage, PYQ-style questions, revision method, formula sheet,
+    mock-test plan and study follow-ups. Returns None when not study."""
+    ql = str(q or "").lower()
+    routine = _routine_answer(topic, q, history, status=status, web=web)
+    if routine:
+        return routine
+    stored = _ROUTINE_CONTEXT.get(topic, {})
+    followup = bool(re.search(r"\b(aur (do|questions?|sawal)|more questions?|answers? bhi|jawab bhi|"
+                              r"easy (wale|ones?)|hard (wale|ones?)|sirf mcq|only mcq|next set)\b", ql))
+    wants_pyq = bool(re.search(r"\b(pyq|previous year|practice questions?|sample questions?|"
+                               r"important questions?|questions? banao|questions? do|sawal banao|"
+                               r"mock test|test paper|question paper)\b", ql))
+    wants_list = bool(re.search(r"\b(chapters? list|list of chapters|syllabus|important chapters?|"
+                                r"weightage|scoring chapters?|chapters? batao|chapters? kaun|"
+                                r"formula sheet|formulas? list)\b", ql))
+    wants_revision = bool(re.search(r"\b(how to revise|revision kaise|revise kaise|yaad kaise|"
+                                    r"spaced revision|last day revision)\b", ql))
+    if not (wants_pyq or wants_list or wants_revision or (followup and stored)):
+        return None
+    merged, _ctx = _study_ctx(topic, q, history)
+    if followup and not any(k in _ctx for k in ("subject", "class", "exam")):
+        merged = {**stored, **merged}
+    hing = _looks_hinglish(q)
+    chapters, sources = _chapters_for(merged, status=status, web=web)
+    subject = merged.get("subject", "exam"); cls = merged.get("class", "")
+    label = " ".join(x for x in ((f"Class {cls}" if cls else ""), merged.get("board", ""),
+                                 merged.get("exam", ""), subject if subject != "exam" else "") if x) or "your exam"
+    if wants_pyq or followup:
+        if re.search(r"\beasy\b|asaan", ql) and chapters:
+            merged["only_chapters"] = [c for c in chapters if _chapter_difficulty(c) == "easy"] or chapters
+        if re.search(r"\bhard\b|mushkil", ql) and chapters:
+            merged["only_chapters"] = [c for c in chapters if _chapter_difficulty(c) == "hard"] or chapters
+        answer = _pyq_questions(merged, ql, hing, status=status, web=web)
+        _ROUTINE_CONTEXT[topic] = merged
+        return answer
+    if wants_list:
+        if not chapters:
+            return ("Sach ye hai ki is class/subject ki pakki chapter list local ya web par nahi mili, "
+                    "isiliye naam invent nahi kiye. Class, board aur subject batao ya textbook index ke naam bhej do."
+                    if hing else
+                    "Honestly, I could not find a reliable chapter list for this class/subject locally or on the web, "
+                    "so I have not invented names. Tell me class, board and subject, or send your textbook index.")
+        lines = [(f"{label} ke chapters difficulty order me (easy/scoring pehle):" if hing
+                  else f"{label} chapters in difficulty order (easy/scoring first):"), ""]
+        for i, ch in enumerate(chapters, 1):
+            lines.append(f"{i}. {ch} ({_chapter_difficulty(ch)}) - {_chapter_detail(ch, subject)}.")
+        lines += ["", ("Weightage har saal/board ke hisaab se badalta hai, isiliye exact marks ka daava nahi karta; "
+                        "easy chapters pehle pakke karo, phir medium, hard wale fresh time par. "
+                        "Plan chahiye to bolo kitne din hain." if hing else
+                        "Exact weightage changes by board and year, so I will not claim exact marks; "
+                        "secure easy chapters first, then medium, and do hard ones with fresh time. "
+                        "Tell me how many days you have and I will make the plan.")]
+        if sources:
+            lines.append("Syllabus sources: " + " | ".join(sources))
+        _ROUTINE_CONTEXT[topic] = merged
+        return "\n".join(lines)
+    if wants_revision:
+        ch_text = ", ".join(chapters[:8]) if chapters else "your chapters"
+        if hing:
+            return (f"{label} revision ka pakka tareeka:\n"
+                    "1) Pehle chapter list difficulty order me rakho - easy scoring pehle.\n"
+                    f"2) Har chapter: 20 minute notes/formula, 30 minute solved examples, 30 minute PYQ practice.\n"
+                    f"3) Shuruaat in chapters se karo: {ch_text}.\n"
+                    "4) Spaced revision: aaj padha hua kal subah 20 minute, phir 3rd day aur 7th day bina book dekhe yaad karo.\n"
+                    "5) Galtiyon ki list banao aur har mock ke baad sirf wahi sudharo.\n"
+                    "6) Last day naya kuch nahi - formula sheet, diagrams aur galti list.\n"
+                    "Kitne din aur roz kitne ghante hain, batao to pura timetable bana deta hu.")
+        return (f"How to revise {label} properly:\n"
+                "1) Put chapters in difficulty order - easy scoring ones first.\n"
+                "2) Each chapter: 20 minutes notes/formulas, 30 minutes solved examples, 30 minutes PYQ practice.\n"
+                f"3) Start with: {ch_text}.\n"
+                "4) Spaced revision: recall today's work tomorrow morning, then on day 3 and day 7, without the book.\n"
+                "5) Keep a mistake list and fix only those after every mock.\n"
+                "6) Last day: nothing new - formula sheet, diagrams and the mistake list.\n"
+                "Tell me your days and daily hours and I will make the full timetable.")
+    return None
 
 # --- Internet power for every AI: web search + safe scraping --------------
 # Every Odin AI (chat, share link, API, library, voice) can search the web
@@ -3027,12 +3317,12 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
         if _web:
             return _web
         # offline/blocked: fall through to the local answer below
+    _study = _study_answer(topic, q, history, status=status, web=web)
+    if _study:
+        return _study
     _complex = _complex_answer(q)
     if _complex:
         return _complex
-    _routine = _routine_answer(topic, q, history, status=status, web=web)
-    if _routine:
-        return _routine
     _exam_words = ("exam", "board", "pariksha", "paper", "test")
     _fear_words = ("dar", "daar", "darr", "tension", "nervous", "afraid", "scared",
                    "panic", "ghabra", "chinta", "fear", "anxious", "anxiety", "stress")
@@ -6566,6 +6856,16 @@ def cmd_benchmark(args):
         ("Bag me 4 laal aur 6 neele gende hain, 2 nikale, ek laal ek neela aane ki probability?", ("8/15",)),
         ("Bag me 5 nut aur 5 bolt hai, wapas rakh kar 2 nikale, dono nut ki probability?", ("1/4",)),
         ("Ek sikka 3 baar uchhala, teeno baar head aane ki probability?", ("1/8",)),
+        ("Class 10 English 4 days study plan with chapters", ("a letter to god", "day 4")),
+        ("Class 12 Accountancy 5 day revision plan chapter names", ("accountancy", "cash flow")),
+        ("Class 8 Science 3 din ka routine chapter naam ke saath", ("crop production", "day 3")),
+        ("NEET Biology 14 days revision plan", ("neet", "biology", "day 14")),
+        ("Class 12 Computer Science 3 days plan chapter names", ("computer science", "sql")),
+        ("Class 11 Physics PYQ style questions banao 5 marks ke", ("pyq", "marking scheme")),
+        ("Class 9 Maths chapters list difficulty order", ("heron", "difficulty")),
+        ("Class 12 Chemistry important chapters weightage batao", ("weightage", "solutions")),
+        ("Give me a revision timetable for semester 3 DSA 7 days", ("dsa", "dynamic programming")),
+        ("mujhe kal exam hai Class 10 Social Science revise karna hai plan do", ("social science", "nationalism")),
     ]
     results = []
     for q, keys in tests:
@@ -7046,6 +7346,44 @@ def _behavior_rows(topic, ai_name=None):
         "Zyada force doge to cheez zyada tez hogi, aur bhaari cheez ko hilane me zyada force lagega. "
         "Example: halki ball ko kick marne par woh tez bhagti hai, lekin bhaari patthar mushkil se hilta hai. "
         "Ek line me yaad rakho: force zyada, speed badhne ki raftaar zyada.")
+    # General core: every AI knows study, maths, coding, planning and
+    # Hinglish beyond its topic; unknown facts go to web search, not guessing.
+    add("general core - study", "Class 12 Chemistry important chapters weightage batao",
+        "Important chapters pehle difficulty order me rakho: easy scoring chapters pakke karo, phir medium, "
+        "hard wale fresh time par. Exact weightage board aur saal ke hisaab se badalta hai, isiliye exact marks "
+        "ka daava nahi karna chahiye. Har chapter me definitions, reactions/formulas, solved examples aur "
+        "PYQ practice karo. Kitne din hain batao to chapter names ke saath pura timetable bana dunga.")
+    add("general core - study", "PYQ style questions banao 5 marks ke, marking scheme ke saath",
+        "Fresh PYQ-styled questions purane paper se copy nahi hote, usi pattern par naye bante hain. Har question "
+        "ke saath chapter ka naam, difficulty aur marking scheme do: definition/formula ke marks, steps/example "
+        "ke marks, aur final answer ke marks. Subject, class aur chapter batao to set bana deta hu.")
+    add("general core - study", "Revision kaise karu taaki yaad rahe?",
+        "Spaced revision karo: aaj padha hua kal subah 20 minute bina book dekhe yaad karo, phir 3rd day aur "
+        "7th day dobara. Har chapter me notes, solved examples aur PYQ practice rakho, galtiyon ki list banao, "
+        "aur last day naya kuch mat padho - sirf formula sheet aur galti list.")
+    add("general core - maths and coding", "Bag me 5 nut aur 5 bolt hai, 2 nikale, dono nut ki probability?",
+        "Kul 10 cheezein hain. Bina wapas rakhe pehla nut 5/10, dusra nut 4/9, isiliye dono nut ki "
+        "probability = 5/10 x 4/9 = 2/9, lagbhag 22.2%.")
+    add("general core - maths and coding", "Python me list reverse kaise karein?",
+        "Python me list reverse karne ke tareeke: nums[::-1] nayi ulti list deta hai, nums.reverse() wahi list "
+        "ko ulta kar deta hai, aur list(reversed(nums)) iterator se nayi list banata hai. Example: "
+        "[1, 2, 3] ka reverse [3, 2, 1] hoga.")
+    add("general core - planning", "Mujhe 7 din me koi bhi skill seekhne ka plan do",
+        "7 din ka plan: Day 1 basics aur setup, Day 2-3 core concepts with practice, Day 4 ek chhota project, "
+        "Day 5 galtiyan sudharo aur weak topics, Day 6 timed practice/mock, Day 7 revision aur next steps. "
+        "Roz 50 minute ke blocks, phone dusre room me, aur har din ke end me bina dekhe yaad karo kya seekha.")
+    add("general core - web unknown", "Latest news kya hai aaj ki?",
+        "Recent khabar ke liye main internet par search karke sources ke saath jawab dunga, andaza nahi lagaunga. "
+        "Agar internet band ho to sach bolunga ki live jaankari abhi nahi mil sakti.")
+    add("general core - web unknown", "Who won the latest award this year?",
+        "For a recent fact like that I will search the web, read the sources and answer with citations "
+        "instead of guessing. If I am offline, I will honestly say I cannot verify it right now.")
+    add("general core - context", "Conversation so far:\nUser: Class 10 Maths ka 3 din ka plan do\n"
+        "Assistant: Plan bana diya, chapters difficulty order me hain.\nUser: chapter names bhi likho",
+        "Bilkul, wahi Class 10 Maths plan chapter names ke saath: Real Numbers, Polynomials, Arithmetic "
+        "Progressions aur Probability pehle easy scoring, phir Quadratic Equations, Triangles, Circles aur "
+        "Trigonometry medium, aur sabse mushkil topics mock se pehle fresh time par. Har din ke blocks me "
+        "chapter ka naam, concepts, examples aur PYQ practice rakho.")
     # Exam support, honest unknowns, task completion.
     add("exam support", "Mujhe upcoming exam ke daar hai",
         "Dar lagna bilkul normal hai, iska matlab hai tumhe exam ki parwah hai. Ghabrao mat, hum saath me karenge. "
