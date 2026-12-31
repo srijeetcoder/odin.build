@@ -17,7 +17,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "deploy-health-1"  # visible stamp: proves which build served a page
+BUILD = "deploy-repo-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 
 # --- Purified answers -------------------------------------------------------

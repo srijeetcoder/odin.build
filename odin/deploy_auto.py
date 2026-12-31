@@ -65,7 +65,10 @@ def ensure_lfs(cli, out):
             f.write(line)
     cli.ui_info(f"ai.odin is {ai.stat().st_size // (1024*1024)} MB (>100 MB GitHub limit) - using Git LFS.")
     if shutil.which("git-lfs") or _run(["git", "lfs", "version"]).returncode == 0:
-        _run(["git", "lfs", "install"], cwd=out)
+        # --local installs the LFS filters/hooks in this repo even when
+        # the global git config was never set up (fresh Windows install).
+        if _run(["git", "lfs", "install", "--local"], cwd=out).returncode != 0:
+            _run(["git", "lfs", "install"], cwd=out)
         _run(["git", "lfs", "track", "*.odin"], cwd=out)
         return True
     # Try one automatic install, then guide.
@@ -76,7 +79,8 @@ def ensure_lfs(cli, out):
             cli.ui_info(f"Installing Git LFS: {' '.join(cmd)}")
             _run(cmd, timeout=300)
             if _run(["git", "lfs", "version"]).returncode == 0:
-                _run(["git", "lfs", "install"], cwd=out)
+                if _run(["git", "lfs", "install", "--local"], cwd=out).returncode != 0:
+                    _run(["git", "lfs", "install"], cwd=out)
                 _run(["git", "lfs", "track", "*.odin"], cwd=out)
                 return True
             break
@@ -92,28 +96,110 @@ def github_login(cli):
     return _out(r) if r.returncode == 0 else ""
 
 
+def parse_github_remote(url):
+    """(owner, repo) from any GitHub remote/URL form, else ("", "").
+
+    Repo names may contain dots - thor.odin.build is ONE repo, not
+    "thor". Only a trailing .git suffix is stripped. Handles https,
+    ssh:// and scp-style git@github.com:owner/repo.git remotes."""
+    url = (url or "").strip()
+    m = re.search(r"github\.com[:/]([^/\s]+)/([^\s/]+?)(?:\.git)?/?$", url)
+    if not m:
+        return "", ""
+    return m.group(1), m.group(2)
+
+
+def _origin_url(out):
+    return _out(_run(["git", "remote", "get-url", "origin"], cwd=out))
+
+
 def _remote_owner(out):
-    r = _run(["git", "remote", "get-url", "origin"], cwd=out)
-    m = re.search(r"github\.com[:/]([^/]+)/([^/.]+)", _out(r))
-    return (m.group(1), m.group(2)) if m else ("", "")
+    return parse_github_remote(_origin_url(out))
 
 
-def github_push(cli, out, name, topic, repo_arg="", visibility="private"):
-    """Init/commit/push the deploy folder. Returns repo URL or ''."""
+def _set_origin(out, url):
+    """Add origin, or point the existing one at url. Never fails on
+    "remote origin already exists" - that was the thor.odin.build bug."""
+    if _origin_url(out):
+        return _run(["git", "remote", "set-url", "origin", url], cwd=out)
+    return _run(["git", "remote", "add", "origin", url], cwd=out)
+
+
+def _parse_repo_arg(value, name, topic, login=""):
+    """--repo / saved state: owner/repo, a bare repo, or a full URL."""
+    value = (value or "").strip()
+    if not value:
+        return "", ""
+    owner, repo = parse_github_remote(value)
+    if repo:
+        return owner, repo
+    if "/" in value:
+        owner, _, repo = value.partition("/")
+        return owner.strip(), repo.strip().removesuffix(".git")
+    return login, value.removesuffix(".git") or repo_slug(name, topic)
+
+
+def _is_lfs_pointer(text):
+    return "git-lfs.github.com" in (text or "")[:200]
+
+
+def _sync_with_remote(cli, out):
+    """Fetch origin/main and fold it in before pushing.
+
+    Reusing an existing repo (e.g. thor.odin.build, already connected
+    to Railway) means the remote may hold commits this folder does not
+    have yet. Fast-forward when behind; rebase the fresh deploy commit
+    on top when diverged, keeping the newly generated deploy files.
+    Returns False only on a rebase conflict Odin could not resolve."""
+    if _run(["git", "fetch", "origin", "main"], cwd=out, timeout=600).returncode != 0:
+        return True  # empty/new repo or offline: the push will tell us
+    remote = _out(_run(["git", "rev-parse", "FETCH_HEAD"], cwd=out))
+    head = _out(_run(["git", "rev-parse", "HEAD"], cwd=out))
+    if not remote or not head or remote == head:
+        return True
+    if _run(["git", "merge-base", "--is-ancestor", remote, head], cwd=out).returncode == 0:
+        return True  # already up to date / ahead
+    if _run(["git", "merge-base", "--is-ancestor", head, remote], cwd=out).returncode == 0:
+        cli.ui_info("Remote has newer commits - fast-forwarding this folder first.")
+        return _run(["git", "merge", "--ff-only", "FETCH_HEAD"], cwd=out).returncode == 0
+    cli.ui_info("Remote and this folder diverged - rebasing the deploy commit on top.")
+    # During a rebase the replayed local commit is "theirs", so
+    # -X theirs keeps the freshly generated deploy files on conflict.
+    r = _run(["git", "rebase", "-X", "theirs", "FETCH_HEAD"], cwd=out, timeout=600)
+    if r.returncode != 0:
+        _run(["git", "rebase", "--abort"], cwd=out)
+        cli.ui_warn("Could not merge the remote history automatically. "
+                    "Run `git pull --rebase origin main` in the deploy folder, "
+                    "resolve any conflict, then rerun odin deploy online.")
+        return False
+    return True
+
+
+def github_push(cli, out, name, topic, repo_arg="", visibility="private",
+                state_repo=""):
+    """Init/commit/push the deploy folder. Returns repo URL or ''.
+
+    Repo resolution order: explicit --repo, then the folder's existing
+    origin (thor.odin.build already connected to Railway must be
+    reused, never recreated), then the repo saved from a previous
+    deploy, then a fresh <ai>.odin.build under the signed-in account.
+    A `gh repo create` failure is never fatal by itself: Odin falls
+    back to pushing to the existing origin/repo."""
     out = Path(out)
     if not shutil.which("git"):
         cli.ui_warn("Git is not installed - install Git, then rerun odin deploy online.")
         return ""
-    if not ensure_lfs(cli, out):
-        return ""
     if not (out / ".git").exists():
         _run(["git", "init", "-b", "main"], cwd=out)
-    # A previous plain commit may contain the >100 MB file: rewrite the
-    # deploy folder's history so LFS pointers replace it.
+    if not ensure_lfs(cli, out):
+        return ""
+    # A previous plain root commit may contain the >100 MB file:
+    # rewrite it so an LFS pointer replaces the blob before pushing.
     head = _run(["git", "rev-parse", "HEAD"], cwd=out)
     if head.returncode == 0 and needs_lfs(out / "ai.odin"):
         show = _run(["git", "show", "HEAD:ai.odin"], cwd=out)
-        if "git-lfs.github.com" not in (show.stdout or "")[:200]:
+        has_parent = _run(["git", "rev-parse", "HEAD^"], cwd=out).returncode == 0
+        if show.returncode == 0 and not _is_lfs_pointer(show.stdout) and not has_parent:
             cli.ui_info("Rewriting the earlier non-LFS commit so the large file pushes via LFS.")
             _run(["git", "update-ref", "-d", "HEAD"], cwd=out)
     login = github_login(cli)
@@ -121,48 +207,99 @@ def github_push(cli, out, name, topic, repo_arg="", visibility="private"):
         cli.ui_info("GitHub sign-in needed once - opening the browser flow...")
         subprocess.run(["gh", "auth", "login", "--web", "--git-protocol", "https"])
         login = github_login(cli)
-    owner, repo = _remote_owner(out)
-    if repo_arg:
-        owner, _, repo = repo_arg.partition("/")
-        repo = repo or repo_slug(name, topic)
-    elif not repo:
+    origin_url = _origin_url(out)
+    origin_owner, origin_repo = parse_github_remote(origin_url)
+    explicit_owner, explicit_repo = _parse_repo_arg(repo_arg, name, topic, login)
+    saved_owner, saved_repo = _parse_repo_arg(state_repo, name, topic, login)
+    if explicit_repo:
+        owner, repo = explicit_owner, explicit_repo
+    elif origin_repo:
+        owner, repo = origin_owner, origin_repo
+        cli.ui_info(f"Reusing existing GitHub repo {owner}/{repo} (this folder's origin).")
+    elif saved_repo:
+        owner, repo = saved_owner, saved_repo
+        cli.ui_info(f"Reusing GitHub repo {owner}/{repo} from the previous deploy.")
+    elif origin_url:
+        # A non-GitHub origin (self-hosted git): push there as-is.
+        owner = repo = ""
+        cli.ui_info(f"Reusing this folder's existing origin: {origin_url}")
+    else:
         owner, repo = login, repo_slug(name, topic)
-    if not owner:
+    if repo and not owner:
         cli.ui_warn("No GitHub account found. Install GitHub CLI (cli.github.com), "
                     "run `gh auth login`, then rerun - or pass --repo owner/name.")
         return ""
-    if login and owner.lower() != login.lower():
+    if repo and login and owner.lower() != login.lower():
         cli.ui_warn(f"GitHub account check: signed in as {login}, repo owner is {owner}.")
         sw = _run(["gh", "auth", "switch", "--user", owner], timeout=30)
         if sw.returncode == 0 and github_login(cli).lower() == owner.lower():
             cli.ui_ok(f"Switched GitHub account to {owner}.")
+            login = owner
         else:
-            cli.ui_warn(f"Sign in as {owner} (`gh auth login`) or pass --repo {login}/{repo}, then rerun.")
-            return ""
+            # Not fatal: the git credential may already be the right
+            # account even when gh is not. The push result decides.
+            cli.ui_warn(f"Could not switch gh to {owner}; trying the push anyway "
+                        f"(sign in as {owner} with `gh auth login` if it is denied).")
     # Identity for the commit (local to this folder only).
     if _run(["git", "config", "user.email"], cwd=out).returncode != 0:
         email = _out(_run(["gh", "api", "user", "--jq", ".email"], timeout=30)) \
-            or f"{owner}@users.noreply.github.com"
+            or f"{owner or 'odin'}@users.noreply.github.com"
         _run(["git", "config", "user.email", email], cwd=out)
-        _run(["git", "config", "user.name", owner], cwd=out)
+        _run(["git", "config", "user.name", owner or "Odin"], cwd=out)
     _run(["git", "add", "-A"], cwd=out, timeout=300)
+    if needs_lfs(out / "ai.odin"):
+        staged = _run(["git", "show", ":ai.odin"], cwd=out)
+        if staged.returncode == 0 and not _is_lfs_pointer(staged.stdout):
+            # Filters were not active when it was staged: re-stage so
+            # the clean filter turns the blob into an LFS pointer.
+            _run(["git", "rm", "--cached", "-q", "ai.odin"], cwd=out)
+            _run(["git", "add", ".gitattributes", "ai.odin"], cwd=out, timeout=300)
+            staged = _run(["git", "show", ":ai.odin"], cwd=out)
+            if not _is_lfs_pointer(staged.stdout):
+                cli.ui_warn("ai.odin is still not an LFS pointer after re-staging. "
+                            "Check `git lfs install` in the deploy folder, then rerun "
+                            "odin deploy online - pushing it raw would exceed GitHub's "
+                            "100 MB file limit.")
+                return ""
     if _run(["git", "diff", "--cached", "--quiet"], cwd=out).returncode != 0:
         _run(["git", "commit", "-m", f"Deploy {name} with Odin"], cwd=out, timeout=300)
-    url = f"https://github.com/{owner}/{repo}"
-    exists = _run(["gh", "repo", "view", f"{owner}/{repo}"], timeout=30).returncode == 0 \
-        if shutil.which("gh") else bool(_remote_owner(out)[1])
-    if not exists and shutil.which("gh"):
-        cli.ui_info(f"Creating GitHub repo {owner}/{repo} ({visibility})...")
-        r = _run(["gh", "repo", "create", f"{owner}/{repo}",
-                  f"--{visibility}", "--source", str(out), "--remote", "origin"],
-                 timeout=120)
-        if r.returncode != 0:
-            cli.ui_warn(f"Repo create failed: {(r.stderr or r.stdout).strip()[:200]}")
-            return ""
-    elif not _remote_owner(out)[1]:
-        _run(["git", "remote", "add", "origin", url + ".git"], cwd=out)
+    url = f"https://github.com/{owner}/{repo}" if repo else origin_url
+    if repo:
+        if not origin_url:
+            _set_origin(out, url + ".git")
+        elif explicit_repo and (origin_owner, origin_repo) != (owner, repo):
+            cli.ui_info(f"Pointing origin at {owner}/{repo} (--repo).")
+            _set_origin(out, url + ".git")
+        # Create only when missing, WITHOUT --source/--remote: origin
+        # is already handled above, and gh adding it again is exactly
+        # what failed with "Unable to add remote origin".
+        if shutil.which("gh"):
+            exists = _run(["gh", "repo", "view", f"{owner}/{repo}"],
+                          timeout=30).returncode == 0
+            if not exists:
+                cli.ui_info(f"Creating GitHub repo {owner}/{repo} ({visibility})...")
+                r = _run(["gh", "repo", "create", f"{owner}/{repo}",
+                          f"--{visibility}"], timeout=120)
+                if r.returncode != 0:
+                    err = (r.stderr or r.stdout).strip()[:200]
+                    if _run(["gh", "repo", "view", f"{owner}/{repo}"],
+                            timeout=30).returncode == 0:
+                        cli.ui_info(f"Repo {owner}/{repo} already exists - reusing it.")
+                    else:
+                        # Fallback, not abort: the repo may exist under
+                        # the git credential, or origin may already be
+                        # the connected deploy repo. Try the push.
+                        cli.ui_warn(f"Repo create failed: {err}")
+                        cli.ui_info("Trying to push to the existing origin anyway...")
+    if not _sync_with_remote(cli, out):
+        return ""
     cli.ui_info(f"Pushing to {url} (LFS upload can take a few minutes)...")
-    r = _run(["git", "push", "-u", "origin", "main"], cwd=out, timeout=1800)
+    r = _run(["git", "push", "-u", "origin", "HEAD:main"], cwd=out, timeout=1800)
+    if r.returncode != 0 and ("non-fast-forward" in (r.stderr or "")
+                              or "fetch first" in (r.stderr or "")):
+        if _sync_with_remote(cli, out):
+            r = _run(["git", "push", "-u", "origin", "HEAD:main"],
+                     cwd=out, timeout=1800)
     if r.returncode != 0:
         err = (r.stderr or r.stdout).strip()
         cli.ui_warn(f"Push failed: {err[-300:]}")
@@ -170,10 +307,13 @@ def github_push(cli, out, name, topic, repo_arg="", visibility="private"):
             cli.ui_note(f"Wrong saved account? Clear it, then rerun: "
                         f"cmdkey /delete:LegacyGeneric:target=git:https://github.com  (Windows) "
                         f"and sign in as {owner}.")
+        if "100" in err and "MB" in err:
+            cli.ui_note("A file exceeded GitHub's 100 MB limit. Git LFS must track "
+                        "*.odin (Odin sets this up automatically when git-lfs is "
+                        "installed - git-lfs.com), then rerun odin deploy online.")
         return ""
     cli.ui_ok(f"Pushed: {url}")
     return url
-
 
 def _http_json(method, url, token="", payload=None, timeout=30):
     data = json.dumps(payload).encode() if payload is not None else None
@@ -240,9 +380,12 @@ def provider_deploy(cli, provider, out, name, topic, repo_url, api_key):
                 return m.group(0)
             cli.ui_warn("Railway CLI deploy did not finish - check `railway status` in the folder.")
         else:
-            cli.ui_info("Railway: New Project -> Deploy from GitHub repo -> pick "
-                        f"{repo_url or 'the pushed repo'}, add variable ODIN_API_KEY, "
-                        "then Settings -> Networking -> Generate Domain.")
+            cli.ui_info("Railway: if a service is already connected to "
+                        f"{repo_url or 'the pushed repo'}, this push redeploys it "
+                        "automatically - do not create a new project. Otherwise: "
+                        "New Project -> Deploy from GitHub repo -> pick it, add "
+                        "variable ODIN_API_KEY, then Settings -> Networking -> "
+                        "Generate Domain.")
             _open("https://railway.app/new")
         return ""
     if provider == "fly":
@@ -339,8 +482,12 @@ def automate(cli, args, provider, out, name, topic, model):
     state.update({"provider": provider, "api_key": api_key, "topic": topic})
     repo_url = ""
     if not getattr(args, "skip_push", False):
+        # Explicit --repo wins; otherwise github_push reuses the
+        # folder's existing origin first (e.g. thor.odin.build already
+        # connected to Railway), then the repo saved last deploy.
         repo_url = github_push(cli, out, name, topic,
-                               repo_arg=getattr(args, "repo", "") or state.get("repo", "").replace("https://github.com/", ""),
+                               repo_arg=getattr(args, "repo", "") or "",
+                               state_repo=state.get("repo", ""),
                                visibility="public" if getattr(args, "public", False) else "private")
         if repo_url:
             state["repo"] = repo_url
