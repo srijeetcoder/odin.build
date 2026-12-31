@@ -1160,7 +1160,7 @@ def cmd_train_data(args):
     out = HOME / "topics" / topic / "train.jsonl"
     out.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     print(f"{C['green']}Wrote {len(rows)} training examples:{C['reset']} {out}")
-    print("Use this for LoRA fine-tuning on a GPU machine/Kaggle, then merge and convert to GGUF.")
+    print("Use this for LoRA fine-tuning on Google Colab, then merge and convert to GGUF.")
 
 def cmd_serve(args):
     cfg = load_config(); topic = cfg.get("topic", "general")
@@ -1213,7 +1213,7 @@ def main():
     t = sub.add_parser("train-data", help="generate LoRA training data from your documents"); t.add_argument("--topic"); t.add_argument("--limit", type=int, default=100); t.add_argument("--teacher", action="store_true", help="use Gemini/Groq key if set")
     fp = sub.add_parser("force", help="full AI + code self-debug with auto-fix"); fp.add_argument("--auto", action="store_true", help="auto-fix everything possible, including model download")
     f = sub.add_parser("fine-tune", help="expand training data for a topic/project path"); f.add_argument("path", nargs="?", default="")
-    fs = sub.add_parser("finetune-status", help="check Kaggle fine-tune, download adapter when done"); fs.add_argument("--wait", action="store_true")
+    fs = sub.add_parser("finetune-status", help="check Colab/Drive fine-tune, install the adapter when it downloads"); fs.add_argument("--wait", action="store_true")
     sub.add_parser("forget-keys", help="forget all API keys for this account")
     ex = sub.add_parser("export", help="export an AI to one shareable .odin file (no API keys, no base model)")
     ex.add_argument("topic", nargs="?", default=""); ex.add_argument("--out", default="")
@@ -1250,7 +1250,7 @@ def _dispatch(args):
     elif args.cmd == "train-data": cmd_train_data(args)
     elif args.cmd == "force": cmd_force(auto=args.auto)
     elif args.cmd == "fine-tune":
-        kaggle_finetune()
+        finetune_menu()
     elif args.cmd == "finetune-status":
         check_finetune(wait=args.wait)
     elif args.cmd == "forget-keys":
@@ -1431,7 +1431,7 @@ def menu_train():
     print("Fine-tune now? Odin runs it automatically on Colab GPU.\n  [38;5;220m[1m1.[0m Yes, automatic\n  [38;5;220m[1m2.[0m Later")
     ft = ask_input("Select 1-2 [Enter = later]: ").strip()
     if ft == "1":
-        kaggle_finetune()
+        finetune_menu()
 
 def ensure_llama():
     if not find_llama():
@@ -1543,7 +1543,7 @@ def show_help():
         "odin voice --gender female  prefer a female (or male) voice",
         "odin say \"hello\"        speak text aloud",
         "odin rag add file.pdf   add documents",
-        "odin fine-tune          automatic Colab/Kaggle LoRA fine-tuning",
+        "odin fine-tune          automatic Colab / Google Drive LoRA fine-tuning",
         "odin force --auto       full self-debug + auto-fix",
         "odin serve --host 0.0.0.0   API for phone/other devices",
         "odin system             system info + recommended model",
@@ -1586,7 +1586,7 @@ def list_ais():
         pick = ask_input("Select AI number to fine-tune [Enter = first]: ").strip()
         topic = pending[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(pending) else pending[0]
         cfg = load_config(); cfg["topic"] = topic; save_config(cfg)
-        kaggle_finetune()
+        finetune_menu()
 
 def google_signin():
     """Browser Google sign-in, local callback receives the ID token."""
@@ -1650,7 +1650,7 @@ def menu_account():
     email = account_email()
     logged = email and email != "guest@odin.local"
     print(f"\033[38;5;220m\033[1mAccount:\033[0m {email if logged else 'not signed in'}")
-    keys = [("teacher_key", "Teacher API key (Gemini/Groq)"), ("kaggle_token", "Kaggle token"), ("groq_key", "Groq API key"), ("openrouter_key", "OpenRouter API key")]
+    keys = [("teacher_key", "Teacher API key (Gemini/Groq)"), ("groq_key", "Groq API key"), ("openrouter_key", "OpenRouter API key")]
     saved = [(n, label) for n, label in keys if key_path(n).exists()]
     if saved:
         print("Saved API keys:")
@@ -1772,7 +1772,7 @@ def judge_report(topic, model_name):
 - Topic: {topic}
 - How it was made: system detected -> compatible model selected -> topic knowledge generated/fetched automatically -> RAG index built ({proj.get('chunks', 0)} chunks) -> training data generated ({proj.get('train_examples', 0)} examples) -> automatic test run
 - Knowledge source: auto-generated/fetched topic document stored in knowledge.md, answers grounded in RAG chunks with sources
-- Training data: train.jsonl, ready for LoRA fine-tuning on Colab/Kaggle GPU
+- Training data: train.jsonl, ready for LoRA fine-tuning on a Google Colab GPU (notebook + data via Google Drive)
 - Automatic test: {passed}/{len(tests)} sample questions passed keyword check
 - Latency: first token depends on laptop; weak i3 roughly 0.5-2 s with RAG context, full answer seconds
 - Privacy: documents and model stay on this laptop
@@ -1803,7 +1803,7 @@ from peft import LoraConfig
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from trl import SFTConfig, SFTTrainer
 BASE = "Qwen/Qwen3-4B-Instruct-2507"
-files = glob.glob("/kaggle/input/**/*.jsonl", recursive=True)
+files = ["train.jsonl"]
 print("Dataset files:", files)
 rows = [json.loads(l) for l in open(files[0]) if l.strip()]
 print("Examples:", len(rows))
@@ -1813,11 +1813,11 @@ def fmt(r):
     return {"text": tok.apply_chat_template(msgs, tokenize=False)}
 ds = Dataset.from_list([fmt(r) for r in rows])
 model = AutoModelForCausalLM.from_pretrained(BASE, quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16), device_map="auto")
-trainer = SFTTrainer(model=model, train_dataset=ds, peft_config=LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"], task_type="CAUSAL_LM"), args=SFTConfig(output_dir="/kaggle/working/odin-adapter", per_device_train_batch_size=2, gradient_accumulation_steps=8, num_train_epochs=EPOCHS_PLACEHOLDER, learning_rate=2e-4, logging_steps=10, save_strategy="epoch", fp16=True, report_to=[]))
+trainer = SFTTrainer(model=model, train_dataset=ds, peft_config=LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"], task_type="CAUSAL_LM"), args=SFTConfig(output_dir="odin-adapter", per_device_train_batch_size=2, gradient_accumulation_steps=8, num_train_epochs=EPOCHS_PLACEHOLDER, learning_rate=2e-4, logging_steps=10, save_strategy="epoch", fp16=True, report_to=[]))
 trainer.train()
-trainer.save_model("/kaggle/working/odin-adapter")
-tok.save_pretrained("/kaggle/working/odin-adapter")
-print("Saved Odin adapter to /kaggle/working/odin-adapter")
+trainer.save_model("odin-adapter")
+tok.save_pretrained("odin-adapter")
+print("Saved Odin adapter to odin-adapter")
 """
 def quality_rows(topic, limit):
     rows = []
@@ -1840,8 +1840,9 @@ def quality_rows(topic, limit):
     return rows[:limit]
 
 
-def colab_finetune(topic, limit, epochs):
+def colab_finetune(topic, limit, epochs, mode="auto"):
     import zipfile, webbrowser
+    _save_job(topic, "drive" if mode == "drive" else "colab", "running")
     auto_build(topic)
     folder = HOME / "topics" / topic
     print("Generating unique quality training examples...")
@@ -1854,9 +1855,7 @@ def colab_finetune(topic, limit, epochs):
     data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
     script = TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs))
     script = "from google.colab import drive; drive.mount('/content/drive')\nimport shutil, glob; hits = glob.glob('/content/drive/MyDrive/train.jsonl'); shutil.copy(hits[0], 'train.jsonl') if hits else None\n" + script
-    script = script.replace('glob.glob("/kaggle/input/**/*.jsonl", recursive=True)', '["train.jsonl"]')
-    script = script.replace("/kaggle/working/odin-adapter", "odin-adapter")
-    script += "\nimport shutil; shutil.make_archive('odin-adapter', 'zip', 'odin-adapter')\nfrom google.colab import files; files.download('odin-adapter.zip')\n"
+    script += "\nimport shutil, os; shutil.make_archive('odin-adapter', 'zip', 'odin-adapter')\ntry:\n    os.path.isdir('/content/drive/MyDrive') and shutil.copy('odin-adapter.zip', '/content/drive/MyDrive/odin-adapter.zip')\nexcept Exception:\n    pass\nfrom google.colab import files; files.download('odin-adapter.zip')\n"
     nb = {"cells": [
         {"cell_type": "markdown", "metadata": {}, "source": ["# Odin fine-tuning\n", "1. Runtime menu, Change runtime type, choose T4 GPU.\n", "2. Upload train.jsonl using the folder icon on the left.\n", "3. Run the cell below. The adapter zip downloads automatically when done."]},
         {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": script.splitlines(True)}],
@@ -1873,38 +1872,40 @@ def colab_finetune(topic, limit, epochs):
     auto_script = auto_script.replace("from google.colab import files; files.download('odin-adapter.zip')", "print('ODIN_ADAPTER_READY')")
     if "make_archive" not in auto_script: auto_script += "\nimport shutil; shutil.make_archive('odin-adapter', 'zip', 'odin-adapter')\n"
     script_file.write_text(auto_script.encode("ascii", "backslashreplace").decode("ascii"), encoding="ascii")
-    if not shutil.which("colab"):
-        print("Installing Colab CLI for automatic fine-tuning...")
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
-    if shutil.which("colab"):
-        print("Starting automatic Colab fine-tuning on T4 GPU. This runs by itself.")
-        session = f"odin-{topic}"[:30]
-        subprocess.run(["colab", "stop", "-s", session])
-        r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
-        if r.returncode != 0:
-            print("Colab busy, retrying once...")
-            subprocess.run(["colab", "stop"])
-            r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
-        if r.returncode == 0:
-            r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script_file)])
-        if r.returncode == 0:
-            dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
-            zip_path = dest / "odin-adapter.zip"
-            try:
-                subprocess.run(["colab", "download", "-s", session, "odin-adapter.zip", str(zip_path)])
-            finally:
-                subprocess.run(["colab", "stop", "-s", session])  # always free the GPU session
-            if zip_path.exists() and zip_path.stat().st_size > 1024:
-                proj_file = HOME / "topics" / topic / "project.json"
-                proj = load_json(proj_file, {})
-                proj["finetuned"] = True; proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
-                print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest}")
-                print("Note: merge the adapter into the base model and convert to GGUF to replace the local model - not automated yet.")
-                return
-            print("Colab training ran but the adapter zip did not download. Not marking as fine-tuned; try again or use the notebook below.")
-        else:
+    if mode != "drive":
+        if not shutil.which("colab"):
+            print("Installing Colab CLI for automatic fine-tuning...")
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
+        if shutil.which("colab"):
+            print("Starting automatic Colab fine-tuning on T4 GPU. This runs by itself.")
+            session = f"odin-{topic}"[:30]
             subprocess.run(["colab", "stop", "-s", session])
-        print("Automatic Colab run failed, falling back to browser notebook.")
+            r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
+            if r.returncode != 0:
+                print("Colab busy, retrying once...")
+                subprocess.run(["colab", "stop"])
+                r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
+            if r.returncode == 0:
+                r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script_file)])
+            if r.returncode == 0:
+                dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
+                zip_path = dest / "odin-adapter.zip"
+                try:
+                    subprocess.run(["colab", "download", "-s", session, "odin-adapter.zip", str(zip_path)])
+                finally:
+                    subprocess.run(["colab", "stop", "-s", session])  # always free the GPU session
+                if zip_path.exists() and zip_path.stat().st_size > 1024:
+                    proj_file = HOME / "topics" / topic / "project.json"
+                    proj = load_json(proj_file, {})
+                    proj["finetuned"] = True; proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+                    _clear_job()
+                    print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest}")
+                    print("Note: merge the adapter into the base model and convert to GGUF to replace the local model - not automated yet.")
+                    return
+                print("Colab training ran but the adapter zip did not download. Not marking as fine-tuned; try again or use the notebook below.")
+            else:
+                subprocess.run(["colab", "stop", "-s", session])
+            print("Automatic Colab run failed, falling back to browser notebook.")
     acct = {}
     try: acct = json.loads((HOME / "account.json").read_text(encoding="utf-8", errors="ignore"))
     except Exception: pass
@@ -1921,17 +1922,24 @@ def colab_finetune(topic, limit, epochs):
         try:
             upload(data, "application/json")
             nb_id = upload(nb_file, "application/vnd.google.colaboratory")
+            _save_job(topic, "drive", "running", notebook_url=f"https://colab.research.google.com/drive/{nb_id}")
             print("Uploaded to your Google Drive. Opening Colab, just press Run All.")
+            print("Track it any time in menu option 6 (Ongoing jobs). When training ends,")
+            print("odin-adapter.zip downloads to your Downloads folder and is also saved")
+            print("to your Drive; Odin installs it automatically on the next launch.")
             webbrowser.open(f"https://colab.research.google.com/drive/{nb_id}")
             return
         except Exception as e:
             print(f"Drive upload failed ({e}). Sign in again from Account to grant Drive access.")
+    _save_job(topic, "drive" if mode == "drive" else "colab", "waiting")
     print("Opening Google Colab. Upload the notebook, choose T4 GPU, upload train.jsonl, run all.")
+    print("Sign in with Google from Account first if you want Odin to upload it to Drive for you.")
     webbrowser.open("https://colab.research.google.com/")
 
 
-def kaggle_finetune():
-    import getpass, stat
+def finetune_menu():
+    """Fine-tuning runs on Google Colab (automatic) or via Google Drive
+    (notebook uploaded to Drive, opened in Colab). Nothing else."""
     cfg = load_config(); topic = cfg.get("topic", "general")
     print(f"{C['b']}Automatic fine-tuning{C['reset']} for topic: {topic}")
     print("  [38;5;220m[1m1.[0m Small   ~30 min   200 examples, 1 epoch   quick test")
@@ -1940,53 +1948,19 @@ def kaggle_finetune():
     choice = ask_input("Select 1-3 [Enter = 2]: ").strip() or "2"
     sizes = {"1": (200, 1), "2": (1000, 2), "3": (3000, 3)}
     limit, epochs = sizes.get(choice, sizes["2"])
-    print("Where should fine-tuning run?")
-    print("  \033[38;5;220m\033[1m1.\033[0m Google Colab (recommended, uses your Google account, no phone verification)")
-    print("  \033[38;5;220m\033[1m2.\033[0m Kaggle (needs phone verification for GPU)")
-    backend = ask_input("Select 1-2 [Enter = 1]: ").strip() or "1"
-    if backend == "1":
-        colab_finetune(topic, limit, epochs); return
-    username = ask_input("Kaggle username: ").strip()
-    token_file = key_path("kaggle_token")
-    if token_file.exists():
-        token = token_file.read_text(encoding="utf-8", errors="ignore").strip(); print("Using saved Kaggle token.")
-    else:
-        token = getpass.getpass("Kaggle API token (hidden, saved locally only): ").strip()
-        HOME.mkdir(parents=True, exist_ok=True); token_file.write_text(token, encoding="utf-8")
-        try: token_file.chmod(stat.S_IRUSR | stat.S_IWUSR)
-        except Exception: pass
-    # expand training data to chosen size
-    auto_build(topic)
-    folder = HOME / "topics" / topic
-    rows = [json.loads(l) for l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
-    while len(rows) < limit and rows:
-        rows += rows[:limit - len(rows)]
-    rows = rows[:limit]
-    ds = HOME / "kaggle" / "data"; ds.mkdir(parents=True, exist_ok=True)
-    (ds / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    (ds / "dataset-metadata.json").write_text(json.dumps({"title": f"Odin {topic} training", "id": f"{username}/odin-{topic}-training", "licenses": [{"name": "CC0-1.0"}]}, indent=2))
-    kern = HOME / "kaggle" / "kernel"; kern.mkdir(parents=True, exist_ok=True)
-    (kern / "kernel-metadata.json").write_text(json.dumps({"id": f"{username}/odin-{topic}-finetune", "title": f"Odin {topic} finetune", "code_file": "train.py", "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True, "dataset_sources": [f"{username}/odin-{topic}-training"]}, indent=2))
-    (kern / "train.py").write_text(TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs)))
-    env = dict(os.environ); env["KAGGLE_API_TOKEN"] = token
-    def run(cmd):
-        print(">", " ".join(cmd))
-        return subprocess.run(cmd, env=env, text=True, capture_output=True)
-    if not shutil.which("kaggle"):
-        print("Installing kaggle CLI..."); subprocess.run([sys.executable, "-m", "pip", "install", "-q", "kaggle"])
-    r = run(["kaggle", "datasets", "create", "-p", str(ds), "-r", "zip"])
-    if r.returncode != 0:
-        r = run(["kaggle", "datasets", "version", "-p", str(ds), "-m", "Odin training update", "-r", "zip"])
-    print((r.stdout + r.stderr)[-500:])
-    r = run(["kaggle", "kernels", "push", "-p", str(kern)])
-    print((r.stdout + r.stderr)[-500:])
-    if r.returncode == 0:
-        print(f"{C['green']}Fine-tuning started on Kaggle.{C['reset']} Estimated time for option {choice}: see menu above.")
-        print(f"Check progress: https://www.kaggle.com/code/{username}/odin-{topic}-finetune")
-        (HOME / "finetune_job.json").write_text(json.dumps({"username": username, "topic": topic, "kernel": f"{username}/odin-{topic}-finetune"}), encoding="utf-8")
-        print("Odin will tell you when it finishes. Run: odin finetune-status --wait")
-    else:
-        print("Kaggle push failed. Check username, token, and phone verification on Kaggle.")
+    while True:
+        print("Where should fine-tuning run?")
+        print("  [38;5;220m[1m1.[0m Google Colab, fully automatic (recommended, T4 GPU, adapter downloads itself)")
+        print("  [38;5;220m[1m2.[0m Google Drive notebook (uploaded to your Drive, opens in Colab, press Run All)")
+        print("  [38;5;220m[1m3.[0m Back")
+        backend = ask_input("Select 1-3 [Enter = 1]: ").strip() or "1"
+        if backend == "1":
+            colab_finetune(topic, limit, epochs, mode="auto"); return
+        if backend == "2":
+            colab_finetune(topic, limit, epochs, mode="drive"); return
+        if backend == "3":
+            return
+        print("Please choose 1, 2 or 3.")
 
 
 def how_ai_made():
@@ -2027,70 +2001,137 @@ def how_ai_made():
     print("  \033[38;5;220m\033[1mYOUR AI\033[0m  running locally, no API key needed to answer")
     ask_input("\nPress Enter to return: ")
 
+# --- Fine-tune job tracking (Google Colab / Google Drive only) ---
+def _job_file():
+    return HOME / "finetune_job.json"
+
+def _is_legacy_job(job):
+    """A job saved by the old removed backend: it has a kernel/username
+    instead of a Colab/Drive backend. Such jobs are stale and deleted."""
+    if not isinstance(job, dict) or not job:
+        return True
+    return bool(job.get("kernel") or job.get("username")
+                or str(job.get("backend", "")).lower() not in ("colab", "drive"))
+
+def _purge_legacy_job(announce=True):
+    f = _job_file()
+    if not f.exists():
+        return False
+    if not _is_legacy_job(load_json(f, {})):
+        return False
+    try: f.unlink()
+    except OSError: pass
+    if announce:
+        print(f"{C['green']}Removed a stale fine-tune job from the old backend.{C['reset']}")
+        print("Odin fine-tunes on Google Colab and Google Drive only now.")
+    return True
+
+def _save_job(topic, backend, status, **extra):
+    HOME.mkdir(parents=True, exist_ok=True)
+    job = {"backend": backend, "topic": topic, "status": status,
+           "updated": time.strftime("%Y-%m-%d %H:%M:%S")}
+    job.update(extra)
+    _job_file().write_text(json.dumps(job, indent=2), encoding="utf-8")
+    return job
+
+def _clear_job():
+    try: _job_file().unlink()
+    except OSError: pass
+
+def _backend_label(job):
+    return "Google Drive (notebook in Colab)" if job.get("backend") == "drive" else "Google Colab (automatic)"
+
+def _fetch_adapter_zip(topic):
+    """Install odin-adapter.zip from Downloads/~/.odin if it has landed."""
+    if not topic:
+        return 0
+    for cand in (Path.home() / "Downloads" / "odin-adapter.zip", HOME / "odin-adapter.zip",
+                 HOME / "topics" / topic / "adapter" / "odin-adapter.zip"):
+        if cand.is_file():
+            n = _install_adapter_zip(cand, topic)
+            if n:
+                keep = HOME / "topics" / topic / "adapter" / "odin-adapter.zip"
+                if cand.resolve() != keep.resolve():
+                    keep.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(cand), str(keep))
+                return n
+    return 0
+
 def ongoing_jobs():
-    job_file = HOME / "finetune_job.json"
-    if not job_file.exists():
-        cfg = load_config(); topic = cfg.get("topic", "")
-        print("No tracked job on this PC. If a fine-tune is already running on Kaggle, enter its details once:")
-        username = ask_input("Kaggle username: ").strip()
-        topic = ask_input(f"Topic [{topic}]: ").strip() or topic
-        if username and topic:
-            job_file.write_text(json.dumps({"username": username, "topic": topic, "kernel": f"{username}/odin-{topic}-finetune"}), encoding="utf-8")
-    if job_file.exists():
-        job = load_json(job_file, {})
-        print(f"\033[38;5;220m\033[1mOngoing job:\033[0m {job.get('topic', 'unknown')} on Kaggle account {job.get('username', 'unknown')}")
-        print(f"Progress: https://www.kaggle.com/code/{job.get('kernel', '')}")
-        print("  \033[38;5;220m\033[1m1.\033[0m Check now\n  \033[38;5;220m\033[1m2.\033[0m Wait here until done (auto-download adapter)\n  \033[38;5;220m\033[1m3.\033[0m Back")
-        pick = ask_input("Select 1-3 [Enter = 1]: ").strip()
-        if pick == "2": check_finetune(wait=True)
-        elif pick != "3": check_finetune()
+    _purge_legacy_job()
+    job = load_json(_job_file(), {}) if _job_file().exists() else {}
+    if not job:
+        print("[38;5;220m[1mOngoing jobs:[0m none.")
+        print("Fine-tuning runs on Google Colab (automatic) or through a Google Drive")
+        print("notebook opened in Colab. Start one from My AIs (option 4) or: odin fine-tune")
+        return
+    print(f"[38;5;220m[1mOngoing job:[0m {job.get('topic', 'unknown')} on {_backend_label(job)}")
+    print(f"Status: {job.get('status', 'running')}   Last update: {job.get('updated', 'unknown')}")
+    if job.get("notebook_url"):
+        print(f"Notebook: {job['notebook_url']}")
+    print("When training ends, odin-adapter.zip lands in your Downloads folder")
+    print("(Drive runs also save it to your Drive) and Odin installs it automatically.")
+    print("  [38;5;220m[1m1.[0m Check for the finished adapter now")
+    print("  [38;5;220m[1m2.[0m Wait here until the adapter downloads")
+    print("  [38;5;220m[1m3.[0m Clear this job (training cancelled or already done)")
+    print("  [38;5;220m[1m4.[0m Back")
+    pick = ask_input("Select 1-4 [Enter = 1]: ").strip() or "1"
+    if pick == "2":
+        check_finetune(wait=True)
+    elif pick == "3":
+        _clear_job(); print("Job cleared. Your AI and its data are untouched.")
+    elif pick == "1":
+        check_finetune()
 
-
-def check_finetune(wait=False):
-    job_file = HOME / "finetune_job.json"
-    if not job_file.exists():
-        print("No fine-tune job tracked yet."); return
-    job = load_json(job_file, {})
-    if not job.get("kernel"):
-        print("Tracked job file is unreadable. Start fine-tuning again from My AIs."); return
-    if not shutil.which("kaggle"):
-        print("Kaggle CLI is not installed yet, so status cannot be checked here.")
-        print(f"Check progress in the browser: https://www.kaggle.com/code/{job.get('kernel', '')}"); return
-    token_file = key_path("kaggle_token")
-    env = dict(os.environ)
-    if token_file.exists(): env["KAGGLE_API_TOKEN"] = token_file.read_text(encoding="utf-8", errors="ignore").strip()
+def check_finetune(wait=False, quiet=False):
+    """Colab/Drive status: the job is done when odin-adapter.zip reaches
+    Downloads (or the adapter is already installed). No other backend."""
+    _purge_legacy_job(announce=not quiet)
+    job = load_json(_job_file(), {}) if _job_file().exists() else {}
+    topic = job.get("topic") or load_config().get("topic", "")
+    if topic and (HOME / "topics" / topic / "adapter" / "adapter_config.json").exists() and not wait:
+        if job:
+            _clear_job()
+            if not quiet:
+                print(f"{C['green']}Fine-tuning already finished:{C['reset']} adapter for '{topic}' is on this PC.")
+                print("Merging it into the base model is still pending. Test with menu option 3.")
+        return True
+    if not job and not wait:
+        if _fetch_adapter_zip(topic):
+            print(f"Fine-tuning finished. Adapter for '{topic}' installed. Test it with menu option 3.")
+            return True
+        if not quiet:
+            print("No fine-tune job tracked. Fine-tuning runs on Google Colab / Google Drive;")
+            print("start one from My AIs (option 4) or: odin fine-tune")
+        return False
+    poll = max(1, int(os.getenv("ODIN_JOB_POLL_SECONDS", "15") or 15))
+    announced = False
     while True:
-        try:
-            r = subprocess.run(["kaggle", "kernels", "status", job["kernel"]], env=env, text=True, capture_output=True, timeout=30)
-        except (subprocess.TimeoutExpired, OSError):
-            print("Could not reach Kaggle (offline?). Your job is safe - Odin will fetch the adapter automatically next launch.")
-            return
-        out = (r.stdout + r.stderr).strip(); print(out[-500:])
-        low = out.lower()
-        if "complete" in low:
-            topic = job.get("topic") or load_config().get("topic", "general")
-            dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
-            try:
-                subprocess.run(["kaggle", "kernels", "output", job["kernel"], "-p", str(dest)], env=env, timeout=600)
-            except (subprocess.TimeoutExpired, OSError):
-                print("Adapter download did not finish (offline?). Odin will retry automatically next launch."); return
-            if not any(dest.iterdir()):
-                print("Kaggle says complete but no adapter files downloaded. Not marking as fine-tuned; check the kernel output page.")
-                print(f"Logs: https://www.kaggle.com/code/{job['kernel']}"); return
-            proj_file = HOME / "topics" / topic / "project.json"
-            proj = load_json(proj_file, {})
-            proj["finetuned"] = True; proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
-            print(f"\aFine-tuning finished. Adapter downloaded to {dest}. Test it with menu option 3.")
-            job_file.unlink(); return
-        if "error" in low or "cancel" in low:
-            print("Fine-tuning failed on Kaggle.")
-            print("Most common cause: phone verification pending, so GPU and internet stay off.")
-            print("Fix: Kaggle Settings, verify phone, then run option 4 and fine-tune again.")
-            print(f"Logs: https://www.kaggle.com/code/{job.get('kernel', '')}")
-            return
+        n = _fetch_adapter_zip(topic)
+        if n:
+            _clear_job()
+            print(f"Fine-tuning finished. Adapter for '{topic}' installed ({n} files). Test it with menu option 3.")
+            print("Note: merging the adapter into the base model is still pending.")
+            return True
         if not wait:
-            print("Still running. Run odin finetune-status --wait to wait and auto-download."); return
-        print("Still training, checking again in 60 seconds..."); time.sleep(60)
+            if quiet:
+                print(f"{C['dim']}Fine-tune job tracked ({_backend_label(job)}). Option 6 shows its status.{C['reset']}")
+            else:
+                print(f"Still {job.get('status', 'running')} on {_backend_label(job)} - no adapter in Downloads yet.")
+                if job.get("backend") == "drive":
+                    print("Open the notebook from your Drive, press Run All, and let odin-adapter.zip download.")
+                else:
+                    print("The automatic Colab run finishes in the terminal that started it.")
+                print("Odin installs the adapter automatically on the next launch, or check here again.")
+            return False
+        if not announced:
+            print("Waiting for odin-adapter.zip in Downloads... (Ctrl+C stops waiting, job stays tracked)")
+            announced = True
+        try:
+            time.sleep(poll)
+        except KeyboardInterrupt:
+            print("\nStopped waiting. The job is still tracked in option 6.")
+            return False
 
 
 # --- Export / import one .odin AI file + launch auto-fetch ---
@@ -2226,7 +2267,7 @@ def import_ai(path, force=False):
     return topic
 
 def _install_adapter_zip(zpath, topic):
-    """Extract a Colab/Kaggle adapter zip into the topic, mark fetched.
+    """Extract a Colab adapter zip into the topic, mark fetched.
     Returns file count, or 0 if the zip holds no adapter."""
     import zipfile
     try:
@@ -2255,10 +2296,11 @@ def _install_adapter_zip(zpath, topic):
 def auto_fetch_on_launch():
     """On every launch, fetch a finished fine-tune without being asked.
     Offline-first: an odin-adapter.zip the browser downloaded from Colab
-    (Downloads folder) is picked up with no internet at all. A tracked
-    Kaggle job is checked next; offline or slow network never blocks or
-    crashes the menu - it simply retries on the next launch."""
+    (Downloads folder) is picked up with no internet at all. A stale job
+    from the old removed backend is deleted; a tracked Colab/Drive job is
+    checked next. Offline never blocks or crashes the menu."""
     try:
+        _purge_legacy_job()
         cfg = load_config()
         job = load_json(HOME / "finetune_job.json", {})
         topics = [d.name for d in (HOME / "topics").iterdir() if d.is_dir()] if (HOME / "topics").exists() else []
@@ -2279,8 +2321,7 @@ def auto_fetch_on_launch():
                         print("  Adapter is on this PC; merging it into the base model is still pending.")
                         break
         if (HOME / "finetune_job.json").exists():
-            print("Fine-tune job tracked. Checking if it finished...")
-            check_finetune()
+            check_finetune(quiet=True)
     except Exception as e:
         print(f"{C['dim']}Auto-fetch skipped this launch ({str(e)[:80]}). Odin will retry next time.{C['reset']}")
 
@@ -2312,7 +2353,7 @@ def cmd_force(auto=False):
             if shutil.which(cmd[0]):
                 subprocess.run(cmd); break
     check("llama.cpp available (generated answers)", bool(find_llama()), fix_llama if auto else None)
-    check("Kaggle token saved (fine-tuning)", (key_path("kaggle_token")).exists())
+    check("Google account signed in (Colab/Drive fine-tuning)", bool(account_email()) and account_email() != "guest@odin.local")
     check("Teacher API key set (optional)", bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY")))
     # code self-check
     try:

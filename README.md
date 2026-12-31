@@ -41,7 +41,7 @@ odin --help             # all commands
 odin system             # system info + recommended model
 odin ask "question"     # ask your local AI
 odin rag add notes.pdf  # add documents to your topic
-odin fine-tune          # automatic Kaggle GPU fine-tuning
+odin fine-tune          # automatic Colab / Google Drive GPU fine-tuning
 odin force --auto       # self-debug and auto-fix
 odin forget-keys        # forget all API keys for this account
 odin export [topic]     # save your AI as one shareable .odin file (no API keys inside)
@@ -97,7 +97,7 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
 
 ## Automatic fine-tuning
 
-`odin fine-tune` asks only for your Kaggle username and token, then uploads the dataset and starts QLoRA training on Kaggle GPU by itself. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in.
+`odin fine-tune` runs QLoRA training on Google only — no other backend, no extra account or token. Pick **Google Colab (automatic)** and Odin provisions a T4 GPU, trains, and downloads the adapter by itself, or **Google Drive notebook** and Odin uploads the notebook + training data to your Drive and opens it in Colab for one Run All click. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in. Menu option **6. Ongoing jobs** tracks the Colab/Drive job; when `odin-adapter.zip` reaches your Downloads folder (Drive runs also save it to Drive), Odin installs it automatically on the next launch.
 
 ## Frontend integration
 
