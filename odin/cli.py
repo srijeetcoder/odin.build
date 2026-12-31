@@ -658,7 +658,7 @@ def ask(topic, question, voice=False, brief=False, fast=False):
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
     if q in {"hi", "hello", "hey", "hii", "hiii", "namaste", "yo", "hello odin", "hi odin", "good morning", "good afternoon", "good evening", "hello how are you", "hi how are you", "how are you"}:
         return ("Hello! I am Odin, running locally on this PC. Ask me anything." if topic in {"general","default",""} else f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}.")
-    if any(p in q for p in ("dar lag", "daar lag", "darr lag", "exam ke liye dar", "exam se dar", "nervous about", "exam fear", "exam ka tension", "exam ki tension", "bahut tension", "panic ho", "ghabra")):
+    if any(p in q for p in ("dar lag", "daar lag", "darr lag", "exam ke liye dar", "exam se dar", "nervous about", "exam fear", "exam ka tension", "exam ki tension", "bahut tension", "panic ho", "ghabra", "quite afraid", "very afraid", "i am afraid", "afraid for my", "afraid of the exam", "scared of my", "scared for my")):
         if any(w in q for w in ("mujhe", "lag", "hai", "ke liye", "bahut", "mera")):
             return ("Dar lagna normal hai, iska matlab hai tumhe exam ki parwah hai. Abhi bas ek chhota step lo: "
                     "sabse easy chapter kholo, 25 minute padho, phir 5 minute break. Aaj sirf revision aur PYQ practice karo, "
@@ -1431,17 +1431,101 @@ def normalize_voice_question(q):
                          (r"(?i)\bpy queue\b", "PYQ"), (r"(?i)\bpie queue\b", "PYQ"),
                          (r"(?i)\bwhats\b", "what is"), (r"(?i)\bhows\b", "how is")):
         q = re.sub(heard, meant, q)
+    # Context-aware mis-hearing fixes (Indian-English dictation garbles these
+    # constantly). Only inside exam/feelings context, never blindly.
+    fixes = (
+        # "I am quite afraid for my upcoming board exam" was heard as
+        # "I am quite and food for 90 upcoming board exam".
+        (r"(?i)\bquite\s+(?:and|in|a|of|an)\s+food\b", "quite afraid"),
+        (r"(?i)\bfood\s+for\s+(?:90|ninety)\s+(?=upcoming|board|exam)", "afraid for my "),
+        (r"(?i)\bafraid\s+for\s+(?:90|ninety)\s+(?=upcoming|board|exam)", "afraid for my "),
+        (r"(?i)\bfor\s+(?:90|ninety)\s+(?=upcoming\s+(?:board\s+)?exam)", "for my "),
+        (r"(?i)\b(?:a\s+frayed|a\s+freight|of\s+raid|a\s+frade)\b(?=\s+(?:for|of|about)\b)", "afraid"),
+        (r"(?i)\bquite\s+a\s+scared\b", "quite scared"),
+        (r"(?i)\bup\s+coming\b", "upcoming"),
+        (r"(?i)\b(?:bored|both|board's)\s+exam\b", "board exam"),
+        (r"(?i)\bexam\s+ke\s+liye\s+(?:daar|darr)\b", "exam ke liye dar"),
+        (r"(?i)\bvoice\s+over\s+view\b", "voice overview"),
+        (r"(?i)\bfine\s+tuning\b", "fine-tuning"),
+    )
+    for heard, meant in fixes:
+        q = re.sub(heard, meant, q)
+    q = re.sub(r"(?i)\b(very|so|really)\s+(?:and|in|a|of)\s+food\b(?=.*\bexam\b)",
+               r"\1 afraid", q)
     return q.strip(" ,") or "hello"
+
+def _voice_garble_score(text):
+    """How garbled a heard sentence looks: odd digits / food-for style errors."""
+    t = " " + str(text).lower() + " "
+    score = 0
+    if re.search(r"\b(?:and|in|a|of) food\b", t): score += 3
+    if re.search(r"\bfor (?:90|ninety) (?:upcoming|board|exam)\b", t): score += 3
+    if re.search(r"\b\d+\b", t) and not re.search(
+            r"\b(?:percent|plus|minus|times|divided|square|root|factorial|class|marks?)\b", t):
+        score += 1
+    return score
+
+def _pick_heard_alternate(candidates):
+    """candidates: [(text, confidence)]. Correct each, prefer the one with
+    domain words and no garble, so a good alternate beats a bad top result."""
+    domain = ("afraid", "exam", "board", "pyq", "physics", "voice overview",
+              "detailed overview", "fine-tuning", "bloom")
+    best, best_score = "", -1e9
+    for text, conf in candidates:
+        if not str(text).strip():
+            continue
+        fixed = normalize_voice_question(text)
+        score = float(conf or 0) * 2
+        score += sum(1.5 for w in domain if w in fixed.lower())
+        score -= 3 * _voice_garble_score(text)
+        if score > best_score:
+            best, best_score = fixed, score
+    return best
+
+def _has_recorder():
+    return bool(shutil.which("arecord") or shutil.which("ffmpeg")
+                or shutil.which("sox") or shutil.which("rec"))
 
 def _stt_engine():
     if os.getenv("ODIN_STT_CMD"):
         return "custom (ODIN_STT_CMD)"
+    pref = os.getenv("ODIN_STT_ENGINE", "").strip().lower()
+    # A local whisper/vosk hears Indian English and Hinglish far better than
+    # the old Windows dictation grammar, so prefer it when it can record.
+    # Force the old engine any time with ODIN_STT_ENGINE=windows.
+    if pref != "windows" and _has_recorder():
+        if shutil.which("whisper-cli") and os.getenv("ODIN_WHISPER_MODEL"):
+            return "local whisper.cpp (offline, en-IN friendly)"
+        if shutil.which("whisper"):
+            return "local whisper (offline, en-IN friendly)"
+        if shutil.which("vosk-transcriber"):
+            return "local vosk (offline)"
     if platform.system() == "Windows" and shutil.which("powershell"):
-        return "Windows built-in dictation (offline)"
-    if shutil.which("whisper") or shutil.which("whisper-cli") or shutil.which("vosk-transcriber"):
-        if shutil.which("arecord") or shutil.which("ffmpeg") or shutil.which("sox") or shutil.which("rec"):
-            return "local whisper/vosk (offline)"
+        return "Windows built-in dictation (offline, en-IN)"
     return None
+
+def _windows_mic_devices():
+    """Real DirectShow microphone names from ffmpeg, common names as fallback."""
+    names = []
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-list_devices", "true",
+                              "-f", "dshow", "-i", "dummy"],
+                             capture_output=True, text=True, timeout=20)
+        audio = False
+        for line in (out.stderr or "").splitlines():
+            if "DirectShow audio devices" in line:
+                audio = True; continue
+            if "DirectShow video devices" in line:
+                audio = False; continue
+            m = re.search(r'"([^"]+)"', line)
+            if audio and m and "Alternative name" not in line:
+                names.append(m.group(1))
+    except Exception:
+        pass
+    for fallback in ("Microphone", "Microphone Array"):
+        if fallback not in names:
+            names.append(fallback)
+    return names
 
 def _record_wav(seconds):
     """Record mic audio to a temp wav with whatever recorder exists."""
@@ -1452,7 +1536,12 @@ def _record_wav(seconds):
         cmds.append(["arecord", "-q", "-d", str(seconds), "-f", "S16_LE", "-r", "16000", "-c", "1", path])
     if shutil.which("rec"):
         cmds.append(["rec", "-q", "-r", "16000", "-c", "1", path, "trim", "0", str(seconds)])
-    if shutil.which("ffmpeg"):
+    if shutil.which("ffmpeg") and platform.system() == "Windows":
+        for dev in _windows_mic_devices():
+            cmds.append(["ffmpeg", "-y", "-loglevel", "error", "-f", "dshow",
+                         "-i", f"audio={dev}", "-t", str(seconds),
+                         "-ar", "16000", "-ac", "1", path])
+    elif shutil.which("ffmpeg"):
         src = ":0" if platform.system() == "Darwin" else "default"
         fmt = "avfoundation" if platform.system() == "Darwin" else "pulse"
         cmds.append(["ffmpeg", "-y", "-loglevel", "error", "-f", fmt, "-i", src,
@@ -1468,58 +1557,153 @@ def _record_wav(seconds):
     except Exception: pass
     return None
 
-def listen_once(seconds=12):
-    """Listen to the mic once, return recognised text or ''."""
+_STT_BIAS = ("Indian English and Hinglish. Board exam, upcoming board exam, "
+             "PYQ, Bloom's Taxonomy, physics, fine-tuning, voice overview, "
+             "detailed overview, change voice. I am quite afraid for my "
+             "upcoming board exam.")
+
+def _windows_listen(seconds):
+    """Windows dictation done properly: pick an installed en-IN recogniser
+    (not whatever default), longer silence timeouts so sentences are not
+    cut, a small domain-phrase grammar, and alternates + confidence out."""
+    script = r"""
+Add-Type -AssemblyName System.Speech
+$installed = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
+$pick = $null
+foreach ($want in @('en-IN','en-GB','en-US')) {
+  foreach ($info in $installed) {
+    if ($info.Culture.Name -eq $want) { $pick = $info; break }
+  }
+  if ($pick) { break }
+}
+if (-not $pick) {
+  foreach ($info in $installed) {
+    if ($info.Culture.Name -like 'en-*') { $pick = $info; break }
+  }
+}
+if ($pick) { $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine($pick) }
+else { $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine }
+$r.MaxAlternates = 5
+$r.InitialSilenceTimeout = [TimeSpan]::FromSeconds(8)
+$r.BabbleTimeout = [TimeSpan]::FromSeconds(20)
+$r.EndSilenceTimeout = [TimeSpan]::FromSeconds(1.4)
+$r.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromSeconds(2.2)
+$dict = New-Object System.Speech.Recognition.DictationGrammar
+$dict.Weight = 1.0
+$r.LoadGrammar($dict)
+try {
+  $culture = $r.RecognizerInfo.Culture
+  $choices = New-Object System.Speech.Recognition.Choices
+  foreach ($phrase in @('board exam','upcoming board exam','I am quite afraid',
+      'quite afraid','PYQ','voice overview','detailed overview','change voice',
+      'female voice','male voice','short answers','repeat that','exit')) {
+    $choices.Add($phrase)
+  }
+  $builder = New-Object System.Speech.Recognition.GrammarBuilder
+  $builder.Culture = $culture
+  $builder.Append($choices)
+  $phrases = New-Object System.Speech.Recognition.Grammar($builder)
+  $phrases.Weight = 0.6
+  $r.LoadGrammar($phrases)
+} catch {}
+$r.SetInputToDefaultAudioDevice()
+try {
+  $res = $r.Recognize([TimeSpan]::FromSeconds([int]$env:ODIN_LISTEN_SECONDS))
+  if ($res) {
+    $alts = @()
+    foreach ($alt in $res.Alternates) {
+      $alts += [PSCustomObject]@{ text = $alt.Text; confidence = [double]$alt.Confidence }
+    }
+    [PSCustomObject]@{
+      text = $res.Text
+      confidence = [double]$res.Confidence
+      culture = $r.RecognizerInfo.Culture.Name
+      alternates = $alts
+    } | ConvertTo-Json -Compress
+  }
+} catch {}
+$r.Dispose()
+"""
+    env = dict(os.environ, ODIN_LISTEN_SECONDS=str(seconds))
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                         capture_output=True, text=True, timeout=seconds + 60, env=env)
+    for line in reversed([l.strip() for l in out.stdout.splitlines() if l.strip()]):
+        try:
+            data = json.loads(line)
+        except Exception:
+            continue
+        cands = [(data.get("text", ""), data.get("confidence", 0))]
+        for alt in data.get("alternates") or []:
+            if isinstance(alt, dict):
+                cands.append((alt.get("text", ""), alt.get("confidence", 0)))
+        return {"text": _pick_heard_alternate(cands),
+                "raw": data.get("text", ""),
+                "confidence": data.get("confidence"),
+                "culture": data.get("culture", ""),
+                "alternates": [c[0] for c in cands]}
+    return {"text": "", "raw": "", "confidence": None, "culture": "", "alternates": []}
+
+def listen_once_detailed(seconds=12):
+    """Listen once. Returns dict: text (corrected), raw, confidence, culture."""
+    empty = {"text": "", "raw": "", "confidence": None, "culture": "", "alternates": []}
     engine = _stt_engine()
     if not engine:
-        return ""
+        return empty
     try:
         if os.getenv("ODIN_STT_CMD"):
             out = subprocess.run(shlex.split(os.environ["ODIN_STT_CMD"]),
                                  capture_output=True, text=True, timeout=seconds + 60)
             lines = [l.strip() for l in out.stdout.splitlines() if l.strip()]
-            return lines[-1] if lines else ""
-        if platform.system() == "Windows":
-            script = ("Add-Type -AssemblyName System.Speech; "
-                      "try { $c = [System.Globalization.CultureInfo]::GetCultureInfo('en-IN'); "
-                      "$r = New-Object System.Speech.Recognition.SpeechRecognitionEngine($c) } "
-                      "catch { $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine }; "
-                      "$r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); "
-                      "$r.SetInputToDefaultAudioDevice(); "
-                      "try { $res = $r.Recognize([TimeSpan]::FromSeconds([int]$env:ODIN_LISTEN_SECONDS)); "
-                      "if ($res) { [Console]::Out.WriteLine($res.Text) } } catch {}; $r.Dispose()")
-            env = dict(os.environ, ODIN_LISTEN_SECONDS=str(seconds))
-            out = subprocess.run(["powershell", "-NoProfile", "-Command", script],
-                                 capture_output=True, text=True, timeout=seconds + 60, env=env)
-            lines = [l.strip() for l in out.stdout.splitlines() if l.strip()]
-            return lines[-1] if lines else ""
+            raw = lines[-1] if lines else ""
+            return {**empty, "text": normalize_voice_question(raw) if raw else "", "raw": raw}
+        use_windows = platform.system() == "Windows" and (
+            os.getenv("ODIN_STT_ENGINE", "").strip().lower() == "windows"
+            or "Windows built-in" in engine)
+        if use_windows:
+            return _windows_listen(seconds)
         wav = _record_wav(seconds)
         if not wav:
-            return ""
+            # Recorder/whisper path failed on Windows: dictation still works.
+            if platform.system() == "Windows" and shutil.which("powershell"):
+                return _windows_listen(seconds)
+            return empty
+        raw = ""
         try:
-            if shutil.which("vosk-transcriber"):
-                out = subprocess.run(["vosk-transcriber", "-i", wav, "-o", "-"],
-                                     capture_output=True, text=True, timeout=180)
-                return out.stdout.strip().splitlines()[-1].strip() if out.stdout.strip() else ""
             if shutil.which("whisper-cli") and os.getenv("ODIN_WHISPER_MODEL"):
                 out = subprocess.run(["whisper-cli", "-m", os.environ["ODIN_WHISPER_MODEL"],
-                                      "-f", wav, "-nt"], capture_output=True, text=True, timeout=300)
-                return " ".join(out.stdout.split()).strip()
-            if shutil.which("whisper"):
+                                      "-f", wav, "-nt", "-l", "en",
+                                      "--prompt", _STT_BIAS],
+                                     capture_output=True, text=True, timeout=300)
+                raw = " ".join(out.stdout.split()).strip()
+            elif shutil.which("whisper"):
                 with tempfile.TemporaryDirectory() as td:
-                    subprocess.run(["whisper", wav, "--model", os.getenv("ODIN_WHISPER_MODEL", "tiny"),
-                                    "--output_format", "txt", "--output_dir", td, "--fp16", "False"],
+                    subprocess.run(["whisper", wav, "--model",
+                                    os.getenv("ODIN_WHISPER_MODEL", "base"),
+                                    "--language", "en",
+                                    "--initial_prompt", _STT_BIAS,
+                                    "--output_format", "txt", "--output_dir", td,
+                                    "--fp16", "False"],
                                    capture_output=True, timeout=600)
                     txts = list(Path(td).glob("*.txt"))
-                    return txts[0].read_text(encoding="utf-8", errors="ignore").strip() if txts else ""
+                    raw = txts[0].read_text(encoding="utf-8", errors="ignore").strip() if txts else ""
+            elif shutil.which("vosk-transcriber"):
+                out = subprocess.run(["vosk-transcriber", "-i", wav, "-o", "-"],
+                                     capture_output=True, text=True, timeout=180)
+                raw = out.stdout.strip().splitlines()[-1].strip() if out.stdout.strip() else ""
         finally:
             try: Path(wav).unlink()
             except Exception: pass
+        if not raw and platform.system() == "Windows" and shutil.which("powershell"):
+            return _windows_listen(seconds)
+        return {**empty, "text": normalize_voice_question(raw) if raw else "", "raw": raw}
     except KeyboardInterrupt:
         raise
     except Exception:
-        return ""
-    return ""
+        return empty
+
+def listen_once(seconds=12):
+    """Listen to the mic once, return recognised (corrected) text or ''."""
+    return listen_once_detailed(seconds)["text"]
 
 def voice_status():
     return _tts_engine(), _stt_engine()
@@ -1544,7 +1728,23 @@ def voice_chat(topic, speak_answers=True, typed=False):
                 q = ask_input("You (type): ").strip()
             else:
                 print(f"{C['cyan']}Listening... speak now{C['reset']} {C['dim']}(say 'exit' to stop){C['reset']}")
-                q = listen_once()
+                heard = listen_once_detailed()
+                q = heard["text"]
+                conf = heard.get("confidence")
+                # Low confidence or a garbled-looking sentence: confirm before
+                # answering the wrong question. Enter = yes, type the correct
+                # sentence, or 'again' to speak again.
+                if q and ((conf is not None and conf < 0.45)
+                          or _voice_garble_score(heard.get("raw", "")) >= 3):
+                    print(f"You (heard): {heard.get('raw') or q}")
+                    if q.lower() != (heard.get("raw") or "").lower():
+                        print(f"  {C['dim']}Understood as: {q}{C['reset']}")
+                    fix = ask_input("  Press Enter if that is right, type the correct "
+                                    "sentence, or type 'again' to speak again: ").strip()
+                    if fix.lower() in {"again", "retry", "speak again"}:
+                        continue
+                    if fix:
+                        q = fix
                 if not q:
                     misses += 1
                     if misses >= 2:
@@ -1691,6 +1891,11 @@ def cmd_voice(args):
             print("Install a voice: sudo apt install espeak-ng")
         if platform.system() != "Windows" and not stt:
             print("For microphone input on Mac/Linux, install whisper: pip install openai-whisper")
+        if stt and "Windows built-in" in stt:
+            print("Listening tip: Odin picks an installed en-IN recogniser first.")
+            print("For much better Indian-English/Hinglish hearing, install local")
+            print("whisper (pip install openai-whisper, plus ffmpeg) - Odin will")
+            print("prefer it automatically. Force dictation: ODIN_STT_ENGINE=windows")
         if _voice_settings()["engine"] == "natural":
             print("Natural voice: answer text goes to Microsoft's speech service")
             print("(internet needed for speech only). Odin's brain stays local,")
