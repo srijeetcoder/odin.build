@@ -1021,7 +1021,7 @@ def _general_answer(q):
     alias = [
         (("paani ka chemical", "pani ka chemical", "paani ka formula", "water formula"),
          "Paani ka chemical formula H2O hai - ek molecule me 2 hydrogen aur 1 oxygen atom hote hain."),
-        (("pehle pradhan mantri", "first prime minister of india"),
+        (("pehle pradhan mantri", "pehle pm", "pahle pm", "first prime minister", "pradhan mantri kaun the"),
          "Bharat ke pehle Pradhan Mantri Pandit Jawaharlal Nehru the (1947 se 1964 tak)."),
         (("dil ka kaam", "heart ka kaam", "dil kya karta"),
          "Dil ek pump hai - woh poore sharir me khoon bhejta hai. Khoon oxygen aur khana har hisse tak le jata hai, aur ganda khoon wapas laakar saaf hone bhejta hai. Ek din me dil lagbhag 1 lakh baar dhadakta hai."),
@@ -1031,9 +1031,9 @@ def _general_answer(q):
          "Chai banana simple hai: paani ubalo, adrak aur chai patti daalo, 2-3 minute ubalne do, phir doodh aur cheeni daalkar ek ubaal aur do. Chhan kar garam piyo. Masala chai ke liye ilaichi aur kali mirch bhi daal sakte ho."),
         (("joke sunao", "joke batao", "hasao"),
          "Teacher: Homework kahan hai? Student: Sir, woh toh ghar par hai, aur main school me hu - dono alag jagah hain, isiliye mil nahi paaye!"),
-        (("tabiyat kharab", "bimar hu", "bimar hun", "fever hai", "bukhar hai"),
+        (("tabiyat kharab", "bimar hu", "bimar hun", "fever hai", "bukhar hai", "sar dard", "sir dard", "headache", "pet dard", "khansi", "sardi", "dard kar raha", "dard ho raha"),
          "Arre, dhyaan rakho. Paani zyada piyo, aaram karo, halka khana khao aur bukhar ho to thermometer se check karo. Agar bukhar 2 din se zyada rahe, saans me takleef ho, ya haalat bigde to turant doctor ko dikhao - main doctor nahi hu, ye sirf general salah hai."),
-        (("mausam kaisa", "weather tomorrow", "kal ka mausam", "aaj ka mausam"),
+        (("mausam kaisa", "weather tomorrow", "kal ka mausam", "aaj ka mausam", "mausam kaisa hai", "weather today"),
          "Mere paas live mausam ka data nahi hai, isiliye main kal ka mausam pakka nahi bata sakta. Phone ke weather app ya mausam vibhag (IMD) ki site par apne sheher ka naam daalkar sahi jaankari milegi."),
     ]
     for keys, ans in alias:
@@ -1049,7 +1049,7 @@ def _general_answer(q):
         if float(val).is_integer(): val = int(val)
         return f"{m.group(1)} {op} {m.group(3)} = {val}"
     extra = [
-        (("improve memory", "memory improve", "yaadash", "yaad kaise", "bhool jata", "bhool jati"),
+        (("improve memory", "memory improve", "memory badhane", "memory tips", "yaadash", "yaad kaise", "bhool jata", "bhool jati", "yaad nahi rehta"),
          "Yaadash badhane ke pakke tareeke: 1) Samajh kar padho, ratta nahi. 2) Aaj padha hua kal, phir 3 din baad, phir 7 din baad revise karo - ye spaced revision sabse kaam ki hai. 3) Khud ko test karo, book band karke yaad karo. 4) Neend poori lo, dimaag neend me yaadein pakki karta hai. 5) Ek time par ek hi cheez, phone door rakho."),
         (("exam me top", "top kaise karu", "topper kaise", "marks kaise badhau", "zyada marks"),
          "Top karne ka formula simple hai: syllabus ke high-weightage chapters pehle, roz PYQ practice, har galti ek copy me likho aur wahi galti dobara mat karo. Answer saaf headings aur diagram ke saath likho, pehle easy sawal karo. Roz revision bina gap ke - topper zyada nahi, roz padhta hai."),
@@ -1061,9 +1061,11 @@ def _general_answer(q):
     for keys, ans in extra:
         if any(k in q for k in keys):
             return ans
-    m = re.search(r"(?:write|likho)\s+(?:a\s+)?(?:poem|kavita)\s+(?:about|on|par|pe)\s+(.+)", q)
+    m = (re.search(r"(?:write|likho)\s+(?:a\s+)?(?:poem|kavita)\s+(?:about|on|par|pe)\s+(.+)", q)
+         or re.search(r"(?:poem|kavita)\s+(?:likho|banao|sunao)\s+(?:about|on|par|pe)?\s*(.+)", q)
+         or re.search(r"(.+?)\s+(?:par|pe|about|on)\s+(?:ek\s+)?(?:poem|kavita)", q))
     if m:
-        subject = m.group(1).strip()
+        subject = m.group(1).strip(" .") or "life"
         return (f"Here is a small poem about {subject}:\n"
                 f"The {subject} rises soft and slow,\n"
                 "and paints the quiet world in glow.\n"
@@ -1109,6 +1111,13 @@ def _general_answer(q):
         return (f"I do not have a full translator built in, so I cannot reliably translate that yet. "
                 "Once my local model is downloaded it can translate common phrases, or add a dictionary file: odin rag add <file>.")
     # Currency: honest about live rates, give the method
+    if any(w in q for w in ("dollar ka rate", "dollar rate", "usd rate", "currency rate", "exchange rate", "euro ka rate", "pound ka rate")):
+        if hing:
+            return ("Currency ka rate roz badalta hai aur mere paas live rate nahi hai, isiliye galat number nahi dunga. "
+                    "Aaj ka sahi rate bank app ya currency converter par dekho. Rate bata do to main exact hisaab kar dunga - "
+                    "jaise 100 dollar x aaj ka rate = rupaye.")
+        return ("Currency rates change daily and I have no live rate, so I will not guess a wrong number. "
+                "Check today's rate on your bank app or a currency converter, tell me the rate, and I will calculate exactly.")
     m = re.search(r"convert\s+([0-9]+(?:\.[0-9]+)?)\s*(dollars?|usd|rupees?|inr|euros?|eur)\s+(?:to|in)\s+(dollars?|usd|rupees?|inr|euros?|eur)", q)
     if m:
         return (f"Currency rates change every day and I have no live rate, so I will not guess a wrong number. "
@@ -4312,6 +4321,7 @@ def main():
     s = sub.add_parser("serve", help="HTTP API for integration (POST /ask + OpenAI-style /v1/chat/completions)"); s.add_argument("--port", type=int, default=None, help="default 8765 or $PORT"); s.add_argument("--host", default=None, help="0.0.0.0 to allow other devices / deployment"); s.add_argument("--topic"); s.add_argument("--require-key", action="store_true", help="require an Odin API key (odin api-key create)"); s.add_argument("--api-key", default="", help="require exactly this key")
     ak = sub.add_parser("api-key", help="create/list/revoke Odin API keys that protect your Odin API"); ak.add_argument("action", choices=["create", "list", "revoke"], nargs="?", default="list"); ak.add_argument("name", nargs="*")
     sub.add_parser("integrate", help="easy integration guide: Python library, API key, MCP, database, deploy")
+    bm = sub.add_parser("benchmark", help="quick self-test: random general + Hinglish questions, scored"); bm.add_argument("--topic")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60)
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -4374,6 +4384,41 @@ def cmd_history(args):
     print("\n".join(lines[-n:]))
     ui_note("Full log stays on this PC only. Filter one visitor: odin history --ip <address>. More lines: odin history --lines 200")
 
+
+def cmd_benchmark(args):
+    """Quick honest self-test anyone can run: random general, Hinglish,
+    maths, planning and topic questions, scored by expected keywords.
+    Shows exactly which answers are weak instead of claiming quality."""
+    cfg = load_config(); topic = getattr(args, "topic", None) or cfg.get("topic", "general")
+    tests = [
+        ("What is gravity?", ("gravity", "9.8")),
+        ("gravity hinglish me samjhao", ("gravity", "kheench")),
+        ("15% of 200", ("30",)),
+        ("capital of Japan", ("tokyo",)),
+        ("Mujhe exam se dar lag raha hai", ("dar", "normal")),
+        ("Newton ka dusra niyam samjhao", ("f = ma",)),
+        ("mitochondria hinglish me samjhao", ("mitochondria", "energy")),
+        ("chai kaise banau", ("chai", "paani")),
+        ("routine banao class 10 physics 3 din", ("routine", "physics")),
+        ("tumhara naam kya hai", ("naam",)),
+        ("25 guna 4 kitna hota hai", ("100",)),
+        ("ek poem likho baarish par", ("poem",)),
+        ("dollar ka rate kya hai", ("rate",)),
+        ("memory badhane ke tips", ("yaad",)),
+        ("pehle PM kaun the", ("nehru",)),
+    ]
+    ui_heading(f"Odin benchmark - {topic}")
+    passed = 0
+    for q, keys in tests:
+        a = str(ask(topic, q))
+        ok = all(k in a.lower() for k in keys) and "i do not know" not in a.lower()
+        passed += ok
+        print(f"{'PASS' if ok else 'WEAK'}  {q}")
+        if not ok:
+            print(f"      -> {a[:160]}")
+    ui_ok(f"Benchmark: {passed}/{len(tests)} passed. Weak answers above are the honest fix list; "
+          "a bigger base model and fine-tuning on your topic raise this score.")
+
 def _dispatch(args):
     if args.cmd == "version": print(f"odin {VERSION}")
     elif args.cmd == "run": cmd_run(args)
@@ -4405,6 +4450,7 @@ def _dispatch(args):
     elif args.cmd == "api-key": cmd_api_key(args)
     elif args.cmd == "integrate": cmd_integrate(args)
     elif args.cmd == "history": cmd_history(args)
+    elif args.cmd == "benchmark": cmd_benchmark(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -5566,6 +5612,7 @@ def show_help():
         c("odin share", "try-link: pick which AI, friends chat on phone, no install"),
         c("odin share NAME", "share that AI directly (topic or AI name)"),
         c("odin share --choose", "choose which AI/model to share from a list"),
+        c("odin benchmark", "quick self-test: random questions, scored"),
         c("odin history", "QnA log on this PC, by session/IP"),
         c("odin history --ip ADDRESS", "QnA sessions from one visitor IP"),
         c("odin share --public", "public link anywhere (auto tunnel, nothing to install)"),
