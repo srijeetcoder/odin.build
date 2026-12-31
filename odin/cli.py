@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "web-process-1"  # visible stamp: proves which build served a page
+BUILD = "web-process-2"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -5659,14 +5659,15 @@ button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:1
 </style></head><body>
 <header><b>{n}</b><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.<br>Specialized only on {t}, not specialized on other topics. A teacher API generated the knowledge chunks for this topic; bigger base models may answer broader topics better.</span></header>
 <div id="chat"><div class="msg ai">Hello! Ask me anything about {t}.</div></div>
-<form id="f"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><button id="b">Ask</button></form>
+<form id="f" onsubmit="return false"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><button id="b" type="submit">Ask</button></form>
 <footer>Answers come from a small local AI specialized only on {t} - it can search the web and scrape public pages with cited sources; off-topic answers can still be weak or wrong. If this page stops, the owner's PC went offline.<br>Odin {VERSION} build {BUILD}</footer>
 <script>
 const urlK=new URLSearchParams(location.search).get('k')||(location.pathname.match(/^\\/k\\/([^\\/]+)/)||[])[1]||'';
 const embeddedK=__ODIN_EMBEDDED_KEY__;
-let k=urlK||embeddedK||sessionStorage.getItem('odin-k')||'';
-if(k){{try{{sessionStorage.setItem('odin-k',k)}}catch(e){{}}}}
-let sid=sessionStorage.getItem('odin-sid');if(!sid){{sid=Math.random().toString(36).slice(2,10);sessionStorage.setItem('odin-sid',sid)}}
+const store={{get(key){{try{{return sessionStorage.getItem(key)}}catch(e){{return null}}}},set(key,val){{try{{sessionStorage.setItem(key,val)}}catch(e){{}}}}}};
+let k=urlK||embeddedK||store.get('odin-k')||'';
+if(k)store.set('odin-k',k);
+let sid=store.get('odin-sid');if(!sid){{sid=Math.random().toString(36).slice(2,10);store.set('odin-sid',sid)}}
 const chat=document.getElementById('chat'),q=document.getElementById('q'),b=document.getElementById('b');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function scroll(){{chat.scrollTo({{top:chat.scrollHeight,behavior:reduced?'auto':'smooth'}})}}
@@ -5678,7 +5679,8 @@ async function stream(el,text){{ // ChatGPT-style: answer appears word by word
   for(const part of parts){{shown+=part;el.textContent=shown;scroll();
     await new Promise(r=>setTimeout(r,part.trim()?18:0));}}
   el.classList.remove('cursor');scroll();}}
-document.getElementById('f').onsubmit=async e=>{{e.preventDefault();const text=q.value.trim();if(!text)return;
+let busy=false;
+async function send(){{if(busy)return;const text=q.value.trim();if(!text)return;busy=true;
 add('you',text);q.value='';b.disabled=true;
 const wait=add('ai','');wait.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';scroll();
 wait.innerHTML='<div class="process"></div><div class="ans"><span class="dots"><i></i><i></i><i></i></span></div>';
@@ -5690,14 +5692,17 @@ try{{const r=await fetch('/k/'+encodeURIComponent(k)+'/ask',{{method:'POST',cred
 let final='';
 if(r.body&&r.body.getReader){{const reader=r.body.getReader();const dec=new TextDecoder();let buf='';
 while(true){{const chunk=await reader.read();if(chunk.done)break;buf+=dec.decode(chunk.value,{{stream:true}});
-let nl;while((nl=buf.indexOf('\n'))>=0){{const line=buf.slice(0,nl).trim();buf=buf.slice(nl+1);if(!line)continue;
+let nl;while((nl=buf.indexOf('\\n'))>=0){{const line=buf.slice(0,nl).trim();buf=buf.slice(nl+1);if(!line)continue;
 try{{const ev=JSON.parse(line);if(ev.type==='status')showStatus(ev);else if(ev.type==='answer')final=ev.answer||'';else if(ev.error)final=ev.error;}}catch(e){{}}}}}}
 if(buf.trim()){{try{{const ev=JSON.parse(buf.trim());if(ev.answer)final=ev.answer;else if(ev.error)final=ev.error;}}catch(e){{}}}}
 }}else{{const d=await r.json();(d.process||[]).forEach(showStatus);final=d.answer||d.error||'';}}
 proc.querySelectorAll('div').forEach(d=>d.classList.add('done'));
 await stream(ansEl,final||'Sorry, I could not answer that just now. Please ask again in a shorter way.');}}
 catch(err){{wait.textContent='Could not reach the AI. The owner PC may be off or sharing stopped.';}}
-b.disabled=false;q.focus();scroll();}};
+b.disabled=false;busy=false;q.focus();scroll();}}
+document.getElementById('f').addEventListener('submit',e=>{{e.preventDefault();send();}});
+b.addEventListener('click',e=>{{e.preventDefault();send();}});
+q.addEventListener('keydown',e=>{{if(e.key==='Enter'){{e.preventDefault();send();}}}});
 </script></body></html>""".replace("__ODIN_EMBEDDED_KEY__", json.dumps(key))
 
 def _cloudflared_asset():
