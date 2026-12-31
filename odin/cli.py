@@ -890,14 +890,19 @@ def logo():
     blues = ["\033[38;5;130m", "\033[38;5;172m", "\033[38;5;208m", "\033[38;5;214m", "\033[38;5;220m", "\033[38;5;226m"]
     lines = ["   ██████╗ ██████╗ ██╗███╗   ██╗","  ██╔═══██╗██╔══██╗██║████╗  ██║","  ██║   ██║██║  ██║██║██╔██╗ ██║","  ██║   ██║██║  ██║██║██║╚██╗██║","  ╚██████╔╝██████╔╝██║██║ ╚████║","   ╚═════╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝"]
     left = [f"{c}{C['b']}{l}{C['reset']}" for c, l in zip(blues, lines)]
-    print()
-    for l in left:
-        print(l)
     if (os.getenv("WT_SESSION") or os.getenv("TERM_PROGRAM") in {"WezTerm", "ghostty"}) and sys.stdout.isatty():
+        # Clear the whole screen for every frame and redraw ODIN + spear.
+        # The sixel spear spans multiple terminal rows, so clearing only
+        # one line left every earlier frame behind (repeated spears).
         for pad in (40, 30, 20, 12, 6, 2):
-            sys.stdout.write("\033[1A" + " " * pad + SPEAR_SIXEL + "\n"); sys.stdout.flush(); time.sleep(0.09)
-            sys.stdout.write("\033[1A\033[2K"); sys.stdout.flush()
-        sys.stdout.write("\033[1A  " + SPEAR_SIXEL + "\n"); sys.stdout.flush()
+            sys.stdout.write("\033[2J\033[H\n")
+            for l in left:
+                sys.stdout.write(l + "\n")
+            sys.stdout.write(" " * pad + SPEAR_SIXEL + "\n"); sys.stdout.flush(); time.sleep(0.09)
+    else:
+        print()
+        for l in left:
+            print(l)
     print(f"  \033[38;5;220mmake your own AI{C['reset']}")
     # fallback for old terminals: ODIN only, nothing else
 
