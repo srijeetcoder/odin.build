@@ -61,6 +61,8 @@ odin web "latest news"  # search web + scrape pages, cited sources
 odin scrape https://example.com  # scrape one public page safely
 odin ask --no-web "q"   # offline only, never search the web
 odin rag add notes.pdf  # add documents to your topic
+odin rag search "query" --explain  # advanced RAG: methods + scores + citations
+odin rag eval           # retrieval quality: Recall@k, MRR, nDCG, citations
 odin fine-tune          # automatic Colab / Drive / Kaggle GPU fine-tuning
 odin kaggle             # guided Kaggle sign-in, phone verification + API token
 odin rename "My AI"     # name / rename your AI
@@ -282,6 +284,19 @@ docker-compose.yml, render.yaml, fly.toml, .env.example and a
 step-by-step DEPLOY.md (Docker / Render / Railway / Fly.io / VPS).
 Production refuses to start without `ODIN_API_KEY` and binds
 `0.0.0.0:$PORT` automatically.
+
+## Advanced RAG architecture
+
+Every Odin AI uses the same stable local retrieval pipeline, with no extra
+download or API key: multi-query expansion, hybrid BM25 + hashed semantic
+vectors, reciprocal-rank fusion, cross-feature reranking with diversity,
+graph-lite entity links for multi-hop questions, and a self/corrective loop
+that rewrites and retries when question coverage is weak. Answers built from
+documents carry numbered citations and a Sources list. The index is cached in
+memory, context is bounded, and retrieval falls back cleanly when knowledge is
+missing, so it stays fast on weak laptops. Measure it any time with
+`odin rag eval` (Recall@k, MRR, nDCG@k, citation coverage, latency) and inspect
+one search with `odin rag search "query" --explain`.
 
 ## Honest limits
 

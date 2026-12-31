@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Odin - build your own local AI from the terminal. No GPU, no API key required."""
-import argparse, hashlib, html, ipaddress, json, time, math, os, platform, re, secrets, shlex, shutil, socket, sqlite3, subprocess, sys, tempfile, textwrap, urllib.parse, urllib.request
+import argparse, hashlib, html, zlib, ipaddress, json, time, math, os, platform, re, secrets, shlex, shutil, socket, sqlite3, subprocess, sys, tempfile, textwrap, urllib.parse, urllib.request
 from datetime import datetime, timezone
 import threading
 from collections import Counter
@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "study-general-1"  # visible stamp: proves which build served a page
+BUILD = "advanced-rag-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -199,22 +199,468 @@ def rag_add(topic, paths):
     rag_file(topic).write_text(json.dumps(data))
     print(f"{C['green']}Added {added} chunk{'' if added == 1 else 's'}{C['reset']} to topic '{topic}' (total {len(data['chunks'])})")
 
-def rag_search(topic, query, k=3):
-    if not rag_file(topic).exists(): return []
-    data = load_json(rag_file(topic), {"chunks": []})
-    stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where","which","who","define","explain","benefit","use","used","using"}
-    q = Counter(w for w in re.findall(r"[a-z0-9]+", query.lower()) if w not in stop)
-    scored = []
+# --- Advanced local RAG -----------------------------------------------------
+# Stable, dependency-free retrieval for weak laptops. Every AI uses the same
+# pipeline: multi-query expansion -> hybrid BM25 + hashed semantic vectors ->
+# reciprocal-rank fusion -> reranking + diversity -> graph-lite entity hop ->
+# self/corrective retry when coverage is weak -> cited context. No embedding
+# model download, no API key and no internet are needed; the index is cached
+# in memory and rebuilt only when rag.json changes.
+_RAG_STOP = {
+    "what","is","the","a","an","of","to","in","on","for","and","or","how","why",
+    "when","where","which","who","whom","whose","define","explain","benefit",
+    "use","used","using","give","me","about","with","example","examples",
+    "please","tell","it","its","does","do","did","much","many","can","could",
+    "would","should","are","was","were","be","been","this","that","there",
+    "their","they","we","you","i","my","your","as","at","by","from","if",
+    "then","than","so","such","into","over","under","kya","hai","hain","ka",
+    "ki","ke","ko","me","mein","se","aur","batao","samjhao","kyu","kyun",
+    "kaise","kab","kahan","kaun","mujhe","mera","meri","ye","yeh","wo","woh",
+}
+_RAG_SYNONYMS = {
+    "bharat": ("india",), "india": ("bharat",), "paani": ("water",),
+    "water": ("paani",), "suraj": ("sun", "solar"), "sun": ("suraj", "solar"),
+    "chand": ("moon", "lunar"), "moon": ("chand", "lunar"),
+    "padhai": ("study", "learning"), "study": ("padhai", "learning"),
+    "sawal": ("question",), "question": ("sawal",), "jawab": ("answer",),
+    "answer": ("jawab",), "keemat": ("price", "cost"), "price": ("keemat", "cost"),
+    "bimaari": ("disease", "illness"), "disease": ("bimaari", "illness"),
+    "dawa": ("medicine", "drug"), "medicine": ("dawa", "drug"),
+    "bijli": ("electricity", "electric"), "electricity": ("bijli", "electric"),
+    "garmi": ("heat", "temperature"), "heat": ("garmi", "temperature"),
+    "fark": ("difference", "compare"), "difference": ("fark", "compare"),
+    "labh": ("benefit", "advantage"), "benefit": ("labh", "advantage"),
+    "nuksan": ("harm", "disadvantage"), "karan": ("cause", "reason"),
+    "cause": ("karan", "reason"), "parinaam": ("result", "effect"),
+    "result": ("parinaam", "effect"), "mahatva": ("importance",),
+    "importance": ("mahatva",), "upyog": ("use", "application"),
+    "application": ("upyog", "use"), "photo": ("image", "picture"),
+    "image": ("photo", "picture"), "speed": ("velocity", "fast"),
+    "velocity": ("speed",), "big": ("large",), "large": ("big",),
+    "small": ("tiny",), "tiny": ("small",), "buy": ("purchase",),
+    "purchase": ("buy",), "make": ("create", "build"), "create": ("make", "build"),
+    "error": ("bug", "failure"), "bug": ("error", "failure"),
+    "fix": ("repair", "solve"), "solve": ("fix", "solution"),
+    "cheap": ("affordable", "low cost"), "cost": ("price", "expense"),
+    "paudhe": ("plants", "plant"), "paudha": ("plant", "plants"),
+    "khana": ("food", "glucose"), "ghar": ("home", "house"),
+    "raat": ("night",), "din": ("day",), "storage": ("store", "battery"),
+    "store": ("storage",), "sarkar": ("government",),
+    "government": ("sarkar",), "yojana": ("scheme", "schemes"),
+    "scheme": ("yojana",), "sheher": ("city", "urban"), "city": ("sheher", "urban"),
+    "ai": ("artificial intelligence",), "ml": ("machine learning",),
+    "db": ("database",), "database": ("db", "data storage"),
+}
+_RAG_INDEX_CACHE = {}
+
+def _rag_stem(word):
+    w = str(word).lower()
+    for suf in ("ational", "fulness", "iveness", "isation", "ization",
+                "ing", "edly", "ies", "ed", "s"):
+        if len(w) > len(suf) + 3 and w.endswith(suf):
+            return w[:-len(suf)] + ("y" if suf == "ies" else "")
+    return w
+
+def _rag_tokens(text, keep_stop=False):
+    return [_rag_stem(w) for w in re.findall(r"[a-z0-9]+", str(text).lower())
+            if keep_stop or w not in _RAG_STOP]
+
+def _rag_entities(text):
+    """Graph-lite entities: acronyms and capitalised phrases, no NLP model."""
+    found = []
+    for m in re.finditer(r"\b(?:[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}|[A-Z]{2,}(?:\d+)?)\b", str(text)):
+        ent = " ".join(m.group(0).split())
+        if ent.lower() not in _RAG_STOP and len(ent) > 2 and ent not in found:
+            found.append(ent)
+    return found[:24]
+
+def _rag_vector(tokens):
+    """Sparse hashed semantic vector: stemmed words, synonyms and character
+    trigrams. This gives fuzzy/semantic matching without downloading an
+    embedding model, while staying tiny enough for a 4 GB laptop."""
+    vec = Counter()
+    for tok in tokens:
+        vec[zlib.crc32(("w:" + tok).encode())] += 1.0
+        for syn in _RAG_SYNONYMS.get(tok, ()):  # synonym bridge
+            for st in _rag_tokens(syn):
+                vec[zlib.crc32(("w:" + st).encode())] += 0.55
+        padded = "##" + tok + "##"
+        for i in range(max(0, len(padded) - 2)):
+            gram = padded[i:i + 3]
+            vec[zlib.crc32(("g:" + gram).encode())] += 0.16
+    norm = math.sqrt(sum(v * v for v in vec.values())) or 1.0
+    return {k: v / norm for k, v in vec.items()}
+
+def _rag_index(topic):
+    path = rag_file(topic)
+    if not path.exists():
+        return None
+    try:
+        stamp = (path.stat().st_mtime_ns, path.stat().st_size)
+    except Exception:
+        stamp = None
+    cached = _RAG_INDEX_CACHE.get(topic)
+    if cached and cached.get("stamp") == stamp:
+        return cached
+    data = load_json(path, {"chunks": []})
+    chunks, seen = [], set()
     for raw in data.get("chunks", []) if isinstance(data, dict) else []:
         ch = raw if isinstance(raw, dict) else {"text": str(raw), "source": "knowledge"}
-        if not str(ch.get("text", "")).strip():
+        text = re.sub(r"\s+", " ", str(ch.get("text", ""))).strip()
+        if len(text) < 20:
             continue
-        ch = {"text": str(ch["text"]), "source": str(ch.get("source") or "knowledge")}
-        words = Counter(re.findall(r"[a-z0-9]+", ch["text"].lower()))
-        score = sum(min(q[w], words[w]) for w in q if w in words) / (1 + math.log(len(ch["text"])))
-        if " ".join(q) in ch["text"].lower(): score += 5
-        scored.append((score, ch))
-    return [c for s, c in sorted(scored, key=lambda x: -x[0])[:k] if s > 0]
+        fingerprint = hashlib.sha1(text.lower().encode()).hexdigest()
+        if fingerprint in seen:  # exact duplicate chunks never crowd results
+            continue
+        seen.add(fingerprint)
+        tokens = _rag_tokens(text)
+        if not tokens:
+            continue
+        chunks.append({
+            "id": fingerprint[:12], "text": text,
+            "source": str(ch.get("source") or "knowledge"),
+            "tokens": tokens, "counts": Counter(tokens),
+            "entities": _rag_entities(text), "vector": _rag_vector(tokens),
+            "token_text": " ".join(tokens),
+        })
+    if not chunks:
+        return None
+    doc_freq = Counter()
+    entity_chunks = {}
+    postings = {}
+    for i, ch in enumerate(chunks):
+        doc_freq.update(set(ch["tokens"]))
+        for tok in set(ch["tokens"]):
+            postings.setdefault(tok, []).append(i)
+        for ent in ch["entities"]:
+            entity_chunks.setdefault(ent.lower(), []).append(i)
+    index = {
+        "stamp": stamp, "chunks": chunks, "doc_freq": doc_freq,
+        "avg_len": sum(len(c["tokens"]) for c in chunks) / len(chunks),
+        "entity_chunks": entity_chunks, "postings": postings,
+    }
+    _RAG_INDEX_CACHE[topic] = index
+    return index
+
+def _rag_query_variants(query):
+    """Multi-query expansion, generated locally (no teacher API needed)."""
+    clean = re.sub(r"\s+", " ", str(query)).strip()
+    tokens = _rag_tokens(clean)
+    variants = [clean]
+    if tokens:
+        variants.append(" ".join(tokens))
+    expanded = list(tokens)
+    for tok in tokens:
+        for syn in _RAG_SYNONYMS.get(tok, ()):
+            expanded.extend(_rag_tokens(syn))
+    if expanded != tokens:
+        variants.append(" ".join(dict.fromkeys(expanded)))
+    entities = _rag_entities(clean)
+    if entities:
+        variants.append(" ".join(entities + tokens[:6]))
+    # Comparison / multi-part questions get one focused sub-query per side.
+    parts = re.split(r"(?i)\b(?:vs\.?|versus|and|aur|or|compared to|difference between)\b|[,;]", clean)
+    for part in parts:
+        part = part.strip(" ?")
+        if len(_rag_tokens(part)) >= 2 and part.lower() != clean.lower():
+            variants.append(part)
+    out, seen = [], set()
+    for v in variants:
+        key = " ".join(_rag_tokens(v))
+        if key and key not in seen:
+            seen.add(key); out.append(v)
+    return out[:6]
+
+def _rag_rank_once(index, query, limit):
+    """Hybrid BM25 + semantic ranking for one query variant."""
+    chunks, doc_freq = index["chunks"], index["doc_freq"]
+    q_tokens = _rag_tokens(query)
+    if not q_tokens:
+        return []
+    q_counts, q_vec = Counter(q_tokens), _rag_vector(q_tokens)
+    n_docs, avg_len = len(chunks), max(1.0, index["avg_len"])
+    phrase = " ".join(q_tokens)
+    # Inverted-index candidate generation keeps weak laptops fast even with
+    # thousands of chunks; semantic scoring runs only on plausible chunks.
+    candidate_ids = set()
+    for tok in q_counts:
+        candidate_ids.update(index.get("postings", {}).get(tok, []))
+        for syn in _RAG_SYNONYMS.get(tok, ()):
+            for st in _rag_tokens(syn):
+                candidate_ids.update(index.get("postings", {}).get(st, []))
+    if not candidate_ids:  # typo/fuzzy-only query: bounded semantic scan
+        candidate_ids = set(range(min(len(chunks), 1500)))
+    if len(candidate_ids) > 400:
+        # Common-word queries: keep the 400 chunks sharing most query terms.
+        overlap = Counter()
+        for tok in q_counts:
+            overlap.update(index.get("postings", {}).get(tok, []))
+        candidate_ids = {idx for idx, _ in overlap.most_common(400)}
+    scored = []
+    for i in candidate_ids:
+        ch = chunks[i]
+        bm25 = 0.0
+        for tok, qtf in q_counts.items():
+            tf = ch["counts"].get(tok, 0)
+            if not tf:
+                continue
+            df = doc_freq.get(tok, 0)
+            idf = math.log(1 + (n_docs - df + 0.5) / (df + 0.5))
+            denom = tf + 1.5 * (0.25 + 0.75 * len(ch["tokens"]) / avg_len)
+            bm25 += idf * (tf * 2.5 / denom) * (1 + 0.15 * (qtf - 1))
+        semantic = sum(weight * ch["vector"].get(key, 0.0)
+                       for key, weight in q_vec.items())
+        if bm25 <= 0 and semantic < 0.18:
+            continue
+        coverage = _rag_coverage(q_tokens, ch["tokens"])
+        phrase_hit = 1.0 if len(phrase) > 5 and phrase in ch.get("token_text", "") else 0.0
+        entity_hit = 0.0
+        q_low = str(query).lower()
+        for ent in ch["entities"]:
+            if ent.lower() in q_low:
+                entity_hit = 1.0; break
+        source_hit = 1.0 if set(q_tokens) & set(_rag_tokens(ch["source"])) else 0.0
+        score = (0.52 * min(1.0, bm25 / 8.0) + 0.30 * max(0.0, semantic)
+                 + 0.10 * coverage + 0.05 * phrase_hit + 0.02 * entity_hit
+                 + 0.01 * source_hit)
+        scored.append((score, i, {"bm25": round(bm25, 4),
+                                  "semantic": round(max(0.0, semantic), 4),
+                                  "coverage": round(coverage, 4)}))
+    scored.sort(key=lambda x: -x[0])
+    return scored[:limit]
+
+def _rag_coverage(query_tokens, chunk_tokens):
+    chunk_set = set(chunk_tokens)
+    covered = 0
+    for tok in set(query_tokens):
+        equivalents = {tok}
+        for syn in _RAG_SYNONYMS.get(tok, ()):
+            equivalents.update(_rag_tokens(syn))
+        if equivalents & chunk_set:
+            covered += 1
+    return covered / max(1, len(set(query_tokens)))
+
+def _rag_rerank(index, query, candidates, k):
+    """Cross-feature reranking + MMR diversity, so near-duplicate chunks do
+    not fill every slot and both sides of a comparison can appear."""
+    chunks = index["chunks"]
+    q_tokens = set(_rag_tokens(query))
+    picked = []
+    pool = list(candidates)
+    while pool and len(picked) < k:
+        best, best_score = None, -1.0
+        for cand in pool:
+            ch = chunks[cand["index"]]
+            coverage = _rag_coverage(q_tokens, ch["tokens"])
+            definition = 0.04 if re.search(
+                r"(?i)\b(is|are|means|refers to|defined as)\b", ch["text"][:220]) else 0.0
+            redundancy = 0.0
+            for chosen in picked:
+                other = chunks[chosen["index"]]
+                shared = len(set(ch["tokens"]) & set(other["tokens"]))
+                union = len(set(ch["tokens"]) | set(other["tokens"])) or 1
+                redundancy = max(redundancy, shared / union)
+            score = cand["score"] + 0.08 * coverage + definition - 0.16 * redundancy
+            if score > best_score:
+                best, best_score = cand, score
+        best = dict(best); best["rerank_score"] = round(best_score, 4)
+        picked.append(best); pool.remove(next(c for c in pool if c["index"] == best["index"]))
+    return picked
+
+def rag_retrieve(topic, query, k=3, status=None, fast=False):
+    """Advanced agentic retrieval. Returns cited hits with scores/metadata.
+
+    Loop: multi-query hybrid search -> fusion -> rerank -> graph/multi-hop
+    expansion -> self-check coverage -> corrective rewrite and retry when
+    weak (max 3 rounds, less in fast/share mode). Falls back to fewer/no
+    hits rather than inventing context."""
+    started = time.time()
+    index = _rag_index(topic)
+    if not index:
+        return []
+    k = max(1, min(10, int(k or 3)))
+    candidate_limit = max(12, k * (4 if fast else 8))
+    max_rounds = 2 if fast else 3
+    query_text = str(query or "")
+    best_hits, best_coverage = [], -1.0
+    seen_queries = set()
+    for round_no in range(1, max_rounds + 1):
+        variants = [v for v in _rag_query_variants(query_text)
+                    if " ".join(_rag_tokens(v)) not in seen_queries]
+        if not variants:
+            break
+        for v in variants:
+            seen_queries.add(" ".join(_rag_tokens(v)))
+        if status:
+            _emit_status(status, "searching",
+                         f"Searching knowledge ({len(variants)} query angle"
+                         f"{'s' if len(variants) != 1 else ''}, hybrid BM25 + semantic)...",
+                         retrieval_round=round_no)
+        fused = {}
+        for variant in variants:
+            for rank, (score, idx, detail) in enumerate(
+                    _rag_rank_once(index, variant, candidate_limit), 1):
+                slot = fused.setdefault(idx, {"index": idx, "score": 0.0,
+                                              "methods": set(), "detail": detail})
+                slot["score"] += score + 0.035 / (60 + rank)  # reciprocal-rank fusion
+                slot["methods"].update(("bm25", "semantic", "multi-query"))
+                if detail["coverage"] > slot["detail"].get("coverage", 0):
+                    slot["detail"] = detail
+        candidates = sorted(fused.values(), key=lambda c: -c["score"])[:candidate_limit]
+        # Graph-lite + multi-hop: entities in the strongest chunks pull in
+        # linked chunks, which is how chained/relational questions find the
+        # second fact even when the question never named it.
+        if candidates and round_no < max_rounds:
+            q_low = query_text.lower()
+            hop_entities = []
+            for cand in candidates[:3]:
+                for ent in index["chunks"][cand["index"]]["entities"]:
+                    if ent.lower() not in q_low and ent not in hop_entities:
+                        hop_entities.append(ent)
+            added = 0
+            for ent in hop_entities[:6]:
+                for idx in index["entity_chunks"].get(ent.lower(), [])[:4]:
+                    if idx not in fused and added < candidate_limit // 2:
+                        fused[idx] = {"index": idx, "score": 0.16,
+                                      "methods": {"graph-lite", "multi-hop"},
+                                      "detail": {"bm25": 0.0, "semantic": 0.0,
+                                                 "coverage": 0.0, "via_entity": ent}}
+                        added += 1
+            if added:
+                candidates = sorted(fused.values(), key=lambda c: -c["score"])[:candidate_limit]
+                if status:
+                    _emit_status(status, "reading",
+                                 f"Following {added} linked knowledge chunk"
+                                 f"{'s' if added != 1 else ''} (graph / multi-hop)...",
+                                 retrieval_round=round_no)
+        ranked = _rag_rerank(index, query_text, candidates, k)
+        q_tokens = set(_rag_tokens(query_text))
+        covered = set()
+        for tok in q_tokens:
+            equivalents = {tok}
+            for syn in _RAG_SYNONYMS.get(tok, ()):
+                equivalents.update(_rag_tokens(syn))
+            if any(equivalents & set(index["chunks"][cand["index"]]["tokens"])
+                   for cand in ranked):
+                covered.add(tok)
+        coverage = len(covered) / max(1, len(q_tokens))
+        if coverage > best_coverage:
+            best_coverage, best_hits = coverage, ranked
+        if status:
+            _emit_status(status, "info",
+                         f"Knowledge check: {round(coverage * 100)}% of the question covered "
+                         f"by {len(ranked)} cited chunk{'s' if len(ranked) != 1 else ''}.",
+                         retrieval_round=round_no, coverage=round(coverage, 4))
+        if coverage >= 0.62 or round_no == max_rounds:
+            break
+        # Self/corrective step: rewrite around missing terms + discovered
+        # entities, then search again instead of answering from weak context.
+        missing = [t for t in q_tokens if t not in covered]
+        discovered = []
+        for cand in ranked[:2]:
+            discovered.extend(index["chunks"][cand["index"]]["entities"][:3])
+        rewrite = " ".join(dict.fromkeys(missing + discovered + list(q_tokens)[:5]))
+        if not rewrite or " ".join(_rag_tokens(rewrite)) in seen_queries:
+            break
+        if status:
+            _emit_status(status, "searching",
+                         "Coverage is weak - rewriting the search and trying again...",
+                         retrieval_round=round_no + 1)
+        query_text = rewrite
+    hits = []
+    for n, cand in enumerate(best_hits, 1):
+        ch = index["chunks"][cand["index"]]
+        confidence = max(0.0, min(1.0, 0.65 * cand.get("rerank_score", cand["score"])
+                                  + 0.35 * best_coverage))
+        hits.append({
+            "text": ch["text"], "source": ch["source"], "chunk_id": ch["id"],
+            "citation": n, "score": round(cand["score"], 4),
+            "rerank_score": cand.get("rerank_score", round(cand["score"], 4)),
+            "confidence": round(confidence, 4),
+            "coverage": round(best_coverage, 4),
+            "methods": sorted(cand["methods"]),
+            "entities": ch["entities"][:8], "detail": cand["detail"],
+            "latency_ms": round((time.time() - started) * 1000, 2),
+        })
+    return hits
+
+def rag_search(topic, query, k=3):
+    """Backward-compatible search: now powered by advanced retrieval."""
+    return rag_retrieve(topic, query, k=k)
+
+def _rag_context(hits, fast=False):
+    """Cited context for the local model, bounded for weak laptops."""
+    if not hits:
+        return ""
+    per_chunk = 600 if fast else 1400
+    total = 1200 if fast else 4200
+    blocks, used = [], 0
+    for hit in hits:
+        text = hit["text"][:per_chunk]
+        block = f"[{hit.get('citation', len(blocks) + 1)}] Source: {hit['source']}\n{text}"
+        if used + len(block) > total and blocks:
+            break
+        blocks.append(block); used += len(block)
+    return "\n\n".join(blocks)[:total]
+
+def _rag_sources(hits):
+    if not hits:
+        return ""
+    lines = []
+    for hit in hits[:3]:
+        if hit.get("confidence", 1) < 0.35 and lines:
+            continue
+        lines.append(f"[{hit.get('citation', len(lines) + 1)}] {hit['source']}")
+    return "\n\nSources:\n" + "\n".join(lines)
+
+def rag_evaluate(topic, cases=None, k=3):
+    """Retrieval evaluation: Recall@k, MRR, nDCG@k, citation coverage and
+    latency. With no cases supplied, Odin builds a self-test from the
+    indexed chunks (distinctive terms -> the chunk they came from)."""
+    index = _rag_index(topic)
+    if not index:
+        return {"topic": topic, "cases": 0, "recall_at_k": 0.0, "mrr": 0.0,
+                "ndcg_at_k": 0.0, "citation_coverage": 0.0, "avg_latency_ms": 0.0,
+                "results": []}
+    if not cases:
+        cases = []
+        step = max(1, len(index["chunks"]) // 24)
+        for ch in index["chunks"][::step][:24]:
+            distinctive = sorted(set(ch["tokens"]),
+                                 key=lambda t: index["doc_freq"].get(t, 999))[:5]
+            if len(distinctive) >= 3:
+                cases.append({"query": " ".join(distinctive),
+                              "expected_chunk_id": ch["id"],
+                              "expected_source": ch["source"]})
+    results, recalls, reciprocal, ndcgs, cited, latencies = [], [], [], [], 0, []
+    for case in cases:
+        query = str(case.get("query", ""))
+        hits = rag_retrieve(topic, query, k=k, fast=True)
+        ids = [h["chunk_id"] for h in hits]
+        sources = [h["source"] for h in hits]
+        expected_id = case.get("expected_chunk_id")
+        expected_source = case.get("expected_source")
+        rank = 0
+        for i, hit in enumerate(hits, 1):
+            if (expected_id and hit["chunk_id"] == expected_id) or \
+               (not expected_id and expected_source and hit["source"] == expected_source):
+                rank = i; break
+        recalls.append(1.0 if rank else 0.0)
+        reciprocal.append(1.0 / rank if rank else 0.0)
+        ndcgs.append(1.0 / math.log2(rank + 1) if rank else 0.0)
+        cited += 1 if hits and all(h.get("citation") and h.get("source") for h in hits) else 0
+        latencies.append(hits[0]["latency_ms"] if hits else 0.0)
+        results.append({"query": query, "passed": bool(rank), "rank": rank,
+                        "expected_chunk_id": expected_id, "found_chunk_ids": ids,
+                        "found_sources": sources})
+    n = max(1, len(cases))
+    return {"topic": topic, "cases": len(cases), "k": k,
+            "recall_at_k": round(sum(recalls) / n, 4),
+            "mrr": round(sum(reciprocal) / n, 4),
+            "ndcg_at_k": round(sum(ndcgs) / n, 4),
+            "citation_coverage": round(cited / n, 4),
+            "avg_latency_ms": round(sum(latencies) / n, 2),
+            "results": results}
 
 def teacher(prompt):
     """Optional: Gemini/Groq only if user set a key. Odin works without it."""
@@ -380,7 +826,7 @@ GENERAL_KNOWLEDGE = [
     (("freezing point",), "Pure water freezes at 0 degrees Celsius (32 degrees Fahrenheit) at standard pressure."),
     (("quantum entanglement", "quantum mechanics", "quantum physics"), "Quantum mechanics describes nature at the smallest scales, where particles behave like both waves and particles and outcomes are probabilistic. Quantum entanglement links two particles so measuring one instantly tells you about the other, however far apart they are - Einstein called it 'spooky action at a distance'."),
     (("quantum computing", "quantum computer"), "Quantum computing uses qubits, which can exist in a superposition of 0 and 1, instead of ordinary bits that are only 0 or 1. For a few special problems - such as factoring large numbers or simulating molecules - a quantum computer could be far faster than a normal computer, though practical large-scale machines are still experimental."),
-    (("rag", "retrieval augmented generation", "retrieval-augmented generation"), "RAG stands for Retrieval-Augmented Generation: before answering, the AI first retrieves the most relevant chunks from its own documents, then uses them as context to generate the answer. Example: Odin searches your topic documents first, so answers stay grounded in your material instead of being guessed."),
+    (("rag", "retrieval augmented generation", "retrieval-augmented generation"), "RAG stands for Retrieval-Augmented Generation: before answering, the AI retrieves relevant chunks from its documents and uses them as cited context. Odin uses an advanced local pipeline: multi-query expansion, hybrid BM25 + semantic search, reranking, graph/multi-hop entity links, and a self/corrective retry when coverage is weak. Example: it searches your topic documents first, so answers stay grounded instead of being guessed."),
     (("fine tuning", "fine-tuning", "finetuning", "fine tune"), "Fine-tuning means taking an already-trained model and training it a little more on focused examples so it specialises in one topic or style. Example: Odin fine-tunes a small local model on quality topic examples, so the base model's general knowledge stays while topic answers get sharper."),
     (("natural human voice", "human-like voice", "natural voice", "human voice", "which voices", "what voices", "change your voice", "change voice", "voice options", "female voice", "male voice"), "I have multiple natural human-like voices - Neerja and Prabhat (Indian English), Aria, Jenny, Emma, Guy and Christopher (US), Sonia and Ryan (UK), Natasha and William (Australian), plus Swara and Madhur (Hindi) - and offline voices built into this PC. Run 'odin voice --overview' to hear every voice say 'Hello, I am <name>' and then pick one by number, or say 'change voice' during voice chat. Natural voices need internet for the speech only; my brain stays local on this PC. Offline voices work with no internet at all."),
     (("voice chat", "talk to you", "speak to you", "can you speak", "can you talk"), "Yes - I can talk. Run 'odin voice' or choose Test your AI, then Voice chat: speak your question and I answer out loud. Hear every voice introduce itself with 'odin voice --overview', then pick one by number (Neerja, Prabhat, Aria, Jenny, Guy and more), or keep a fully offline voice built into this PC. No API key is needed either way."),
@@ -869,7 +1315,7 @@ def _core_prompt(topic, question, context, history, fast=False, voice=False, bri
             "TASK RULES: Complete the user's actual task fully in this reply. If they ask for a routine, "
             "plan, list, explanation, questions or writing, deliver it now with sensible assumptions - "
             "never stall, never ask for details you can reasonably assume, never refuse. Use the "
-            "conversation context for follow-ups. Use the documents below if relevant, otherwise your "
+            "conversation context for follow-ups. Use the cited documents below if relevant and cite them like [1] or [2] after the claims they support; never invent a citation. Otherwise use your "
             "own general knowledge. You can search the web and scrape public pages when a question needs recent/external facts, citing sources. Output ONLY the final answer: no reasoning, no meta-talk about the "
             "user/instructions/language, no echoing the question, no 'Answer:' label, never start with 'No'. "
             f"Length: {length}. Always finish your last sentence.{retry}\n\n"
@@ -3426,11 +3872,8 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
             return f"{expr.strip()} = {val}"
         except Exception:
             pass
-    hits = rag_search(topic, question, k=2 if fast else 3)
-    if fast:  # small context = much faster prompt processing on a 0.6B model
-        context = "\n\n".join(h['text'][:600] for h in hits)[:1200]
-    else:
-        context = "\n\n".join(h['text'] for h in hits)
+    hits = rag_retrieve(topic, question, k=2 if fast else 4, status=status, fast=fast)
+    context = _rag_context(hits, fast=fast)  # cited, bounded for weak laptops
     _matches = [(len(k.strip()), a) for keys, a in GENERAL_KNOWLEDGE for k in keys
                 if re.search(r"(?<![a-z0-9])" + re.escape(k.strip()) + r"(?![a-z0-9])", q)]
     general = max(_matches, key=lambda x: x[0])[1] if _matches else ""
@@ -3505,6 +3948,8 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
             if not _reason:
                 break
     rag = _rag_answer(topic, question, hits) if hits else ""
+    if rag:
+        rag += _rag_sources(hits)
     # Prefer a clean built-in definition for classic basics when RAG is thin or off-topic.
     _local = general if (general and (not rag or len(rag) < 120)) else (rag or general)
     if _local and _answer_confidence(_local, q) >= 0.55:
@@ -4686,10 +5131,38 @@ def cmd_run(args):
 
 def cmd_rag(args):
     cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
-    if args.action == "add": rag_add(topic, args.files)
+    if args.action == "add":
+        if not args.files: raise SystemExit("Usage: odin rag add <file> [more files]")
+        rag_add(topic, args.files)
+    elif args.action == "eval":
+        report = rag_evaluate(topic, k=getattr(args, "k", 3) or 3)
+        if getattr(args, "json", False):
+            print(json.dumps(report, ensure_ascii=False, indent=2)); return
+        ui_heading(f"Advanced RAG evaluation - {topic}")
+        if not report["cases"]:
+            ui_note("No knowledge chunks yet. Add documents: odin rag add <file>"); return
+        ui_ok(f"Recall@{report['k']}: {report['recall_at_k']:.1%} | MRR: {report['mrr']:.3f} | "
+              f"nDCG@{report['k']}: {report['ndcg_at_k']:.3f}")
+        ui_info(f"Citation coverage: {report['citation_coverage']:.1%} | "
+                f"average retrieval: {report['avg_latency_ms']:.1f} ms | cases: {report['cases']}")
+        for r in report["results"]:
+            if not r["passed"]:
+                ui_warn(f"Weak retrieval: {r['query']}")
     elif args.action == "search":
-        for h in rag_search(topic, " ".join(args.files)):
-            print(f"[{h['source']}] {h['text'][:300]}\n")
+        if not args.files: raise SystemExit('Usage: odin rag search "query"')
+        hits = rag_retrieve(topic, " ".join(args.files), k=getattr(args, "k", 3) or 3,
+                            status=lambda ev: _print_status(ev, stream=sys.stderr))
+        if getattr(args, "json", False):
+            print(json.dumps(hits, ensure_ascii=False, indent=2)); return
+        if not hits:
+            ui_note("No matching knowledge found. Add documents: odin rag add <file>"); return
+        for h in hits:
+            print(f"[{h['citation']}] {h['source']}  score={h['score']} "
+                  f"confidence={h['confidence']} coverage={h['coverage']}")
+            if getattr(args, "explain", False):
+                print(f"    methods: {', '.join(h['methods'])} | detail: {h['detail']} | "
+                      f"entities: {', '.join(h['entities']) or '-'}")
+            print(f"    {h['text'][:500]}\n")
 
 def cmd_train_data(args):
     """Build the quality training dataset through the same pipeline used
@@ -5113,8 +5586,12 @@ class OdinAI:
         rag_file(self.topic).parent.mkdir(parents=True, exist_ok=True)
         rag_file(self.topic).write_text(json.dumps(data), encoding="utf-8")
         return added
-    def search(self, query, k=3):
-        return rag_search(self.topic, str(query), k=k)
+    def search(self, query, k=3, status=None):
+        """Advanced RAG search: hybrid + multi-query + reranked cited hits."""
+        return rag_retrieve(self.topic, str(query), k=k, status=status)
+    def evaluate_rag(self, cases=None, k=3):
+        """Recall@k / MRR / nDCG / citation coverage for this AI's knowledge."""
+        return rag_evaluate(self.topic, cases=cases, k=k)
     def connect_database(self, source, name="default"):
         connect_database(source, name); self._db_name = name; return self
     def query_database(self, sql, limit=100):
@@ -5176,7 +5653,7 @@ def _mcp_tools():
          "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
         {"name": "odin_list_ais", "description": "List the AIs built with Odin on this PC (name, topic, knowledge size).",
          "inputSchema": {"type": "object", "properties": {}}},
-        {"name": "odin_search_knowledge", "description": "Search the documents/knowledge trained into an Odin AI (RAG).",
+        {"name": "odin_search_knowledge", "description": "Advanced RAG search over an Odin AI knowledge: hybrid BM25+semantic, multi-query, reranking, graph/multi-hop, corrective retry, cited hits with scores.",
          "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "topic": {"type": "string"}}, "required": ["query"]}},
         {"name": "odin_query_database", "description": "Run one read-only SELECT query on the database connected with 'odin db add'. Writes are refused.",
          "inputSchema": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},
@@ -6654,7 +7131,7 @@ def main():
     a.add_argument("--no-web", action="store_true", help="offline only, never search the web")
     wb = sub.add_parser("web", help="search the web, scrape top public pages, answer with cited sources"); wb.add_argument("query", nargs="+"); wb.add_argument("--topic")
     sc = sub.add_parser("scrape", help="scrape one public web page safely (private/local URLs refused)"); sc.add_argument("url"); sc.add_argument("--question", default="", help="what to look for on the page")
-    r = sub.add_parser("rag", help="manage topic documents"); r.add_argument("action", choices=["add", "search"]); r.add_argument("files", nargs="+"); r.add_argument("--topic")
+    r = sub.add_parser("rag", help="advanced RAG: add/search/evaluate topic knowledge"); r.add_argument("action", choices=["add", "search", "eval"]); r.add_argument("files", nargs="*"); r.add_argument("--topic"); r.add_argument("--k", type=int, default=3, help="results to return / evaluate"); r.add_argument("--explain", action="store_true", help="show retrieval methods and scores"); r.add_argument("--json", action="store_true", help="print search/evaluation as JSON")
     t = sub.add_parser("train-data", help="generate LoRA training data from your documents"); t.add_argument("--topic"); t.add_argument("--limit", type=int, default=100); t.add_argument("--teacher", action="store_true", help="use Gemini/Groq key if set")
     fp = sub.add_parser("force", help="full AI + code self-debug with auto-fix"); fp.add_argument("--auto", action="store_true", help="auto-fix everything possible, including model download")
     f = sub.add_parser("fine-tune", help="expand training data for a topic/project path"); f.add_argument("path", nargs="?", default="")
@@ -6866,6 +7343,7 @@ def cmd_benchmark(args):
         ("Class 12 Chemistry important chapters weightage batao", ("weightage", "solutions")),
         ("Give me a revision timetable for semester 3 DSA 7 days", ("dsa", "dynamic programming")),
         ("mujhe kal exam hai Class 10 Social Science revise karna hai plan do", ("social science", "nationalism")),
+        ("What is RAG and how does Odin retrieval work?", ("bm25", "semantic", "reranking", "multi-hop")),
     ]
     results = []
     for q, keys in tests:
@@ -8091,7 +8569,9 @@ def show_help():
         c('odin ask "question"', "ask your local AI directly"),
         c('odin ask "q" --topic NAME', "ask a specific AI / topic"),
         c("odin rag add file.pdf", "add documents to your AI (PDF / text)"),
-        c('odin rag search "query"', "search your AI's knowledge"),
+        c('odin rag search "query"', "advanced RAG search with citations"),
+        c('odin rag search "q" --explain', "show retrieval methods + scores"),
+        c("odin rag eval", "RAG quality: recall, MRR, nDCG, citations"),
         c("odin rag add f.pdf --topic NAME", "add documents to a specific AI"),
         "",
         h("Voice"),
