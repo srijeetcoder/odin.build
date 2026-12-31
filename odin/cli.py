@@ -540,7 +540,7 @@ def _clean_answer(text, prompt=""):
             break
         kept.append(line)
     text = "\n".join(kept).strip()
-    text = re.sub(r"(?i)^(odin|assistant|answer)\s*:\s*", "", text, count=1).strip()
+    text = re.sub(r"(?i)^(final answer|hinglish answer|answer in hinglish|odin|assistant|answer|jawab|uttar)\s*:\s*", "", text, count=1).strip()
     # Drop an exact duplicate of the first line if the model repeated itself.
     ls = [l for l in text.splitlines() if l.strip()]
     if len(ls) > 1 and ls[0].strip().lower() == ls[1].strip().lower():
@@ -658,9 +658,14 @@ def ask(topic, question, voice=False, brief=False, fast=False):
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
     if q in {"hi", "hello", "hey", "hii", "hiii", "namaste", "yo", "hello odin", "hi odin", "good morning", "good afternoon", "good evening", "hello how are you", "hi how are you", "how are you"}:
         return ("Hello! I am Odin, running locally on this PC. Ask me anything." if topic in {"general","default",""} else f"Hello! I am your {topic} AI, running locally on this PC. Ask me anything about {topic}.")
-    if any(p in q for p in ("dar lag", "daar lag", "darr lag", "exam ke liye dar", "exam se dar", "nervous about", "exam fear", "exam ka tension", "exam ki tension", "bahut tension", "panic ho", "ghabra", "quite afraid", "very afraid", "i am afraid", "afraid for my", "afraid of the exam", "scared of my", "scared for my")):
-        if any(w in q for w in ("mujhe", "lag", "hai", "ke liye", "bahut", "mera")):
-            return ("Dar lagna normal hai, iska matlab hai tumhe exam ki parwah hai. Abhi bas ek chhota step lo: "
+    _exam_words = ("exam", "board", "pariksha", "paper", "test")
+    _fear_words = ("dar", "daar", "darr", "tension", "nervous", "afraid", "scared",
+                   "panic", "ghabra", "chinta", "fear", "anxious", "anxiety", "stress")
+    if (any(w in q for w in _exam_words) and any(w in q for w in _fear_words)) or any(
+            p in q for p in ("bahut tension", "panic ho", "ghabra", "quite afraid", "very afraid",
+                             "i am afraid", "i am nervous", "bahut dar", "bohot dar", "dar lag")):
+        if any(w in q for w in ("mujhe", "lag", "hai", "ke liye", "bahut", "bohot", "mera", "meri", "raha", "rha", "exam ka", "exam se")):
+            return ("Dar lagna bilkul normal hai, iska matlab hai tumhe exam ki parwah hai. Ghabrao mat, hum saath me karenge. Abhi bas ek chhota step lo: "
                     "sabse easy chapter kholo, 25 minute padho, phir 5 minute break. Aaj sirf revision aur PYQ practice karo, "
                     "naya heavy topic mat uthao. Paani piyo, gehri saans lo, aur yaad rakho - ek exam tumhari poori zindagi decide nahi karta. "
                     "Batao, kaunsa subject sabse zyada darata hai? Wahi se saath me shuru karte hain.")
@@ -758,7 +763,7 @@ def ask(topic, question, voice=False, brief=False, fast=False):
     if model_path and Path(model_path).exists() and llama:
         if fast:
             # Share chat: no thinking generation at all (/no_think), short answer.
-            prompt = f"You are Odin, a helpful local AI about {topic}. /no_think\nUse the context if relevant, otherwise your own general knowledge. Reply in the same language style as the question (Hinglish question, Hinglish answer). Answer directly in 60-120 words, finish your last sentence, do not repeat the question, no <think> tags.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+            prompt = f"You are Odin, a helpful local AI about {topic}. /no_think\nUse the context if relevant, otherwise your own general knowledge. Answer briefly in the question's language. Output only the final answer, with no label and no reasoning.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
             raw = _fast_llama(prompt, model_path)
             text = _api_clean(_clean_answer(raw)) if raw else ""
             if text:
@@ -837,6 +842,7 @@ def _speech_text(text):
     text = re.sub(r"<think>.*?</think>", " ", text, flags=re.S | re.I)
     text = re.sub(r"<think>.*", " ", text, flags=re.S | re.I)  # unclosed: reasoning only
     text = re.sub(r"(?i)^\s*thinking\s*:\s*.*?(?=\n\n|$)", " ", text, flags=re.S)
+    text = re.sub(r"(?i)^\s*(final answer|hinglish answer|answer in hinglish|answer|jawab|uttar)\s*:\s*", "", text)
     # Code/tables read aloud are noise - point at the screen instead.
     text = re.sub(r"```.*?```", " The code is on your screen. ", text, flags=re.S)
     text = re.sub(r"https?://\S+", "the link on screen", text)
@@ -1986,17 +1992,123 @@ def _now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 def _api_clean(text):
-    """API/MCP/library answers: final answer only, no ANSI, no Thinking block."""
-    text = re.sub(r"\033\[[0-9;]*m", "", str(text))
-    text = re.sub(r"(?m)^\s*[✦*]?\s*Thinking:?\s*\n(?:^\s*[│|][^\n]*\n?)*", "", text)
-    text = re.sub(r"(?s)<think>.*?</think>", "", text)
-    text = re.sub(r"(?s)<think>.*$", "", text)
-    text = re.sub(r"(?i)^\s*(odin|assistant|answer)\s*:\s*", "", text.strip(), count=1)
-    # model sometimes repeats itself as a trailing "Answer: ..." copy
-    m = re.search(r"(?ms)\n\s*Answer:\s*(.+)$", text)
-    if m and m.group(1).strip()[:60].lower() in text[:m.start()].lower():
-        text = text[:m.start()]
-    return text.strip()
+    """API/share/MCP/library answers: ONE clean final answer only.
+
+    Small local models leak their working into the reply: <think> blocks
+    (closed, unclosed, or a stray </think> after the reasoning), the
+    rendered "Thinking" block, echoes of the prompt instructions
+    ("Answering the question directly, without repeating the question, in
+    the same language style..."), and a duplicated trailing
+    "Answer: ..." copy of the answer they just gave. Strip all of that
+    and keep the final answer once. Thinking-only output becomes "" so
+    callers use their honest fallback instead of showing reasoning.
+    """
+    text = re.sub(r"\033\[[0-9;]*m", "", str(text or ""))
+    text = text.replace("> EOF by user", "")
+    for tok in ("<|im_end|>", "<|endoftext|>", "<end_of_turn>", "</s>"):
+        text = text.split(tok)[0]
+    # Rendered thinking block from _clean_answer (header + border lines).
+    text = re.sub(r"(?m)^\s*[\u2726*]?\s*Thinking:?\s*\n(?:^\s*[\u2502|][^\n]*\n?)*", "", text)
+    text = re.sub(r"(?m)^\s*[\u2502|][^\n]*$", "", text)
+    has_code = "```" in text
+    if not has_code and "</think>" in text.lower():
+        # Reasoning before a stray/closing </think>, final answer after it:
+        # keep only what follows the last closing tag.
+        after = re.split(r"</think>", text, flags=re.I)[-1].strip()
+        if after:
+            text = after
+    text = re.sub(r"(?s)<think>.*?</think>", "", text, flags=re.I)
+    text = re.sub(r"(?s)<think>.*$", "", text, flags=re.I)  # unclosed: reasoning only
+    text = re.sub(r"</?think>", "", text, flags=re.I)
+    # Fake next chat turn the model invented: the real answer is above it.
+    kept = []
+    for line in text.splitlines():
+        if kept and re.match(r"(?i)^\s*(you|user|human|question)\s*:", line):
+            break
+        kept.append(line)
+    text = "\n".join(kept).strip()
+
+    _meta = [re.compile(p, re.I) for p in (
+        r"\bthe user is asking\b", r"\buser wants\b", r"\blet me (think|make sure|check|recall|start|see)\b",
+        r"\bfollowing the instructions?\b", r"\bsame language style\b",
+        r"\bwithout repeating the question\b", r"\banswering the question directly\b",
+        r"\b\d+\s*-\s*\d+ words\b", r"\bunder \d+ words\b",
+        r"\bfinish (your|the) last sentence\b", r"\bno need for extra words\b",
+        r"\bjust a direct answer\b", r"\banswer is straightforward\b",
+        r"\bcontext (mentions|does not|doesn't|contains|provided)\b",
+        r"\bno specific context\b", r"\buse the context if relevant\b",
+        r"\boutput only the final answer\b", r"\bno label and no reasoning\b",
+        r"\byou are odin, a helpful local ai\b", r"\bdo not repeat the question\b",
+        r"^\s*(okay|ok|so),?\s+(the user|i should|i need|let me)\b",
+        r"\bi (need|should|must) (to )?(answer|respond|mention|state|make sure)\b",
+        r"\bthe answer is\s*[\"\u201c]", r"\bthat'?s it\.?\s*$",
+    )]
+    def _is_meta(sent):
+        return any(p.search(sent) for p in _meta)
+    def _tokens(t):
+        stop = {"the","a","an","is","are","of","to","in","and","or","it","its","they","this","that","for","on","with","as","be","by","also","i","you"}
+        return {w for w in re.findall(r"[a-z0-9]+", t.lower()) if w not in stop}
+    def _overlap(a, b):
+        ta, tb = _tokens(a), _tokens(b)
+        return len(ta & tb) / max(1, min(len(ta), len(tb)))
+
+    # Duplicated "Answer: ..." copy (or reasoning, then "Answer: final"):
+    # when the part after the last answer-label repeats or replaces what
+    # came before, keep that final part once. A label at the very start
+    # is just stripped. Legit explanation + short answer stays whole.
+    _label = r"(?:final\s+answer|hinglish\s+answer|answer\s+in\s+hinglish|answer|jawab|uttar)"
+    matches = list(re.finditer(r"(?im)^[ \t]*" + _label + r"\s*:\s*", text))
+    if matches:
+        last = matches[-1]
+        before, after = text[:last.start()].strip(), text[last.end():].strip()
+        if before and after and (_overlap(before, after) >= 0.25 or _is_meta(before)
+                                 or re.search(r"(?i)\b(the user|let me|i should|instructions?)\b", before)):
+            text = after
+        elif not before:
+            text = after
+        else:
+            text = re.sub(r"(?im)^[ \t]*" + _label + r"\s*:\s*", "", text)
+    # Leading labels, repeatedly ("Hinglish answer:", "Answer:", "Odin:").
+    for _ in range(4):
+        stripped = re.sub(r"(?i)^\s*(?:" + _label + r"|odin|assistant)\s*:\s*", "", text, count=1).strip()
+        if stripped == text:
+            break
+        text = stripped
+    if has_code:
+        return _finish_sentence(text.strip())
+    # Drop instruction-echo / reasoning sentences and repeated sentences.
+    out_paras = []
+    seen = []
+    for para in re.split(r"\n\s*\n", text):
+        lines_out = []
+        for line in para.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            if re.match(r"^([-*+]|\d+[.)])\s+", line):  # list item: keep as-is unless meta/dup
+                if _is_meta(line) or any(_overlap(line, s) >= 0.9 for s in seen):
+                    continue
+                seen.append(line); lines_out.append(line); continue
+            sents = re.findall(r"[^.!?]+(?:[.!?]+[\"')\]]*)?\s*", line)
+            kept_sents = []
+            for sent in sents:
+                sent = sent.strip()
+                if not sent or _is_meta(sent):
+                    continue
+                if any(sent.lower() == s.lower() or _overlap(sent, s) >= 0.85 for s in seen):
+                    continue
+                seen.append(sent); kept_sents.append(sent)
+            if kept_sents:
+                lines_out.append(" ".join(kept_sents))
+        if lines_out:
+            out_paras.append("\n".join(lines_out))
+    text = "\n\n".join(out_paras).strip()
+    for _ in range(4):  # a label can surface after meta sentences are dropped
+        stripped = re.sub(r"(?i)^\s*(?:" + _label + r"|odin|assistant)\s*:\s*", "", text, count=1).strip()
+        if stripped == text:
+            break
+        text = stripped
+    return _finish_sentence(text)
 
 def _api_keys_file(): return HOME / "api_keys.json"
 def _load_api_keys():
