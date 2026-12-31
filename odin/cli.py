@@ -1080,7 +1080,7 @@ def _complex_answer(q):
                 f"Average speed = total distance / total time = {fmt(d)} km / {fmt(t)} hours = {fmt(d/t)} km/h. "
                 "Note: do not average the two speeds directly; use total distance over total time.")
     m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*%\s*discount.*?(?:price|rupaye|rs|₹)?\s*([0-9]+(?:\.[0-9]+)?)", q)
-    if m and any(w in q for w in ("original", "pehle", "asli")):
+    if m and len(re.findall(r"[0-9]+(?:\.[0-9]+)?\s*%\s*(?:discount|extra|off)", q)) < 2 and any(w in q for w in ("original", "pehle", "asli")):
         pct, paid = float(m.group(1)), float(m.group(2)); orig = paid * 100 / (100 - pct)
         return (f"Discount ke baad keemat original ka {fmt(100-pct)}% hai. Original price = {fmt(paid)} x 100 / {fmt(100-pct)} = {fmt(orig)} rupaye. "
                 f"Check: {fmt(orig)} ka {fmt(pct)}% = {fmt(orig*pct/100)}, {fmt(orig)} - {fmt(orig*pct/100)} = {fmt(paid)}.") if hing else (
@@ -1147,6 +1147,61 @@ def _complex_answer(q):
         v, r = nums[0], nums[1]
         return (f"Ohm ke niyam se V = I x R, isliye current I = V / R = {fmt(v)} / {fmt(r)} = {fmt(v/r)} ampere.") if hing else (
                 f"By Ohm's law V = I x R, so current I = V / R = {fmt(v)} / {fmt(r)} = {fmt(v/r)} amperes.")
+
+
+    # --- Complex families round: successive discount, linear eq, workers, SIP, GST, algebra, speed return ---
+    pcts=[float(x) for x in re.findall(r"([0-9]+(?:\.[0-9]+)?)\s*%\s*(?:discount|extra|off)",q)]
+    if len(pcts)>=2 and nums:
+        price=max(nums); steps=[]; cur=price
+        for pc in pcts:
+            cur=cur*(100-pc)/100; steps.append(fmt(cur))
+        return (f"Discount ek ke baad ek lagta hai, judta nahi. {fmt(price)} par pehle {fmt(pcts[0])}% off = {steps[0]}, phir us par {fmt(pcts[1])}% off = {steps[-1]} rupaye final price.") if hing else (f"Successive discounts multiply, they do not add. Final price = {fmt(cur)}.")
+    m=re.search(r"([0-9]+(?:\.[0-9]+)?)\s*x\s*([+\-])\s*([0-9]+(?:\.[0-9]+)?)\s*=\s*([0-9]+(?:\.[0-9]+)?)",q)
+    if m:
+        a=float(m.group(1)); b=float(m.group(3)); c=float(m.group(4)); rhs=c-b if m.group(2)=='+' else c+b; x=rhs/a
+        return (f"{fmt(a)}x = {fmt(c)} {'-' if m.group(2)=='+' else '+'} {fmt(b)} = {fmt(rhs)}, isliye x = {fmt(rhs)} / {fmt(a)} = {fmt(x)}.") if hing else (f"{fmt(a)}x = {fmt(rhs)}, so x = {fmt(x)}.")
+    if "workers" in q and len(nums)>=3:
+        w1,d1,w2=nums[0],nums[1],nums[2]; d=w1*d1/w2
+        return (f"Kul kaam = {fmt(w1)} x {fmt(d1)} = {fmt(w1*d1)} worker-din. {fmt(w2)} workers ke saath samay = {fmt(w1*d1)} / {fmt(w2)} = {fmt(d)} din. Workers dugne, samay aadha.") if hing else (f"Total work = {fmt(w1*d1)} worker-days, so {fmt(w2)} workers take {fmt(d)} days.")
+    if ("save" in q or "bacha" in q or "sip" in q) and "month" in q and len(nums)>=3:
+        monthly,rate,years=nums[0],nums[1],nums[2]; i=rate/1200; n=int(years*12); fv=monthly*(((1+i)**n-1)/i)*(1+i) if i else monthly*n
+        return (f"Har mahine {fmt(monthly)} rupaye, {fmt(years)} saal = {n} kist, kul jama {fmt(monthly*n)} rupaye. Lagbhag {fmt(rate)}% saalana return par value lagbhag {fmt(round(fv))} rupaye hogi. Ye andaza hai, return pakka nahi hota.") if hing else (f"Invested {fmt(monthly*n)}, approximate value {fmt(round(fv))} at {fmt(rate)}% yearly. Returns are not guaranteed.")
+    if "gst" in q and len(nums)>=2:
+        rate,base=(nums[0],nums[1]) if nums[0]<=50 else (nums[1],nums[0]); total=base*(100+rate)/100
+        return (f"GST matlab Goods and Services Tax, cheezon aur services par lagne wala tax. {fmt(base)} rupaye par {fmt(rate)}% GST = {fmt(base*rate/100)} rupaye, kul bill = {fmt(total)} rupaye.")
+    m=re.search(r"a\s*=\s*([0-9]+(?:\.[0-9]+)?).*?b\s*=\s*([0-9]+(?:\.[0-9]+)?)",q)
+    if m and "a^2" in q:
+        a,b=float(m.group(1)),float(m.group(2)); val=a*a+b*b-2*a*b
+        return (f"a^2 + b^2 - 2ab = (a-b)^2 hota hai. a={fmt(a)}, b={fmt(b)} rakho: {fmt(a*a)} + {fmt(b*b)} - {fmt(2*a*b)} = {fmt(val)}. Check: ({fmt(a)}-{fmt(b)})^2 = {fmt((a-b)**2)}.") if hing else (f"a^2+b^2-2ab=(a-b)^2 = {fmt(val)}.")
+    if ("car" in q or "gaadi" in q) and "km/h" in q and len(nums)>=3:
+        v1,t1,v2=nums[0],nums[1],nums[2]; dist=v1*t1; t2=dist/v2
+        return (f"Distance = speed x time = {fmt(v1)} x {fmt(t1)} = {fmt(dist)} km. Wapas {fmt(v2)} km/h se samay = {fmt(dist)} / {fmt(v2)} = {fmt(t2)} ghante. Kul samay = {fmt(t1)} + {fmt(t2)} = {fmt(t1+t2)} ghante.")
+    if "palindrome" in q:
+        return "Python me palindrome check:\n\ndef is_palindrome(s):\n    s = s.lower().replace(' ', '')\n    return s == s[::-1]\n\nprint(is_palindrome('madam'))  # True\n\nTrick: string ko ulta karke original se milao, barabar hai to palindrome hai."
+    if "promise" in q and ("async" in q or "javascript" in q):
+        return ("JavaScript me Promise ek vaada hai ki result baad me milega; .then() aur .catch() se handle karte hain. Async/await wahi kaam saaf tareeke se likhta hai:\n\n"
+                "fetch(url).then(r => r.json()).then(data => console.log(data));\n\nasync function load() {\n  const r = await fetch(url);\n  const data = await r.json();\n  console.log(data);\n}\n\nDono andar se Promise hi hain, async/await padhne me asaan hai.")
+    if "normalization" in q or "1nf" in q:
+        return ("Database normalization matlab data ko aise tables me baantna ki dohraav (duplication) aur galti kam ho. 1NF: har cell me ek hi value, koi list nahi. "
+                "2NF: 1NF ke saath, har column poori primary key par nirbhar ho. 3NF: 2NF ke saath, koi column dusre non-key column par nirbhar na ho. "
+                "Example: students table me student_id, naam rakho; course ka naam alag courses table me rakho, warna har student ke saath course naam dohrana padega.")
+    if "machine learning" in q and "deep learning" in q:
+        return ("AI sabse bada ghaira hai - machine ko samajhdari se kaam karana. Machine Learning AI ka hissa hai jisme model examples se pattern seekhta hai, jaise spam pehchanna. "
+                "Deep Learning ML ka hissa hai jisme bade neural networks hote hain, jaise photo pehchanna ya bhasha samajhna. Matlab: Deep Learning < Machine Learning < AI.")
+    if "essay" in q and ("technology" in q or "takneek" in q):
+        return ("Technology ke fayde aur nuksan par essay:\n\nAaj technology hamari zindagi ka hissa ban chuki hai. Iske fayde saaf hain - padhai, ilaaj, banking aur baatcheet kuch seconds me ho jati hai, door baithe log jud jate hain aur kaam tez hota hai.\n\n"
+                "Lekin nuksan bhi hain. Zyada screen time se sehat aur dhyaan bigadta hai, naukriyon par automation ka asar padta hai aur personal data ki suraksha ek badi chinta hai.\n\n"
+                "Conclusion: Technology khud achhi ya buri nahi hoti, uska istemal tay karta hai. Samajhdari aur santulan ke saath use karein to ye sabse badi taakat hai.")
+    if "tell me about yourself" in q or ("interview" in q and "fresher" in q):
+        return ("Interview me 'tell me about yourself' ka jawab 60-90 second me teen hisso me do: 1) Naam, padhai aur sheher. 2) Skills aur ek-do project jo sach me banaye hain, kya seekha. "
+                "3) Is role me kyun interest hai. Example: 'Main ek fresher hu, maine Python aur web development seekha hai aur ek chhota project banaya hai jisme maine problem solving seekhi. "
+                "Main is role me isliye aana chahta hu kyunki yahan seekhne aur kaam karne dono ka mauka milega.' Ratta mat maro, apni baat apne shabdon me bolo.")
+    if "blood pressure" in q or "bp high" in q:
+        return ("Blood pressure high ho to ghabrao mat, lekin halke me bhi mat lo. Namak kam karo, roz 30 minute chalo, wazan aur neend par dhyaan do, sharab/sigret se bacho aur BP ghar par note karo. "
+                "Agar BP baar-baar 140/90 se upar aaye, ya sir dard, seene me dard, saans phoolna ya dhundla dikhe to turant doctor ko dikhao - ye emergency ho sakti hai. Dawai sirf doctor ki salah se lo, khud se shuru ya band mat karo.")
+    if "dns" in q or ("internet" in q and "kaise kaam" in q):
+        return ("Internet aise kaam karta hai: jab tum website ka naam likhte ho, DNS us naam ko IP address (server ka number wala pata) me badalta hai, bilkul phonebook ki tarah. "
+                "Phir tumhara device us server se data maangta hai, data chhote packets me aata hai aur browser use jodkar page dikhata hai. Server woh computer hai jahan website rakhi hoti hai.")
 
     # --- Logic / reasoning puzzles (families, any numbers where possible) ---
     if "bulb" in q and "switch" in q:
@@ -5212,6 +5267,10 @@ def cmd_benchmark(args):
         ("baarish par ek chhoti poem likho", ("poem", "baarish")),
         ("Newton ka teesra niyam example ke saath", ("teesra", "reaction")),
         ("Explain Newton's third law", ("third", "reaction")),
+        ("Solve: 2x + 6 = 20, x kitna hai?", ("7",)),
+        ("GST kya hai, 18% GST ke saath 1000 ka bill kitna hoga?", ("1180",)),
+        ("Write a Python function to check palindrome string", ("palindrome", "def")),
+        ("Database normalization kya hai, 1NF 2NF 3NF example ke saath", ("1nf", "3nf")),
     ]
     results = []
     for q, keys in tests:
