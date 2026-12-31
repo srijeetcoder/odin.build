@@ -17,8 +17,50 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "context-deploy-1"  # visible stamp: proves which build served a page
+BUILD = "pure-answer-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
+
+# --- Purified answers -------------------------------------------------------
+# Default everywhere (terminal chat, share link, THOR page, API, library,
+# voice, MCP): only the clean final answer. No "Here is what I found on
+# the web", no Sources block, no [1] citation markers, no source links in
+# the process steps. Citations stay internal (retrieval metadata, status
+# payloads) and are shown only when explicitly toggled on:
+# ODIN_SHOW_SOURCES=1, --sources, "show_sources": true, or the page toggle.
+_SOURCE_STATE = threading.local()
+def _show_sources(show=None):
+    if show is not None:
+        return bool(show)
+    return os.environ.get("ODIN_SHOW_SOURCES", os.environ.get("ODIN_SOURCES", "")).strip().lower() in ("1", "on", "yes", "true")
+def _sources_visible():
+    return bool(getattr(_SOURCE_STATE, "show", False)) or _show_sources()
+def _purify_answer(text, show_sources=None):
+    """Strip web/source phrasing and citation markers from an answer.
+
+    With show_sources on, the Sources block itself is kept, but the
+    "found on the web" intro phrasing still goes - the answer leads."""
+    show = _show_sources(show_sources)
+    text = str(text or "")
+    # Protect fenced code: [1] inside code is code, not a citation.
+    parts = re.split(r"(```.*?```)", text, flags=re.S)
+    out = []
+    for part in parts:
+        if part.startswith("```"):
+            out.append(part); continue
+        part = re.sub(r"(?im)^[ \t]*(here is what i found on the web[^\n]*|internet par search karke jo mila[^\n]*|i read the page:[^\n]*|page padha:[^\n]*)\n?", "", part)
+        part = re.sub(r"(?i)\[\s*citation needed\s*\]\s*", "", part)
+        if not show:
+            part = re.sub(r"(?ims)^[ \t]*sources(?:\s*\([^)]*\))?\s*:\s*$.*\Z", "", part)
+            part = re.sub(r"(?im)^[ \t]*syllabus sources:.*$", "", part)
+            part = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\](?=\s*(?:[.!?;:,)\]]|$))", "", part, flags=re.M)
+            part = re.sub(r"(?i)\baccording to (wikipedia|the web|internet|sources?)\b[, ]*", "", part)
+        part = re.sub(r"[ \t]+([.!?;:,])", r"\1", part)
+        part = re.sub(r"[ \t]{2,}", " ", part)
+        out.append(part)
+    text = "".join(out)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return text
+
 def account_email():
     f = HOME / "account.json"
     if f.exists():
@@ -1684,7 +1726,7 @@ def _history_text(history, limit=4):
     return ("Conversation so far (use it for context, do not repeat it):\n"
             + "\n".join(turns) + "\n\n") if turns else ""
 
-def _core_prompt(topic, question, context, history, fast=False, voice=False, brief=False, retry_reason=""):
+def _core_prompt(topic, question, context, history, fast=False, voice=False, brief=False, retry_reason="", show_sources=None):
     length = ("2-4 short spoken sentences, plain words, no markdown or lists" if voice
               else "complete but concise; for a routine/plan/list give the full structured deliverable with times/steps")
     retry = (f"\nIMPORTANT: Your previous attempt failed because it {retry_reason}. "
@@ -1694,8 +1736,8 @@ def _core_prompt(topic, question, context, history, fast=False, voice=False, bri
             "TASK RULES: Complete the user's actual task fully in this reply. If they ask for a routine, "
             "plan, list, explanation, questions or writing, deliver it now with sensible assumptions - "
             "never stall, never ask for details you can reasonably assume, never refuse. Use the "
-            "conversation context for follow-ups. Use the cited documents below if relevant and cite them like [1] or [2] after the claims they support; never invent a citation. Otherwise use your "
-            "own general knowledge. You can search the web and scrape public pages when a question needs recent/external facts, citing sources. Output ONLY the final answer: no reasoning, no meta-talk about the "
+            "conversation context for follow-ups. Use the documents below if relevant. " + ("Cite them like [1] or [2] after the claims they support; never invent a citation. " if _show_sources(show_sources) else "Never add citation markers like [1], a Sources list, source links, or phrases like 'here is what I found on the web' - give only the clean final answer. ") + "Otherwise use your "
+            "own general knowledge. Output ONLY the final answer: no reasoning, no meta-talk about the "
             "user/instructions/language, no echoing the question, no 'Answer:' label, never start with 'No'. "
             f"Length: {length}. Always finish your last sentence.{retry}\n\n"
             f"{_history_text(history)}"
@@ -2383,7 +2425,30 @@ def _web_enabled(web=None):
 def _emit_status(status, stage, message, **extra):
     if not status:
         return
-    event = {"type": "status", "stage": stage, "message": str(message)}
+    message = str(message)
+    if not _sources_visible():
+        # Process stays visible, source identity does not.
+        extra = {k: v for k, v in extra.items() if k not in ("sources", "url", "title")}
+        if re.match(r"(?i)^(reading|padh raha hu):", message):
+            message = "Reading relevant pages..."
+        message = re.sub(r"(?i)^found \d+ sources - reading the most relevant pages\.\.\.$",
+                         "Reading relevant pages...", message)
+        message = re.sub(r"(?i)^\d+ sources mile.*$", "Relevant pages padh raha hu...", message)
+        message = message.replace("Sources read - writing the answer with citations...",
+                                  "Writing the answer...")
+        message = message.replace("Sources mil gaye, citations ke saath jawab likh raha hu...",
+                                  "Jawab likh raha hu...")
+        message = message.replace("Page read - writing the answer with citations...",
+                                  "Writing the answer...")
+        message = message.replace("Page padh liya, citations ke saath jawab likh raha hu...",
+                                  "Jawab likh raha hu...")
+        message = message.replace("No reliable source found on the web.",
+                                  "Could not verify that just now.")
+        message = message.replace("Internet par bharosemand source nahi mila.",
+                                  "Ye abhi verify nahi ho paya.")
+        message = re.sub(r"(?i)cited chunks?", "relevant chunks", message)
+        message = re.sub(r"(?i)reading sources", "reading relevant pages", message)
+    event = {"type": "status", "stage": stage, "message": message}
     event.update({k: v for k, v in extra.items() if v not in (None, "", [])})
     try:
         status(event)
@@ -2759,7 +2824,7 @@ def _search_queries(question):
             seen.add(v.lower()); out.append(v[:180])
     return out[:4]
 
-def _web_answer(question, hinglish=False, status=None):
+def _web_answer(question, hinglish=False, status=None, show_sources=None):
     """Search + scrape, answer with citations - relevance-gated hard.
 
     The question is rewritten to its core intent, several query variants
@@ -2900,14 +2965,15 @@ def _web_answer(question, hinglish=False, status=None):
                  "Sources mil gaye, citations ke saath jawab likh raha hu..." if hinglish
                  else "Sources read - writing the answer with citations...",
                  sources=[{"title": sources[i][0], "url": sources[i][1]} for i in order])
-    intro = ("Internet par search karke jo mila, sources ke saath:\n" if hinglish
-             else "Here is what I found on the web, with sources:\n")
-    src_label = "Sources:" if not hinglish else "Sources (yahi pages padhe hain):"
-    src_lines = "\n".join(f"[{renumber[i]}] {sources[i][0]} - {sources[i][1]}" for i in order)
-    body = "\n".join(f"- {sent} [{renumber[idx]}]" for _sc, sent, idx in facts)
-    return intro + body + f"\n\n{src_label}\n{src_lines}"
+    if _show_sources(show_sources):
+        src_label = "Sources:" if not hinglish else "Sources (yahi pages padhe hain):"
+        src_lines = "\n".join(f"[{renumber[i]}] {sources[i][0]} - {sources[i][1]}" for i in order)
+        body = "\n".join(f"- {sent} [{renumber[idx]}]" for _sc, sent, idx in facts)
+        return body + f"\n\n{src_label}\n{src_lines}"
+    # Purified: clean facts only - no intro, no markers, no source list.
+    return _purify_answer("\n".join(f"- {sent}" for _sc, sent, _idx in facts))
 
-def _scrape_answer(question, hinglish=False, status=None):
+def _scrape_answer(question, hinglish=False, status=None, show_sources=None):
     m = re.search(r"https?://[^\s)>\]]+", str(question or ""))
     if not m:
         return ""
@@ -2932,8 +2998,9 @@ def _scrape_answer(question, hinglish=False, status=None):
                  "Page padh liya, citations ke saath jawab likh raha hu..." if hinglish
                  else "Page read - writing the answer with citations...",
                  sources=[{"title": page["title"], "url": page["url"]}])
-    intro = f"Page padha: {page['title']}\n" if hinglish else f"I read the page: {page['title']}\n"
-    return intro + "\n".join(f"- {s} [1]" for s in sentences) + f"\n\nSources:\n[1] {page['title']} - {page['url']}"
+    if _show_sources(show_sources):
+        return "\n".join(f"- {s} [1]" for s in sentences) + f"\n\nSources:\n[1] {page['title']} - {page['url']}"
+    return _purify_answer("\n".join(f"- {s}" for s in sentences))
 
 def _wants_web(q):
     """Explicit search/scrape or recent-data questions use the internet."""
@@ -3013,7 +3080,7 @@ def _searchable(question, q):
         return False
     # gibberish guard: at least one term must look like a real word
     return any(re.search(r"[aeiou]", t) and not re.search(r"(.)\1\1", t) for t in terms)
-def _try_web_fallback(question, q, web, status=None):
+def _try_web_fallback(question, q, web, status=None, show_sources=None):
     """Automatic web search for unknown/weak answers. '' = stay local."""
     if not _web_enabled(web) or not _searchable(question, q):
         return ""
@@ -3023,7 +3090,7 @@ def _try_web_fallback(question, q, web, status=None):
                  "Ye jawab mere paas pakka nahi hai, internet par check kar raha hu..."
                  if _looks_hinglish(q) else
                  "I do not have this locally with confidence - checking the web...")
-    return _web_answer(question, hinglish=_looks_hinglish(q), status=status)
+    return _web_answer(question, hinglish=_looks_hinglish(q), status=status, show_sources=show_sources)
 
 
 # --- Conversation context: short follow-ups keep the previous entity ---
@@ -4540,7 +4607,7 @@ def _general_answer(q):
             return f"Hinglish/Hindi me: {hi}"
     return None
 
-def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None, eval_mode=False):
+def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None, eval_mode=False, show_sources=None):
     topic = str(topic or "general")
     question = str(question or "")
     if eval_mode:
@@ -4563,9 +4630,9 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     question, _carried = _resolve_followup(question, history)
     q = question.strip().lower().strip("?!. ").replace(",", "")
     if _web_enabled(web) and re.search(r"https?://", question):
-        return _scrape_answer(question, hinglish=_looks_hinglish(q), status=status)
+        return _scrape_answer(question, hinglish=_looks_hinglish(q), status=status, show_sources=show_sources)
     if web is True or (_web_enabled(web) and _wants_web(q)):
-        _web = _web_answer(question, hinglish=_looks_hinglish(q), status=status)
+        _web = _web_answer(question, hinglish=_looks_hinglish(q), status=status, show_sources=show_sources)
         if _web:
             return _web
         # offline/blocked: fall through to the local answer below
@@ -4687,7 +4754,7 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     _local_cov = max(_term_coverage(_terms, context), _term_coverage(_terms, general))
     _specific = bool(_distinctive_terms(question, _terms)) or bool(re.search(r"\b(19|20)\d{2}\b", q))
     if _specific and _is_factual_question(q) and _local_cov < 0.5:
-        _web = _try_web_fallback(question, q, web, status=status)
+        _web = _try_web_fallback(question, q, web, status=status, show_sources=show_sources)
         if _web:
             return _web
     cfg = load_config()
@@ -4700,7 +4767,7 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
             # Share chat: core prompt, validate, retry once with correction.
             reason = ""
             for _attempt in range(1 if eval_mode else 2):
-                prompt = _core_prompt(topic, question, context, history, fast=True, retry_reason=reason)
+                prompt = _core_prompt(topic, question, context, history, fast=True, retry_reason=reason, show_sources=show_sources)
                 raw = _fast_llama(prompt, model_path,
                                   n_predict=192 if eval_mode else 768,
                                   timeout=40 if eval_mode else 60)
@@ -4710,7 +4777,7 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
                     _ASK_CACHE[(topic, q)] = text
                     return text
                 if ok:  # weak/unknown local answer: search before refusing
-                    _web = _try_web_fallback(question, q, web, status=status)
+                    _web = _try_web_fallback(question, q, web, status=status, show_sources=show_sources)
                     if _web:
                         return _web
                     if not _REFUSAL_RE.search(text):
@@ -4718,7 +4785,7 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
                     break
             # fall through to one-shot llama below with fast flags
         if not eval_mode:  # eval never reloads the model one-shot
-            prompt = _core_prompt(topic, question, context, history, voice=voice, brief=brief)
+            prompt = _core_prompt(topic, question, context, history, voice=voice, brief=brief, show_sources=show_sources)
             _ctx = "1536" if fast else "4096"
             _tries = ([["-c", _ctx, "--temp", "0.5", "--log-disable", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.5"]]
                       if fast else
@@ -4727,7 +4794,7 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
             for _attempt in range(2):  # second pass = corrective retry
                 if _attempt:
                     prompt = _core_prompt(topic, question, context, history, fast=fast,
-                                          voice=voice, brief=brief, retry_reason=_reason)
+                                          voice=voice, brief=brief, retry_reason=_reason, show_sources=show_sources)
                 for extra in _tries:
                     try:
                         out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "512" if fast else "384" if voice else "1024", "--no-display-prompt"] + extra,
@@ -4739,7 +4806,7 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
                             if fast: _ASK_CACHE[(topic, q)] = text
                             return text
                         if ok:  # weak/unknown: automatic web search, then decide
-                            _web = _try_web_fallback(question, q, web, status=status)
+                            _web = _try_web_fallback(question, q, web, status=status, show_sources=show_sources)
                             if _web:
                                 return _web
                             if not _REFUSAL_RE.search(text):
@@ -4758,7 +4825,7 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
                 if not _reason:
                     break
     rag = _rag_answer(topic, question, hits) if hits else ""
-    if rag:
+    if rag and _show_sources(show_sources):
         rag += _rag_sources(hits)
     # Prefer whichever local source actually covers the question terms:
     # a built-in definition beats a long off-topic chunk, and a grounded
@@ -4773,14 +4840,14 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
         return _local
     # Unknown or weak local answer: automatically search the web, scrape
     # public pages and cite sources before ever refusing.
-    _web = _try_web_fallback(question, q, web, status=status)
+    _web = _try_web_fallback(question, q, web, status=status, show_sources=show_sources)
     if _web:
         return _web
     if _local and not _REFUSAL_RE.search(_local):
         return _local
-    _tried = " I also searched the web and could not find a reliable source for it." if _web_enabled(web) and _searchable(question, q) else ""
+    _tried = " I could not verify it just now." if _web_enabled(web) and _searchable(question, q) else ""
     if _looks_hinglish(q):
-        _tried_hi = " Maine internet par search bhi kiya, lekin ispar bharosemand source nahi mila." if _tried else ""
+        _tried_hi = " Ye abhi verify nahi ho paya." if _tried else ""
         return ("Ye mujhe abhi nahi pata - ye meri built-in jaankari se bahar hai." + _tried_hi +
                 " Koi science, maths, history ya general-knowledge ka sawal poochho, jaise 'gravity kya hai?' "
                 "Ya mujhe documents sikhao: odin rag add <file>.")
@@ -4794,16 +4861,23 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
             "You can also teach me by adding documents: odin rag add <file>. "
             "Once my local model is downloaded I can use its general knowledge too.")
 
-def ask(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None, eval_mode=False):
+def ask(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None, eval_mode=False, show_sources=None):
     """Ask an Odin AI. Pass status=callable to watch the live process:
-    thinking -> searching the web -> reading sources -> writing -> done.
-    Events are dicts {type, stage, message, ...}; the answer itself is
-    still returned as a plain string with citations when the web was used."""
-    _emit_status(status, "thinking", "Thinking...")
-    answer = _ask_impl(topic, question, voice=voice, brief=brief, fast=fast,
-                       history=history, web=web, status=status, eval_mode=eval_mode)
-    _emit_status(status, "done", "Answer ready.")
-    return answer
+    thinking -> searching -> reading -> writing -> done. The answer is
+    purified by default: clean final answer only, no source list or
+    citation markers. Pass show_sources=True (or ODIN_SHOW_SOURCES=1)
+    to opt into citations."""
+    show = _show_sources(show_sources)
+    _SOURCE_STATE.show = show
+    try:
+        _emit_status(status, "thinking", "Thinking...")
+        answer = _ask_impl(topic, question, voice=voice, brief=brief, fast=fast,
+                           history=history, web=web, status=status, eval_mode=eval_mode,
+                           show_sources=show)
+        _emit_status(status, "done", "Answer ready.")
+        return _purify_answer(answer, show_sources=show)
+    finally:
+        _SOURCE_STATE.show = False
 
 # --- Voice chat: talk to your AI, it talks back. ---
 # Two voice families: natural human-like personas (opt-in, internet for
@@ -6904,7 +6978,7 @@ def cmd_train_data(args):
 def _now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-def _api_clean(text):
+def _api_clean(text, show_sources=None):
     """API/share/MCP/library answers: ONE clean final answer only.
 
     Small local models leak their working into the reply: <think> blocks
@@ -6918,10 +6992,10 @@ def _api_clean(text):
     """
     text = re.sub(r"\033\[[0-9;]*m", "", str(text or ""))
     text = text.replace("> EOF by user", "")
-    # Citations are part of the answer: protect the Sources block from the
-    # sentence-level cleaning below (URLs contain dots that look like
-    # sentence breaks) and re-attach it verbatim at the end.
-    _src_m = re.search(r"(?im)^[ \t]*sources(?:\s*\([^)]*\))?\s*:\s*$", text)
+    # Purified by default: drop the Sources block and web phrasing. Only
+    # with the sources toggle on is the block protected and re-attached.
+    text = _purify_answer(text, show_sources=show_sources)
+    _src_m = re.search(r"(?im)^[ \t]*sources(?:\s*\([^)]*\))?\s*:\s*$", text) if _show_sources(show_sources) else None
     _sources_block = ""
     if _src_m:
         _sources_block = text[_src_m.start():].strip()
@@ -7003,7 +7077,7 @@ def _api_clean(text):
             break
         text = stripped
     if has_code:
-        return _finish_sentence(text.strip()) + (("\n\n" + _sources_block) if _sources_block else "")
+        return _purify_answer(_finish_sentence(text.strip()) + (("\n\n" + _sources_block) if _sources_block else ""), show_sources=show_sources)
     # Drop instruction-echo / reasoning sentences and repeated sentences.
     out_paras = []
     seen = []
@@ -7038,7 +7112,7 @@ def _api_clean(text):
         if stripped == text:
             break
         text = stripped
-    return _finish_sentence(text) + (("\n\n" + _sources_block) if _sources_block else "")
+    return _purify_answer(_finish_sentence(text) + (("\n\n" + _sources_block) if _sources_block else ""), show_sources=show_sources)
 
 def _api_keys_file(): return HOME / "api_keys.json"
 def _load_api_keys():
@@ -7274,9 +7348,10 @@ class OdinAI:
         cfg = load_config()
         self.topic = topic or cfg.get("topic", "general")
         self.name = ai_display_name(self.topic)
-    def ask(self, question, web=None, status=None, history=None):
+    def ask(self, question, web=None, status=None, history=None, show_sources=None):
         return _api_clean(ask(self.topic, str(question), web=web, status=status,
-                              history=history))
+                              history=history, show_sources=show_sources),
+                          show_sources=show_sources)
     def web_search(self, query, limit=5):
         """Search the web: [(title, url, snippet)] with sources."""
         return web_search(str(query), limit=limit)
@@ -7329,10 +7404,10 @@ class OdinAI:
                 "knowledge_chunks": len(data.get("chunks", [])), "local": True,
                 "databases": list(_load_databases())}
 
-def ask_ai(question, topic=None, web=None, status=None, history=None):
+def ask_ai(question, topic=None, web=None, status=None, history=None, show_sources=None):
     """One-line library call: from odin import ask_ai; ask_ai('What is physics?')
     Pass status=callable to watch thinking/searching/reading/writing live."""
-    return OdinAI(topic).ask(question, web=web, status=status, history=history)
+    return OdinAI(topic).ask(question, web=web, status=status, history=history, show_sources=show_sources)
 
 class OdinClient:
     """Talk to a running/deployed Odin API from Python (stdlib only).
@@ -7356,9 +7431,10 @@ class OdinClient:
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "ignore")
             raise RuntimeError(f"Odin API error {e.code}: {body[:300]}") from None
-    def ask(self, question, web=None, history=None):
+    def ask(self, question, web=None, history=None, show_sources=None):
         payload = {"question": str(question)}
         if web is not None: payload["web"] = bool(web)
+        if show_sources is not None: payload["show_sources"] = bool(show_sources)
         if history: payload["history"] = list(history)[-8:]
         return self._call("POST", "/ask", payload).get("answer", "")
     def chat(self, messages, model="odin"):
@@ -7371,7 +7447,7 @@ class OdinClient:
 def _mcp_tools():
     return [
         {"name": "odin_ask", "description": "Ask the user's local Odin AI a question. It can search the web and scrape public pages with cited sources for recent/external facts; set web=false to force offline.",
-         "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}, "topic": {"type": "string"}, "web": {"type": "boolean"}, "history": {"type": "array", "items": {"type": "object"}}}, "required": ["question"]}},
+         "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}, "topic": {"type": "string"}, "web": {"type": "boolean"}, "show_sources": {"type": "boolean"}, "history": {"type": "array", "items": {"type": "object"}}}, "required": ["question"]}},
         {"name": "odin_web_search", "description": "Search the web and return titles, URLs and snippets (sources).",
          "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
         {"name": "odin_scrape", "description": "Scrape one public web page safely and return its readable text blocks. Private/local URLs are refused.",
@@ -7391,7 +7467,7 @@ def _mcp_call_tool(name, args):
     if name == "odin_ask":
         web = args.get("web") if isinstance(args.get("web"), bool) else None
         hist = args.get("history") if isinstance(args.get("history"), list) else None
-        return OdinAI(args.get("topic") or None).ask(str(args.get("question", "")), web=web, history=hist)
+        return OdinAI(args.get("topic") or None).ask(str(args.get("question", "")), web=web, history=hist, show_sources=args.get("show_sources") if isinstance(args.get("show_sources"), bool) else None)
     if name == "odin_web_search":
         return json.dumps([{"title": t, "url": u, "snippet": sn}
                            for t, u, sn in web_search(str(args.get("query", "")))], indent=2)
@@ -8227,6 +8303,8 @@ def cmd_serve(args):
                 history = [h for h in payload["history"] if isinstance(h, dict)][-8:] or history
             session = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session", "")))[:32] or "api"
             web_flag = payload.get("web") if isinstance(payload.get("web"), bool) else None
+            show_flag = payload.get("show_sources", payload.get("sources"))
+            show_flag = show_flag if isinstance(show_flag, bool) else None
             want_stream = bool(payload.get("stream")) or "text/event-stream" in self.headers.get("accept", "")
             if not q:
                 self._send(400, {"error": 'Send JSON like {"question": "What is physics?"} or OpenAI-style {"messages": [{"role": "user", "content": "..."}]}'}); return
@@ -8250,7 +8328,7 @@ def cmd_serve(args):
                 def on_status(event):
                     process.append(event); sse("status", event)
                 with lock:  # one local model: answer one request at a time
-                    answer = _api_clean(ask(topic, q[:4000], history=history, web=web_flag, status=on_status))
+                    answer = _api_clean(ask(topic, q[:4000], history=history, web=web_flag, status=on_status, show_sources=show_flag), show_sources=show_flag)
                 _log_qna("api", self.client_address[0], session, name, topic, q, answer)
                 if path == "/v1/chat/completions":
                     sse("message", {"id": "chatcmpl-odin-" + secrets.token_hex(6),
@@ -8269,7 +8347,7 @@ def cmd_serve(args):
                 return
             with lock:  # one local model: answer one request at a time
                 answer = _api_clean(ask(topic, q[:4000], history=history, web=web_flag,
-                                        status=process.append))
+                                        status=process.append, show_sources=show_flag), show_sources=show_flag)
             _log_qna("api", self.client_address[0], session, name, topic, q, answer)
             if path == "/v1/chat/completions":
                 self._send(200, {"id": "chatcmpl-odin-" + secrets.token_hex(6), "object": "chat.completion",
@@ -8381,8 +8459,8 @@ button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:1
 </style></head><body>
 <header><b>{n}</b><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.<br>Specialized only on {t}, not specialized on other topics. A teacher API generated the knowledge chunks for this topic; bigger base models may answer broader topics better.</span></header>
 <div id="chat"><div class="msg ai">Hello! Ask me anything about {t}.</div></div>
-<form id="f" onsubmit="return false"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><button id="b" type="submit">Ask</button></form>
-<footer>Answers come from a small local AI specialized only on {t} - it can search the web and scrape public pages with cited sources; off-topic answers can still be weak or wrong. If this page stops, the owner's PC went offline.<br>Odin {VERSION} build {BUILD}</footer>
+<form id="f" onsubmit="return false"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><label style="align-self:center;font-size:13px;color:#b8a86a;white-space:nowrap"><input type="checkbox" id="src" style="width:auto"> Sources</label><button id="b" type="submit">Ask</button></form>
+<footer>Answers come from a small local AI specialized only on {t} - off-topic answers can still be weak or wrong. If this page stops, the owner's PC went offline.<br>Odin {VERSION} build {BUILD}</footer>
 <script>
 const urlK=new URLSearchParams(location.search).get('k')||(location.pathname.match(/^\\/k\\/([^\\/]+)/)||[])[1]||'';
 const embeddedK=__ODIN_EMBEDDED_KEY__;
@@ -8410,7 +8488,7 @@ const proc=wait.querySelector('.process'),ansEl=wait.querySelector('.ans');
 function showStatus(ev){{const row=document.createElement('div');row.textContent=ev.message||ev.stage||'Working...';
 if(ev.sources&&ev.sources.length){{ev.sources.slice(0,3).forEach(src=>{{const a=document.createElement('a');a.href=src.url;a.target='_blank';a.rel='noopener';a.textContent='↳ '+(src.title||src.url);const line=document.createElement('div');line.appendChild(a);proc.appendChild(line);}});}}
 proc.appendChild(row);scroll();}}
-try{{const r=await fetch('/k/'+encodeURIComponent(k)+'/ask',{{method:'POST',credentials:'same-origin',headers:{{'content-type':'application/json','x-odin-key':k}},body:JSON.stringify({{question:text,session:sid,k:k,stream:true}})}});
+try{{const r=await fetch('/k/'+encodeURIComponent(k)+'/ask',{{method:'POST',credentials:'same-origin',headers:{{'content-type':'application/json','x-odin-key':k}},body:JSON.stringify({{question:text,session:sid,k:k,stream:true,show_sources:document.getElementById('src').checked}})}});
 let final='';
 if(r.body&&r.body.getReader){{const reader=r.body.getReader();const dec=new TextDecoder();let buf='';
 while(true){{const chunk=await reader.read();if(chunk.done)break;buf+=dec.decode(chunk.value,{{stream:true}});
@@ -8762,9 +8840,11 @@ def cmd_share(args):
                 session = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session", "")))[:32] or "share"
                 body_key = str(payload.get("k", ""))
                 web_flag = payload.get("web") if isinstance(payload.get("web"), bool) else None
+                show_flag = payload.get("show_sources", payload.get("sources"))
+                show_flag = show_flag if isinstance(show_flag, bool) else None
                 want_stream = bool(payload.get("stream"))
             except Exception:
-                q = ""; session = "share"; body_key = ""; web_flag = None; want_stream = False
+                q = ""; session = "share"; body_key = ""; web_flag = None; show_flag = None; want_stream = False
             if not self._key_ok(body_key):
                 self._send(403, json.dumps({"error": "This link is missing its private key. Ask the owner for the full link."})); return
             if not q:
@@ -8789,10 +8869,10 @@ def cmd_share(args):
             with lock:  # one local model: answer one friend at a time
                 try:
                     answer = ask(topic, q, fast=True, history=histories.get(session, []),
-                                 web=web_flag, status=on_status)
+                                 web=web_flag, status=on_status, show_sources=show_flag)
                 except Exception:
                     answer = ""
-            answer = _api_clean(answer)  # final answer only - no thinking on the share page
+            answer = _api_clean(answer, show_sources=show_flag)  # purified final answer only
             if not answer:  # never show a bare "No answer" to a friend
                 answer = (f"Sorry, I could not generate an answer for that just now. "
                           f"Try asking me something about {topic.replace('-', ' ')} in a shorter way, "
@@ -8967,10 +9047,11 @@ def main():
     mp.add_argument("--examples", type=int, default=200); mp.add_argument("--epochs", type=int, default=1)
     mp.add_argument("--json", action="store_true", help="print the plan as JSON")
     a = sub.add_parser("ask", help="ask your local AI (web search + scraping built in)"); a.add_argument("question", nargs="+"); a.add_argument("--topic")
-    a.add_argument("--web", action="store_true", help="force a web search with cited sources")
+    a.add_argument("--web", action="store_true", help="force a web search (clean answer, no sources unless --sources)")
+    a.add_argument("--sources", action="store_true", help="show citations/sources (off by default)")
     a.add_argument("--no-web", action="store_true", help="offline only, never search the web")
-    wb = sub.add_parser("web", help="search the web, scrape top public pages, answer with cited sources"); wb.add_argument("query", nargs="+"); wb.add_argument("--topic")
-    sc = sub.add_parser("scrape", help="scrape one public web page safely (private/local URLs refused)"); sc.add_argument("url"); sc.add_argument("--question", default="", help="what to look for on the page")
+    wb = sub.add_parser("web", help="search the web, scrape top public pages, clean answer (sources only with --sources)"); wb.add_argument("query", nargs="+"); wb.add_argument("--topic"); wb.add_argument("--sources", action="store_true", help="show citations/sources (off by default)")
+    sc = sub.add_parser("scrape", help="scrape one public web page safely (private/local URLs refused)"); sc.add_argument("url"); sc.add_argument("--question", default="", help="what to look for on the page"); sc.add_argument("--sources", action="store_true", help="show citations/sources (off by default)")
     r = sub.add_parser("rag", help="advanced RAG: add/search/evaluate topic knowledge"); r.add_argument("action", choices=["add", "search", "eval"]); r.add_argument("files", nargs="*"); r.add_argument("--topic"); r.add_argument("--k", type=int, default=3, help="results to return / evaluate"); r.add_argument("--explain", action="store_true", help="show retrieval methods and scores"); r.add_argument("--json", action="store_true", help="print search/evaluation as JSON")
     t = sub.add_parser("train-data", help="generate LoRA training data from your documents"); t.add_argument("--topic"); t.add_argument("--limit", type=int, default=100); t.add_argument("--teacher", action="store_true", help="use Gemini/Groq key if set")
     fp = sub.add_parser("force", help="full AI + code self-debug with auto-fix"); fp.add_argument("--auto", action="store_true", help="auto-fix everything possible, including model download")
@@ -9265,13 +9346,14 @@ def _dispatch(args):
         cfg = load_config()
         web = True if getattr(args, "web", False) else False if getattr(args, "no_web", False) else None
         print(ask_with_process(args.topic or cfg.get("topic", "general"), " ".join(args.question),
-                               stream=sys.stderr, web=web))
+                               stream=sys.stderr, web=web, show_sources=True if getattr(args, "sources", False) else None))
     elif args.cmd == "web":
         cfg = load_config(); print(ask_with_process(args.topic or cfg.get("topic", "general"),
-                                                    " ".join(args.query), stream=sys.stderr, web=True))
+                                                    " ".join(args.query), stream=sys.stderr, web=True,
+                                                    show_sources=True if getattr(args, "sources", False) else None))
     elif args.cmd == "scrape":
         q = (args.question + " " if args.question else "Summarize this page ") + args.url
-        print(_scrape_answer(q, status=lambda ev: _print_status(ev, stream=sys.stderr)))
+        print(_scrape_answer(q, status=lambda ev: _print_status(ev, stream=sys.stderr), show_sources=True if getattr(args, "sources", False) else None))
     elif args.cmd == "rag": cmd_rag(args)
     elif args.cmd == "train-data": cmd_train_data(args)
     elif args.cmd == "force": cmd_force(auto=args.auto)
@@ -10911,9 +10993,9 @@ def show_help():
         c("odin share", "try-link: pick which AI, friends chat on phone, no install"),
         c("odin share NAME", "share that AI directly (topic or AI name)"),
         c("odin share --choose", "choose which AI/model to share from a list"),
-        c("odin web QUERY", "search web + scrape pages, cited sources"),
+        c("odin web QUERY", "search web + scrape pages, clean answer (--sources to cite)"),
         c("odin scrape URL", "scrape one public page safely"),
-        c('odin ask --web "latest news"', "force web search with sources"),
+        c('odin ask --web "latest news"', "force web search, clean answer (--sources to cite)"),
         c('odin ask --no-web "question"', "offline only, no web search"),
         c("odin model-plan", "compare 0.6B/1.7B/4B/8B RAM, train base, GPU time"),
         c("odin model-plan --json", "higher-model plan as JSON for scripts"),

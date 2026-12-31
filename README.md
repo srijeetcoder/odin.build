@@ -87,7 +87,7 @@ odin --help             # all commands
 odin --version          # show version
 odin system             # system info + recommended model
 odin ask "question"     # ask your local AI (web search + scraping built in)
-odin web "latest news"  # search web + scrape pages, cited sources
+odin web "latest news"  # search web + scrape pages, clean answer (--sources to cite)
 odin scrape https://example.com  # scrape one public page safely
 odin ask --no-web "q"   # offline only, never search the web
 odin rag add notes.pdf  # add documents to your topic
@@ -157,8 +157,10 @@ MCP and voice - can search the web and scrape public pages. Ask for
 recent/external facts ("latest news about...", "today's gold price",
 "search the web for...") or paste a public URL, and Odin searches
 (DuckDuckGo + Brave + Bing in parallel, plus Wikipedia, no API key),
-scrapes the top public pages, and answers with numbered citations and
-a Sources list. Questions are first rewritten to their core intent -
+scrapes the top public pages, and answers cleanly - purified by
+default, with no Sources list or citation markers. Citations are kept
+internal and shown only when toggled on (`--sources`,
+`ODIN_SHOW_SOURCES=1`, `"show_sources": true`, or the page toggle). Questions are first rewritten to their core intent -
 voice framing like "I am a college student, I don't know what are X,
 explain X in brief" searches for X, not for the framing words - then
 several query variants run, results are reranked by core-term coverage
@@ -171,8 +173,8 @@ are answered locally first, with no search at all.
 If Odin does not know an answer - the local model refuses, hedges,
 answers generically, or barely covers the question (a general
 confidence check, not per-question patches) - it automatically
-searches the web, scrapes public pages and answers with citations
-before refusing. Sources that do not actually cover the question are
+searches the web, scrapes public pages and answers cleanly
+before refusing (sources only when toggled on). Sources that do not actually cover the question are
 rejected, so unknown or fictional topics get an honest "I searched
 and found no reliable source" instead of irrelevant cited text.
 Creative and personal requests are never sent to a search engine. Safety: only public http/https pages - localhost, LAN/private IPs
@@ -187,7 +189,7 @@ engine - the model and your documents stay on this PC.
 
 The process is visible while it happens, everywhere: terminal chat and
 `odin ask` / `odin web` print each step (Thinking... Searching the web...
-Reading: <source>... Writing the answer with citations... Answer ready),
+Reading relevant pages... Writing the answer... Answer ready),
 the share-link chat shows the same steps live inside the answer bubble
 with clickable sources, and the HTTP API streams them when you send
 `"stream": true` (Server-Sent Events: `status` events, then the final
@@ -380,7 +382,7 @@ download or API key: multi-query expansion, hybrid BM25 + hashed semantic
 vectors, reciprocal-rank fusion, cross-feature reranking with diversity,
 graph-lite entity links for multi-hop questions, and a self/corrective loop
 that rewrites and retries when question coverage is weak. Answers built from
-documents carry numbered citations and a Sources list. The index is cached in
+documents stay internal unless the sources toggle is on. The index is cached in
 memory, context is bounded, and retrieval falls back cleanly when knowledge is
 missing, so it stays fast on weak laptops. Measure it any time with
 `odin rag eval` (Recall@k, MRR, nDCG@k, citation coverage, latency) and inspect

@@ -17,6 +17,8 @@ export interface AskOptions {
   history?: HistoryTurn[];
   /** Force web search on/off for this question. */
   web?: boolean;
+  /** Show citations/sources. Default false: clean purified answer only. */
+  showSources?: boolean;
 }
 
 export interface ChatMessage {

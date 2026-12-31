@@ -253,6 +253,7 @@
       <nav class="chat-list" id="chatList" aria-label="Recent chats"></nav>
       <div class="sidebar-foot">
         <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Checking backend…</span></div>
+        <label class="status" style="cursor:pointer"><input type="checkbox" id="sourcesToggle"> Show sources</label>
         <button class="side-action" id="settingsBtn" type="button">⚙&nbsp; Backend settings</button>
         <div class="made">Made with Odin. THOR runs on the owner’s PC/server; this page is only the chat window.</div>
       </div>
@@ -328,6 +329,34 @@
     };
 
     const $ = (selector) => document.querySelector(selector);
+    // Purified answers by default: no Sources list, no citation markers,
+    // no "found on the web" phrasing - even from an older backend.
+    // Citations appear only when the Show sources toggle is on.
+    function showSources() { return Boolean(settings.showSources); }
+    function purifyAnswer(text) {
+      let out = String(text || "");
+      out = out.replace(/^\s*(here is what i found on the web[^\n]*|internet par search karke jo mila[^\n]*|i read the page:[^\n]*)\n?/gim, "");
+      out = out.replace(/\[\s*citation needed\s*\]\s*/gi, "");
+      if (!showSources()) {
+        out = out.replace(/^[ \t]*sources(?:\s*\([^)]*\))?\s*:\s*$[\s\S]*$/im, "");
+        out = out.replace(/^[ \t]*syllabus sources:.*$/gim, "");
+        out = out.replace(/\s*\[\d+(?:\s*,\s*\d+)*\](?=\s*(?:[.!?;:,)\]]|$))/gm, "");
+      }
+      return out.replace(/\n{3,}/g, "\n\n").trim();
+    }
+    function cleanStep(event) {
+      const step = { ...event };
+      if (!showSources()) {
+        delete step.sources; delete step.url; delete step.title;
+        if (/^(reading|padh raha hu):/i.test(step.message || "")) step.message = "Reading relevant pages...";
+        step.message = String(step.message || "")
+          .replace(/Sources read - writing the answer with citations\.\.\./, "Writing the answer...")
+          .replace(/Found \d+ sources - reading the most relevant pages\.\.\./, "Reading relevant pages...")
+          .replace(/cited chunks?/gi, "relevant chunks");
+        if (step.detail && /^https?:\/\//.test(step.detail)) delete step.detail;
+      }
+      return step;
+    }
     const threadEl = $("#thread"), scrollEl = $("#scroll"), inputEl = $("#input");
     const sendBtn = $("#sendBtn"), sendIcon = $("#sendIcon"), stopIcon = $("#stopIcon");
     const chatListEl = $("#chatList"), statusDot = $("#statusDot"), statusText = $("#statusText");
@@ -339,7 +368,7 @@
       ["Simple Hinglish", "Data structures and algorithms simple Hinglish me samjhao"],
     ];
 
-    let settings = loadJson("thor-settings", { backend: CONFIG.directBackend, key: "" });
+    let settings = loadJson("thor-settings", { backend: CONFIG.directBackend, key: "", showSources: false });
     let chats = loadJson("thor-chats", []);
     let activeId = localStorage.getItem("thor-active-chat") || "";
     let abortController = null;
@@ -476,7 +505,7 @@
         : "Thinking";
       const steps = (message.process || []).map((step) => {
         const text = step.label || step.message || step.text || step.stage || "Working";
-        const detail = step.detail || step.url || "";
+        const detail = showSources() ? (step.detail || step.url || "") : "";
         const detailHtml = detail
           ? `<small>${/^https?:\/\//.test(detail)
               ? `<a href="${escapeHtml(safeUrl(detail))}" target="_blank" rel="noopener noreferrer">${escapeHtml(detail)}</a>`
@@ -500,7 +529,7 @@
             ${processHtml(message)}
             ${message.error
               ? `<div class="error-box">${escapeHtml(message.content)}</div>`
-              : `<div class="answer">${renderMarkdown(message.content)}</div>`}
+              : `<div class="answer">${renderMarkdown(purifyAnswer(message.content))}</div>`}
             <div class="msg-actions">
               <button class="msg-action" type="button" data-action="copy" data-index="${index}">Copy</button>
               <button class="msg-action" type="button" data-action="regenerate" data-index="${index}">Regenerate</button>
@@ -600,9 +629,10 @@
       }, 100);
       const seen = new Set();
       return {
-        addStep(event) {
+        addStep(rawEvent) {
+          const event = cleanStep(rawEvent || {});
           const label = event.label || event.message || event.text || friendlyStage(event.stage);
-          const detail = event.detail || event.url || event.query || "";
+          const detail = showSources() ? (event.detail || event.url || "") : "";
           const key = `${label}|${detail}`;
           if (!label || seen.has(key)) return;
           seen.add(key);
@@ -662,7 +692,7 @@
       return ({
         thinking: "Thinking",
         searching: "Searching the web",
-        reading: "Reading sources",
+        reading: "Reading relevant pages",
         writing: "Writing the answer",
         knowledge: "Searching THOR knowledge",
         done: "Answer ready",
@@ -748,11 +778,12 @@
             session: chat.id,
             stream: true,
             web: true,
+            show_sources: showSources(),
           }),
           signal: abortController.signal,
           cache: "no-store",
         });
-        const answer = await readStream(response, live);
+        const answer = purifyAnswer(await readStream(response, live));
         if (!answer.trim()) throw new Error("THOR returned an empty answer. Try again, or check that the backend model is loaded.");
         const seconds = await live.reveal(answer);
         chat.messages.push({ role: "assistant", content: answer, thinkingSeconds: seconds });
@@ -831,11 +862,19 @@
       dialog.showModal();
     });
     $("#settingsForm").addEventListener("submit", () => {
-      settings = { backend: $("#backendInput").value.trim(), key: $("#keyInput").value.trim() };
+      settings = { ...settings, backend: $("#backendInput").value.trim(), key: $("#keyInput").value.trim() };
       localStorage.setItem("thor-settings", JSON.stringify(settings));
       checkHealth(); toast("Backend settings saved");
     });
 
+    const sourcesToggle = $("#sourcesToggle");
+    sourcesToggle.checked = showSources();
+    sourcesToggle.addEventListener("change", () => {
+      settings = { ...settings, showSources: sourcesToggle.checked };
+      localStorage.setItem("thor-settings", JSON.stringify(settings));
+      renderAll();
+      toast(sourcesToggle.checked ? "Sources on" : "Sources off - clean answers");
+    });
     if (!activeChat() && chats.length) activeId = chats[0].id;
     renderAll(); resizeInput(); checkHealth();
     if (matchMedia("(pointer:fine)").matches) inputEl.focus();

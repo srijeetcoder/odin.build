@@ -62,6 +62,8 @@ class OdinClient {
       payload.history = options.history.slice(-8);
     }
     if (typeof options.web === "boolean") payload.web = options.web;
+    // Answers are purified by default; opt in to citations explicitly.
+    if (typeof options.showSources === "boolean") payload.show_sources = options.showSources;
     const data = await this._call("POST", "/ask", payload);
     return data.answer || "";
   }
