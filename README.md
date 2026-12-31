@@ -49,6 +49,9 @@ odin import file.odin   # load an exported AI on any PC
 odin serve              # local API on http://127.0.0.1:8765
 odin voice              # voice chat: speak to your AI, it speaks back
 odin voice --check      # check voice + microphone engines on this PC
+odin voice --list-voices  # list female/male voices installed on this PC
+odin voice --choose-voice # pick Odin's voice (most natural first)
+odin voice --gender female  # prefer a female voice (or male)
 odin say "hello"        # speak text aloud
 ```
 
@@ -63,6 +66,16 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
 - **Odin listens** with Windows' built-in dictation, or a local
   whisper/vosk install on Mac/Linux. No recogniser? Voice chat falls
   back to typing while Odin still speaks the answers.
+- **Thinking is never spoken.** The dim Thinking block stays on screen;
+  Odin speaks only the final answer, in short plain sentences made for
+  listening (no markdown, bullets or code read aloud).
+- **Choose the voice:** `odin voice --list-voices` shows every voice on
+  your PC with gender and language, most natural first (Indian English
+  preferred). Pick with `--choose-voice`, `--voice "<name>"` or
+  `--gender female|male`, set speed with `--rate slow|normal|fast` —
+  or just say "female voice", "speak slower", "short answers",
+  "repeat that" or "change voice" during voice chat. Your choice is
+  saved on this PC.
 - Audio never leaves your PC. No cloud voice API, no API key — the
   core AI and the voice are both local.
 - Power users can plug in any engine:

@@ -487,7 +487,7 @@ def _rag_answer(topic, question, hits):
         picked = [(scored[0][1], max(scored, key=lambda x: x[0])[2])]
     return _finish_sentence(" ".join(sent for _, sent in picked)[:1200])  # best-matching sentence first
 
-def ask(topic, question):
+def ask(topic, question, voice=False, brief=False):
     q = question.strip().lower().strip("?!. ").replace(",", "")
     if not q:
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
@@ -551,10 +551,16 @@ def ask(topic, question):
     model_path = cfg.get("model_path")
     llama = find_llama()
     if model_path and Path(model_path).exists() and llama:
-        prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. Answer directly and clearly, with an example when useful. Think in at most 2 short sentences inside <think>...</think>, then give the complete final answer in under 250 words and always finish your last sentence. Do not repeat the question and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+        if voice:
+            # Spoken answers: short, plain, no markdown/code/lists to read out.
+            # Thinking stays on screen only - it is never spoken (see _speech_text).
+            length = "1-2 short sentences" if brief else "2-4 short sentences"
+            prompt = f"You are Odin, a helpful local AI about {topic}, talking out loud. Use the context if relevant, otherwise use your own general knowledge. Think silently in at most 1 short sentence inside <think>...</think>, then give ONLY the final spoken answer in {length}, in plain everyday words. No markdown, no bullet points, no code, no tables, no links, no headings. Give one small example only if it truly helps. Always finish your last sentence. Do not repeat the question, do not mention your thinking, and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+        else:
+            prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. Answer directly and clearly, with an example when useful. Think in at most 2 short sentences inside <think>...</think>, then give the complete final answer in under 250 words and always finish your last sentence. Do not repeat the question and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
         for extra in (["-c", "4096", "--temp", "0.7", "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", "4096", "--temp", "0.7"], []):
             try:
-                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "1024", "--no-display-prompt"] + extra,
+                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "384" if voice else "1024", "--no-display-prompt"] + extra,
                                      capture_output=True, text=True, timeout=180, input="")
                 text = _clean_answer(out.stdout)
                 if text:
@@ -593,16 +599,186 @@ def ask(topic, question):
 # Power users can override either side:
 #   ODIN_TTS_CMD='my-tts {text}'   ODIN_STT_CMD='my-stt'  (prints text)
 def _speech_text(text):
-    """Clean an answer so it sounds right spoken aloud."""
+    """Clean an answer so it sounds right spoken aloud.
+
+    Thinking is for the screen only: the rendered "Thinking" block and any
+    raw <think> reasoning are removed here, so Odin never speaks them.
+    """
     text = re.sub(r"\033\[[0-9;]*m", "", str(text))
+    # Rendered thinking block from _clean_answer: header + border lines,
+    # up to the blank line before the real answer.
+    text = re.sub(r"(?m)^\s*[\u2726*]?\s*Thinking\s*\n(?:^\s*[\u2502|][^\n]*\n?)+", "", text)
+    text = re.sub(r"(?m)^\s*[\u2502|][^\n]*$", "", text)  # stray thinking border lines
     text = re.sub(r"<think>.*?</think>", " ", text, flags=re.S | re.I)
+    text = re.sub(r"<think>.*", " ", text, flags=re.S | re.I)  # unclosed: reasoning only
+    text = re.sub(r"(?i)^\s*thinking\s*:\s*.*?(?=\n\n|$)", " ", text, flags=re.S)
+    # Code/tables read aloud are noise - point at the screen instead.
+    text = re.sub(r"```.*?```", " The code is on your screen. ", text, flags=re.S)
     text = re.sub(r"https?://\S+", "the link on screen", text)
+    text = re.sub(r"(?m)^\s*[-*+]\s+", "", text)          # bullet markers
+    text = re.sub(r"(?m)^\s*\d+[.)]\s+", "", text)       # numbered-list markers
+    text = text.replace("|", ", ")
+    # Say symbols and abbreviations the way a person would.
+    for pat, say in ((r"m/s\^2", "metres per second squared"), (r"\bPYQ\b", "P Y Q"),
+                     (r"\bAI\b", "A I"), (r"\bRAG\b", "rag"), (r"\bAPI\b", "A P I"),
+                     (r"\bGGUF\b", "G G U F"), (r"\be\.g\.", "for example"),
+                     (r"\bi\.e\.", "that is"), (r"\betc\.", "etcetera")):
+        text = re.sub(pat, say, text)
     text = re.sub(r"(?<=[0-9a-zA-Z])\*(?=[0-9a-zA-Z])", " times ", text)
     text = re.sub(r"\^", " to the power ", text)
-    text = text.replace("%", " percent").replace(" = ", " equals ")
-    text = re.sub(r"[*_`#>]+", "", text)
-    text = re.sub(r"\s+", " ", text).strip()
+    text = text.replace("%", " percent").replace(" = ", " equals ").replace(" & ", " and ")
+    text = re.sub(r"[*_`#>~]+", "", text)
+    text = re.sub(r"[^\w\s.,!?;:'\"()\-]", " ", text)  # drop emoji/symbols
+    text = re.sub(r"\s+", " ", text).strip(" ,;")
     return text
+
+
+# Known natural-sounding built-in voices, best first. Windows ships e.g.
+# Heera (female, en-IN), Ravi (male, en-IN), Zira (female), David (male),
+# Hazel (female, en-GB); macOS ships Samantha, Daniel, Karen, Rishi, Moira...
+_NATURAL_VOICES = ("aria", "jenny", "guy", "heera", "ravi", "zira", "hazel",
+                   "samantha", "daniel", "karen", "rishi", "moira", "tessa",
+                   "veena", "david", "catherine", "george", "susan", "linda")
+_FEMALE_NAMES = {"heera", "zira", "hazel", "samantha", "karen", "moira", "tessa",
+                 "veena", "catherine", "susan", "linda", "aria", "jenny", "fiona",
+                 "allison", "ava", "siri", "lekha", "priya"}
+_MALE_NAMES = {"ravi", "david", "daniel", "rishi", "george", "guy", "alex",
+               "fred", "thomas", "oliver", "hemant", "arjun"}
+
+def _voice_gender(name, reported=""):
+    g = (reported or "").strip().lower()
+    if g.startswith("f"):
+        return "female"
+    if g.startswith("m"):
+        return "male"
+    words = set(re.split(r"[^a-z]+", (name or "").lower()))
+    if words & _FEMALE_NAMES:
+        return "female"
+    if words & _MALE_NAMES:
+        return "male"
+    return "unknown"
+
+def list_voices():
+    """Voices installed on this PC: [{name, gender, language, natural}]."""
+    voices = []
+    system = platform.system()
+    try:
+        if system == "Windows" and shutil.which("powershell"):
+            script = ("Add-Type -AssemblyName System.Speech; "
+                      "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                      "$s.GetInstalledVoices() | ForEach-Object { $i = $_.VoiceInfo; "
+                      "[Console]::Out.WriteLine($i.Name + '|' + $i.Gender + '|' + $i.Culture.Name) }; "
+                      "$s.Dispose()")
+            out = subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                                 capture_output=True, text=True, timeout=60)
+            for line in out.stdout.splitlines():
+                parts = [x.strip() for x in line.split("|")]
+                if len(parts) == 3 and parts[0]:
+                    voices.append({"name": parts[0], "gender": _voice_gender(parts[0], parts[1]),
+                                   "language": parts[2]})
+        elif system == "Darwin" and shutil.which("say"):
+            out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=30)
+            for line in out.stdout.splitlines():
+                m = re.match(r"^(\S+(?: \S+)?)\s+([a-z]{2}[_-][A-Z]{2})\s+#", line)
+                if m and m.group(2).lower().startswith("en"):
+                    voices.append({"name": m.group(1), "gender": _voice_gender(m.group(1)),
+                                   "language": m.group(2).replace("_", "-")})
+        elif shutil.which("espeak-ng") or shutil.which("espeak"):
+            # espeak variants give real male/female choices offline.
+            for name, variant, gender in (("English female (natural variant f3)", "en+f3", "female"),
+                                          ("English male (natural variant m3)", "en+m3", "male"),
+                                          ("English female (variant f4)", "en+f4", "female"),
+                                          ("English male (variant m1)", "en+m1", "male"),
+                                          ("English (default)", "en", "unknown")):
+                voices.append({"name": name, "gender": gender, "language": "en",
+                               "variant": variant})
+    except Exception:
+        pass
+    for v in voices:
+        low = v["name"].lower()
+        v["natural"] = ("natural" in low or "neural" in low
+                        or any(n in low for n in _NATURAL_VOICES))
+    # Most natural first: natural/neural, then Indian English, then English.
+    def score(v):
+        return ((50 if v["natural"] else 0)
+                + (30 if v["language"].lower().startswith("en-in") else 0)
+                + (20 if v["language"].lower().startswith("en") else 0)
+                + (5 if v["gender"] in ("female", "male") else 0))
+    return sorted(voices, key=score, reverse=True)
+
+def _voice_settings():
+    cfg = load_config()
+    return {"name": cfg.get("voice_name", ""), "gender": cfg.get("voice_gender", "any"),
+            "rate": cfg.get("voice_rate", "normal")}
+
+def save_voice_choice(name="", gender=None, rate=None):
+    cfg = load_config()
+    if name:
+        cfg["voice_name"] = name
+        cfg["voice_gender"] = _voice_gender(name)
+    if gender in ("female", "male", "any"):
+        cfg["voice_gender"] = gender
+        if gender != "any" and _voice_gender(cfg.get("voice_name", "")) not in (gender,):
+            cfg.pop("voice_name", None)  # old voice is the other gender - re-pick
+    if rate in ("slow", "normal", "fast"):
+        cfg["voice_rate"] = rate
+    save_config(cfg)
+    return _voice_settings()
+
+def pick_voice():
+    """The voice Odin will actually use: saved choice, else most natural
+    installed voice matching the saved gender (female/male/any)."""
+    st = _voice_settings()
+    voices = list_voices()
+    if not voices:
+        return None
+    if st["name"]:
+        for v in voices:
+            if v["name"].lower() == st["name"].lower():
+                return v
+    if st["gender"] in ("female", "male"):
+        for v in voices:
+            if v["gender"] == st["gender"]:
+                return v
+    return voices[0]
+
+def describe_voice(v):
+    if not v:
+        return "no voice found on this PC"
+    bits = [v["name"]]
+    if v["gender"] in ("female", "male"):
+        bits.append(v["gender"])
+    if v.get("language"):
+        bits.append(v["language"])
+    if v.get("natural"):
+        bits.append("natural")
+    return ", ".join(bits)
+
+def choose_voice_interactive():
+    """Numbered picker: every installed voice, gender + language shown."""
+    voices = list_voices()
+    if not voices:
+        print("No voices found on this PC yet.")
+        return None
+    print(f"\n{C['cyan']}{C['b']}Choose Odin's voice{C['reset']} {C['dim']}(most natural first){C['reset']}")
+    for i, v in enumerate(voices, 1):
+        print(f"  {i}. {describe_voice(v)}")
+    print("  exit. Keep current voice")
+    try:
+        raw = ask_input("Enter number: ").strip()
+    except MenuExit:
+        return pick_voice()
+    if raw.isdigit() and 1 <= int(raw) <= len(voices):
+        v = voices[int(raw) - 1]
+        save_voice_choice(name=v["name"])
+        print(f"Odin will speak as: {describe_voice(v)}")
+        try:
+            speak("Hello! This is my new voice. Ask me anything.")
+        except KeyboardInterrupt:
+            pass
+        return v
+    print("Keeping current voice.")
+    return pick_voice()
 
 def _tts_engine():
     if os.getenv("ODIN_TTS_CMD"):
@@ -618,23 +794,28 @@ def _tts_engine():
     return None
 
 def speak(text):
-    """Speak text aloud with the local OS voice. Returns True if spoken."""
+    """Speak the final answer aloud (never the thinking) in the chosen
+    voice. Returns True if spoken."""
     text = _speech_text(text)
     if not text:
         return False
-    # Speak sentence by sentence: no engine chokes on a long answer,
-    # and Ctrl+C can stop between sentences.
+    # Speak sentence by sentence (long sentences split at commas): natural
+    # pauses, no engine chokes, Ctrl+C stops between chunks.
     chunks, cur = [], ""
     for sent in re.split(r"(?<=[.!?])\s+", text):
-        if len(cur) + len(sent) > 500 and cur:
-            chunks.append(cur); cur = sent
-        else:
-            cur = (cur + " " + sent).strip()
+        pieces = [sent] if len(sent) <= 320 else re.split(r"(?<=,)\s+", sent)
+        for piece in pieces:
+            if len(cur) + len(piece) > 320 and cur:
+                chunks.append(cur); cur = piece
+            else:
+                cur = (cur + " " + piece).strip()
     if cur:
         chunks.append(cur)
     engine = _tts_engine()
     if not engine:
         return False
+    voice = None if os.getenv("ODIN_TTS_CMD") else pick_voice()
+    rate = _voice_settings()["rate"]
     for chunk in chunks:
         env = dict(os.environ, ODIN_VOICE_TEXT=chunk)
         try:
@@ -644,16 +825,29 @@ def speak(text):
                     cmd.append(chunk)
                 subprocess.run(cmd, env=env, timeout=300)
             elif platform.system() == "Windows":
+                select = ""
+                if voice:
+                    env["ODIN_VOICE_NAME"] = voice["name"]
+                    select = "try { $s.SelectVoice($env:ODIN_VOICE_NAME) } catch {}; "
+                win_rate = {"slow": -2, "normal": -1, "fast": 1}[rate]  # -1 sounds most natural
                 script = ("Add-Type -AssemblyName System.Speech; "
                           "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                          + select + f"$s.Rate = {win_rate}; "
                           "$s.Speak($env:ODIN_VOICE_TEXT); $s.Dispose()")
                 subprocess.run(["powershell", "-NoProfile", "-Command", script],
                                env=env, timeout=300, capture_output=True)
             elif platform.system() == "Darwin":
-                subprocess.run(["say", chunk], env=env, timeout=300)
+                cmd = ["say", "-r", str({"slow": 140, "normal": 165, "fast": 200}[rate])]
+                if voice:
+                    cmd += ["-v", voice["name"]]
+                subprocess.run(cmd + [chunk], env=env, timeout=300)
             elif shutil.which("espeak-ng") or shutil.which("espeak"):
-                subprocess.run([shutil.which("espeak-ng") or shutil.which("espeak"), chunk],
-                               env=env, timeout=300, capture_output=True)
+                cmd = [shutil.which("espeak-ng") or shutil.which("espeak"),
+                       "-s", str({"slow": 130, "normal": 155, "fast": 190}[rate]),
+                       "-p", "45" if voice and voice["gender"] == "female" else "35"]
+                if voice and voice.get("variant"):
+                    cmd += ["-v", voice["variant"]]
+                subprocess.run(cmd + [chunk], env=env, timeout=300, capture_output=True)
             elif shutil.which("spd-say"):
                 subprocess.run(["spd-say", "-w", chunk], env=env, timeout=300)
         except KeyboardInterrupt:
@@ -661,6 +855,22 @@ def speak(text):
         except Exception:
             return False
     return True
+
+def normalize_voice_question(q):
+    """Clean a spoken/typed voice prompt before it reaches the model:
+    drop wake words and filler, fix common mis-hearings, keep the meaning."""
+    q = " ".join(str(q).split()).strip(" .")
+    q = re.sub(r"(?i)^(hey|hi|hello|ok|okay)\s+odin[,\s]+", "", q)
+    q = re.sub(r"(?i)^odin[,\s]+", "", q)
+    q = re.sub(r"(?i)^(please\s+)?(can|could|would) you (please\s+)?(tell me|say)?\s*", "", q)
+    q = re.sub(r"(?i)^(please\s+)?(tell me|i want to know|i wanna know)\s+", "", q)
+    q = re.sub(r"(?i)\s+please$", "", q)
+    q = re.sub(r"\b(\w+)( \1\b)+", r"\1", q, flags=re.I)  # stuttered repeats
+    for heard, meant in ((r"(?i)\bblooms taxonomy\b", "Bloom's Taxonomy"),
+                         (r"(?i)\bpy queue\b", "PYQ"), (r"(?i)\bpie queue\b", "PYQ"),
+                         (r"(?i)\bwhats\b", "what is"), (r"(?i)\bhows\b", "how is")):
+        q = re.sub(heard, meant, q)
+    return q.strip(" ,") or "hello"
 
 def _stt_engine():
     if os.getenv("ODIN_STT_CMD"):
@@ -757,13 +967,16 @@ def voice_chat(topic, speak_answers=True, typed=False):
     """Hands-free loop: you speak, Odin answers out loud. Local only."""
     tts, stt = voice_status()
     print(f"\n{C['cyan']}{C['b']}Voice chat with your '{topic}' AI{C['reset']}")
-    print(f"  Odin speaks with: {tts or 'no voice found on this PC (answers stay on screen)'}")
+    print(f"  Odin speaks with: {describe_voice(pick_voice()) if tts else 'no voice found on this PC (answers stay on screen)'}")
     print(f"  Odin listens with: {stt or 'no microphone recogniser found - you type, Odin speaks'}")
     if platform.system() == "Linux" and not tts:
         print(f"  {C['dim']}Tip: install a voice with: sudo apt install espeak-ng{C['reset']}")
-    print(f"  {C['dim']}Say or type 'exit' to stop. Ctrl+C stops Odin mid-sentence.{C['reset']}\n")
+    print(f"  {C['dim']}Say 'change voice', 'female voice', 'male voice', 'speak slower',")
+    print(f"  'short answers', 'repeat that', or 'exit'. Thinking shows on screen, never spoken.{C['reset']}\n")
     use_typed = typed or not stt
     misses = 0
+    brief = False
+    last_answer = ""
     while True:
         try:
             if use_typed:
@@ -798,7 +1011,43 @@ def voice_chat(topic, speak_answers=True, typed=False):
                 try: speak("Bye! I will be here when you need me.")
                 except KeyboardInterrupt: pass
             break
-        ans = spinner("Odin is thinking", lambda: ask(topic, q))
+        cmd = q.strip().lower().strip(".!")
+        def say_line(line):
+            print(f"{C['green']}{C['b']}Odin:{C['reset']} {line}\n")
+            if speak_answers:
+                try: speak(line)
+                except KeyboardInterrupt: print("(stopped speaking)\n")
+        if cmd in {"repeat", "repeat that", "say that again", "say it again", "again"}:
+            if last_answer:
+                print(f"{C['green']}{C['b']}Odin:{C['reset']} {last_answer}\n")
+                if speak_answers:
+                    try: speak(last_answer)  # speak() strips thinking itself
+                    except KeyboardInterrupt: print("(stopped speaking)\n")
+            else:
+                say_line("I have not answered anything yet. Ask me a question first.")
+            continue
+        if cmd in {"change voice", "choose voice", "voice choice", "list voices", "show voices", "/voices"}:
+            choose_voice_interactive(); continue
+        gender = ("female" if any(w in cmd for w in ("female voice", "woman voice", "girl voice", "female"))
+                  else "male" if any(w in cmd for w in ("male voice", "man voice", "boy voice", "male")) else "")
+        if gender and "voice" in cmd:
+            save_voice_choice(gender=gender)
+            chosen = pick_voice()
+            say_line(f"Done. I will speak in a {gender} voice now: {describe_voice(chosen)}." if chosen
+                     else f"Saved. I will use a {gender} voice as soon as one is available on this PC.")
+            continue
+        if cmd in {"speak slower", "slower", "slow down", "speak faster", "faster", "normal speed"}:
+            rate = "slow" if "slow" in cmd else "fast" if "fast" in cmd else "normal"
+            save_voice_choice(rate=rate)
+            say_line(f"Okay, speaking at {rate} speed now.")
+            continue
+        if cmd in {"short answers", "shorter answers", "brief answers", "detailed answers", "long answers", "normal answers"}:
+            brief = "short" in cmd or "brief" in cmd
+            say_line("Okay, short answers from now on." if brief else "Okay, detailed answers from now on.")
+            continue
+        q = normalize_voice_question(q)
+        ans = spinner("Odin is thinking", lambda: ask(topic, q, voice=True, brief=brief))
+        last_answer = ans
         print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}\n")
         if speak_answers:
             try:
@@ -809,9 +1058,36 @@ def voice_chat(topic, speak_answers=True, typed=False):
 
 def cmd_voice(args):
     cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
+    if args.list_voices:
+        voices = list_voices()
+        if not voices:
+            print("No voices found on this PC. On Linux: sudo apt install espeak-ng")
+            return
+        print("Voices on this PC (most natural first):")
+        for i, v in enumerate(voices, 1):
+            print(f"  {i}. {describe_voice(v)}")
+        print(f"Current: {describe_voice(pick_voice())}  (rate: {_voice_settings()['rate']})")
+        print('Choose one: odin voice --voice "<name>"   or   odin voice --gender female|male')
+        return
+    if args.choose_voice:
+        choose_voice_interactive(); return
+    if args.voice or args.gender or args.rate:
+        if args.voice:
+            match = next((v for v in list_voices() if v["name"].lower() == args.voice.lower()), None)
+            save_voice_choice(name=match["name"] if match else args.voice)
+        if args.gender:
+            save_voice_choice(gender=args.gender)
+        if args.rate:
+            save_voice_choice(rate=args.rate)
+        print(f"Odin will speak as: {describe_voice(pick_voice())}  (rate: {_voice_settings()['rate']})")
+        if not args.once and not args.check:
+            try: speak("Hello! This is my voice. Ask me anything.")
+            except KeyboardInterrupt: pass
+            return
     if args.check:
         tts, stt = voice_status()
-        print(f"Odin speaks with:  {tts or 'NOT FOUND'}")
+        print(f"Odin speaks with:  {describe_voice(pick_voice()) if tts else 'NOT FOUND'}")
+        print(f"Voice rate:        {_voice_settings()['rate']}  (change: odin voice --rate slow|normal|fast)")
         print(f"Odin listens with: {stt or 'NOT FOUND (voice chat will use typing + spoken answers)'}")
         if platform.system() == "Linux" and not tts:
             print("Install a voice: sudo apt install espeak-ng")
@@ -820,7 +1096,7 @@ def cmd_voice(args):
         print("Audio never leaves this PC - no cloud voice API is used.")
         return
     if args.once:
-        ans = ask(topic, args.once)
+        ans = ask(topic, normalize_voice_question(args.once), voice=True)
         print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}")
         if not args.no_speak and not speak(ans):
             print("(no voice engine on this PC, answer shown on screen only)")
@@ -828,6 +1104,10 @@ def cmd_voice(args):
     voice_chat(topic, speak_answers=not args.no_speak, typed=args.typed)
 
 def cmd_say(args):
+    if getattr(args, "voice", ""):
+        save_voice_choice(name=args.voice)
+    if getattr(args, "gender", ""):
+        save_voice_choice(gender=args.gender)
     text = " ".join(args.text)
     if not speak(text):
         print(text)
@@ -945,7 +1225,14 @@ def main():
     v.add_argument("--no-speak", action="store_true", help="do not speak answers aloud")
     v.add_argument("--check", action="store_true", help="show which local voice/mic engines were found")
     v.add_argument("--once", default="", help="ask one question and speak the answer")
+    v.add_argument("--list-voices", action="store_true", help="list voices on this PC (female/male, natural first)")
+    v.add_argument("--choose-voice", action="store_true", help="pick Odin's voice from a numbered list")
+    v.add_argument("--voice", default="", help="speak with this installed voice name")
+    v.add_argument("--gender", choices=["female", "male", "any"], default="", help="prefer a female/male voice")
+    v.add_argument("--rate", choices=["slow", "normal", "fast"], default="", help="speaking speed")
     sy = sub.add_parser("say", help="speak text aloud with the local OS voice"); sy.add_argument("text", nargs="+")
+    sy.add_argument("--voice", default="", help="speak with this installed voice name")
+    sy.add_argument("--gender", choices=["female", "male", "any"], default="", help="prefer a female/male voice")
     if "--help" in sys.argv or "-h" in sys.argv:
         show_help(); return
     args = p.parse_args()
@@ -1251,6 +1538,9 @@ def show_help():
         "odin ask \"question\"     ask directly",
         "odin voice              voice chat: speak, Odin speaks back (local)",
         "odin voice --check      check voice + microphone engines",
+        "odin voice --list-voices  list female/male voices on this PC",
+        "odin voice --choose-voice pick Odin's voice (natural first)",
+        "odin voice --gender female  prefer a female (or male) voice",
         "odin say \"hello\"        speak text aloud",
         "odin rag add file.pdf   add documents",
         "odin fine-tune          automatic Colab/Kaggle LoRA fine-tuning",
