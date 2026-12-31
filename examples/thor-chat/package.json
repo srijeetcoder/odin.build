@@ -1,0 +1,11 @@
+{
+  "name": "thor-chat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "THOR ChatGPT-style web chat for an Odin AI, deployable on Vercel.",
+  "scripts": {
+    "dev": "vercel dev",
+    "deploy": "vercel --prod"
+  },
+  "type": "module"
+}
