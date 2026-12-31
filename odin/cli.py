@@ -381,6 +381,14 @@ GENERAL_KNOWLEDGE = [
     (("question paper", "generate questions", "make questions", "set a paper"), "A good question paper balances topics, marks and difficulty: easy questions to start, medium in the middle, a few hard ones to separate toppers, all mapped to the syllabus. Generating questions from PYQs keeps the style realistic while making every question fresh, so students cannot just memorise old answers."),
     (("exam preparation", "how to study", "study plan", "revise for exam"), "Effective exam preparation: 1) list topics from the syllabus, 2) solve PYQs topic-wise, 3) note every mistake and its reason, 4) revise weak topics first, 5) take timed mock tests in the final days. Short daily revision beats one long cramming session."),
     (("difficulty level", "easy medium hard questions"), "Question difficulty: easy questions test recall (definitions, direct formulas), medium questions need application (multi-step problems), hard questions need analysis (unseen combinations). A balanced paper is roughly 30% easy, 50% medium, 20% hard."),
+    (("tcp vs udp", "tcp and udp", "difference between tcp", "tcp", "udp"), "TCP and UDP are transport protocols. TCP is reliable and ordered: it checks delivery and resends lost packets, so web pages and files arrive complete. UDP is fast and fire-and-forget: no delivery guarantee, so live video, games and voice calls use it because a late packet is useless anyway."),
+    (("neural network", "neural networks", "deep learning"), "A neural network is a model of connected layers of simple units (neurons) that learn patterns from examples by adjusting weights. Input goes in, hidden layers transform it, and the output is a prediction - for example recognising a cat in a photo. Deep learning means networks with many hidden layers."),
+    (("ram vs rom", "ram and rom", "difference between ram", "rom"), "RAM is fast, temporary working memory: it holds running apps and clears when power goes off. ROM is permanent storage for firmware like the BIOS/boot code: it keeps its data without power and is rarely changed. Example: 8 GB RAM for apps, ROM chips that start the PC."),
+    (("big o", "time complexity", "space complexity"), "Big O notation describes how an algorithm's time or memory grows as input size n grows, ignoring constants. O(1) constant, O(log n) binary search, O(n) linear scan, O(n log n) good sorting, O(n^2) nested loops. Example: doubling n doubles O(n) work but quadruples O(n^2) work."),
+    (("vaccine", "vaccines", "vaccination"), "A vaccine trains the immune system safely: it shows a harmless form or piece of a germ so the body makes antibodies and memory cells. If the real germ attacks later, the body recognises it and fights fast, so you do not fall seriously ill. Example: the polio vaccine has nearly wiped out polio worldwide."),
+    (("spanish", "hola"), "Hello in Spanish is 'Hola' (pronounced OH-lah). A few more: thank you = gracias, please = por favor, goodbye = adios, yes = si, no = no."),
+    (("transformer model", "attention mechanism"), "A transformer is the neural-network architecture behind modern language models. Its attention mechanism lets every word look at other words in the sentence and weigh which ones matter, so context is understood. Example: in 'the animal did not cross the street because it was tired', attention links 'it' to 'animal'."),
+    (("cybersecurity", "cyber security", "hacking"), "Cybersecurity is protecting systems and data from attacks: strong unique passwords, two-factor authentication, updates, backups and not clicking suspicious links. Hacking means breaking into systems - ethical hackers do it with permission to find weaknesses first."),
 ]
 
 def _clean_answer(text, prompt=""):
@@ -480,6 +488,15 @@ def ask(topic, question):
     m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:divided by|/)\s*0(?:\.0+)?\b", q)
     if m:
         return "Division by zero is undefined - no number multiplied by 0 gives back " + m.group(1) + ", so " + m.group(1) + " / 0 has no answer."
+    m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(times|multiplied by|divided by|plus|minus|added to|subtracted from)\s*(-?[0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        a, op, b = float(m.group(1)), m.group(2), float(m.group(3))
+        if op in ("divided by",) and b == 0:
+            return "Division by zero is undefined - no number multiplied by 0 gives back " + m.group(1) + "."
+        val = {"times": a*b, "multiplied by": a*b, "divided by": a/b if b else 0,
+               "plus": a+b, "added to": a+b, "minus": a-b, "subtracted from": b-a}[op]
+        if float(val).is_integer(): val = int(val)
+        return f"{m.group(1)} {op} {m.group(3)} = {val}"
     # simple arithmetic, answered exactly
     expr = re.sub(r"^(what is|calculate|compute|solve)\s+", "", q).replace("x", "*").replace("^", "**")
     if re.fullmatch(r"[0-9+\-*/(). ]+", expr) and any(c in expr for c in "+-*/"):
