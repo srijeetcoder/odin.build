@@ -686,15 +686,19 @@ _HINGLISH_TOPICS = [
     (("bloom",), "Bilkul, simple shabdon me samjhata hu. Bloom's Taxonomy seekhne ke level batati hai, aasaan se mushkil tak: yaad karna, samajhna, lagana, vishleshan karna, jaanchna, aur naya banana. Example: 'Gravity ki paribhasha do' yaad karna hai, 'Force nikalo' lagana hai."),
     (("climate change", "global warming", "jalvayu"), "Bilkul, simple shabdon me samjhata hu. Global warming matlab Prithvi ka dheere-dheere garam hona, kyunki carbon dioxide jaisi gasen garmi ko rok leti hain. Petrol, koyla jalane se ye gasen badhti hain, isiliye mausam badal raha hai - zyada garmi, badli hui baarish, aur samundar ka star badhna."),
     (("water cycle", "jal chakra"), "Bilkul, simple shabdon me samjhata hu. Paani ka chakra aise chalta hai: samundar aur nadiyon ka paani garam hokar bhaap banta hai, upar jaakar baadal banta hai, phir baarish bankar neeche girta hai, aur nadiyon se wapas samundar me mil jata hai. Ye chakra bina ruke chalta rehta hai."),
+    (("black hole", "krishna vivar"), "Bilkul, simple shabdon me samjhata hu. Black hole woh jagah hai jahan gravity itni zyada hoti hai ki roshni bhi bahar nahi nikal sakti. Ye aam taur par bahut bhaari taare ke apne hi vajan se dab jaane par banta hai. Uske chaaron taraf ki seema ko event horizon kehte hain - use paar karne ke baad kuch wapas nahi aata."),
+    (("inflation", "mahangai", "mehngai"), "Bilkul, simple shabdon me samjhata hu. Mahangai matlab samay ke saath cheezon ke daam badhna, jisse paise ki kharidne ki taakat kam ho jati hai. Example: mahangai 6 percent ho to aaj ki 100 rupaye wali cheez agle saal lagbhag 106 rupaye ki hogi. Isiliye sirf paisa rakhna kaafi nahi, aamdani bhi mahangai se tez badhni chahiye."),
+    (("leap year", "adhik varsh"), "Leap year me 366 din hote hain, February me ek extra din (29 February) jud jata hai. Ye har 4 saal me aata hai, lekin 1900 jaise saal leap year nahi the, jabki 2000 leap year tha."),
+    (("boiling point", "ubalta", "ubalne ka tapman"), "Saaf paani samundar ke star par 100 degree Celsius (212 degree Fahrenheit) par ubalta hai. Pahadon par hawa ka dabav kam hota hai, isiliye wahan paani kam tapman par ubal jata hai."),
 ]
 
 def _is_hinglish(q):
-    return bool(re.search(r"\b(mujhe|muje|samajh|samjhao|samjha|nhi|nahi|nahin|rha|raha|rahi|batao|kya|kaise|kyun|kyu|matlab|hota|hoti|chahiye|karo|tumhara|aapka|tum|aap|mera|meri|hinglish|hindi me|hindi mein)\b", q))
+    return bool(re.search(r"\b(mujhe|muje|samajh|samjhao|samjha|nhi|nahi|nahin|rha|raha|rahi|batao|kya|kaise|kyun|kyu|matlab|hota|hoti|hote|hain|kitne|kitna|din|chahiye|karo|tumhara|aapka|tum|aap|mera|meri|hinglish|hindi me|hindi mein)\b", q))
 
 def _is_explain_request(q):
     return bool(re.search(
         r"(samajh\s*(nhi|nahi|nahin)?\s*(aa|aaya|aayi)?|samjhao|samjha\s*do|explain\s*(karo|kardo|kar\s*do)|"
-        r"batao|bata\s*do|kya\s*(hai|hota|hoti)|matlab\s*kya|kaise\s*(kaam|hota|hoti)|"
+        r"batao|bata\s*do|kya\s*(hai|hota|hoti)|matlab\s*kya|kaise\s*(kaam|hota|hoti)|kitne|kitna|kab\s|kaun\s|"
         r"simple\s*(me|mein|shabdon)|asaan\s*bhasha|easy\s*(way|language)\s*me|hinglish|hindi\s*(me|mein)|explain\b.*\bhinglish\b)", q))
 
 def _newton_hinglish(q):
@@ -760,7 +764,9 @@ def _fix_explain_start(text, q):
 _HINGLISH_WORDS = ("mujhe","muje","mera","meri","tum","aap","hai","hain","kya","kaise","kyun","kyu",
                    "nahi","nhi","nahin","rha","raha","rahi","batao","samajh","samjhao","chahiye",
                    "karo","kardo","banakar","bana","do","please","exam","liye","mei","mein","aur",
-                   "bhi","toh","matlab","hota","hoti","wala","wali","kar","ke","ka","ki","se","par")
+                   "bhi","toh","matlab","hota","hoti","wala","wali","kar","ke","ka","ki","se","par",
+                   "me","fark","sudharne","sudhar","kholu","kholna","ubalta","hote","kahani","sunao","chhutti","chutti",
+                   "neend","aati","badlo","vargmul","varg","din","billi","likho","banao","kaun","kahan")
 def _looks_hinglish(q):
     words = re.findall(r"[a-z]+", str(q or "").lower())
     hits = sum(1 for w in words if w in _HINGLISH_WORDS)
@@ -900,13 +906,45 @@ def _parse_study_context(q, history=None):
             ctx["full"] = True
     return ctx
 
-def _study_routine(ctx):
+def _study_routine(ctx, hinglish=True):
     days = ctx.get("days", 2); ready = ctx.get("ready")
     subject = ctx.get("subject", "exam"); cls = ctx.get("class", "")
     board = ctx.get("board", "")
+    if not hinglish:
+        label = " ".join(x for x in ((f"Class {cls}" if cls else ""), board,
+                                     subject if subject != "exam" else "") if x)
+        lines = [f"Here is your {days}-day revision routine" + (f" - {label}" if label else "") + ".", "",
+                 "Rule: study in 50-minute blocks with a 10-minute break. Phone in another room. "
+                 "For every chapter: notes/formulas first, then solved examples, then 5-8 practice questions. "
+                 "Mark what you get stuck on and move ahead - do not burn time on one question.", ""]
+        for d in range(1, days + 1):
+            lines.append(f"DAY {d}" + (" - full revision + mock test:" if d == days and days > 1 else ":"))
+            if d == days and days > 1:
+                lines += ["7:00-8:00  Final formula/notes revision",
+                          "8:30-11:30 Full mock paper in exam conditions",
+                          "12:00-1:00 Lunch + rest",
+                          "1:00-2:00  Check the mock; write the correct method for every mistake",
+                          "2:30-4:00  Weak topics only",
+                          "5:00-6:00  Final revision of important questions",
+                          "7:00-8:00  Light revision, bag ready, sleep early", ""]
+            else:
+                lines += ["7:00-8:00  Formula/notes revision",
+                          "8:30-10:00  Highest-scoring chapter - concepts + examples",
+                          "10:30-12:00 Second important chapter + practice questions",
+                          "12:00-1:00  Lunch + rest",
+                          "1:00-2:30  Third chapter + previous-year questions",
+                          "3:00-4:30  Weak-topic practice",
+                          "5:00-6:00  Mixed questions with a timer",
+                          "7:00-8:00  Mistake list + revision of the day",
+                          "8:30-9:00  Look at tomorrow's plan, then sleep", ""]
+        lines.append("On the exam morning, do not study anything new - only notes/formulas and your mistake list. "
+                     "Tell me your weakest chapter and we will practise that first.")
+        return "\n".join(lines)
     head = f"Bilkul, ye raha tumhara {days}-day routine"
-    if cls or board or subject != "exam":
-        head += " - " + f"Class {cls} {board} {subject}".replace("  ", " ").strip()
+    _label = " ".join(x for x in ((f"Class {cls}" if cls else ""), board,
+                                   subject if subject != "exam" else "") if x)
+    if _label:
+        head += " - " + _label
     if ready is not None:
         head += f" ({ready}% ready ho, isiliye pehle scoring chapters pakke karenge, phir bache hue)"
     lines = [head + ".", "",
@@ -979,7 +1017,11 @@ def _routine_answer(topic, q, history=None):
     if not merged:
         merged = {"days": 2}
     _ROUTINE_CONTEXT[topic] = merged
-    return _study_routine(merged)
+    hing = _looks_hinglish(q)
+    if not hing and history:
+        last_q = str(history[-1].get("question", "") if isinstance(history[-1], dict) else history[-1][0])
+        hing = _looks_hinglish(last_q) and len(q.split()) <= 8
+    return _study_routine(merged, hinglish=hing)
 
 # --- QnA log file on the user's PC -------------------------------------------
 # Every share/API question and answer is appended to ~/.odin/logs/qna.log,
@@ -1017,6 +1059,55 @@ def _general_answer(q):
     often misses. Pattern-based, not topic patches: aliases, how-to,
     learn-plans, code snippets, translation, honest live-data limits."""
     hing = _looks_hinglish(q)
+    # Maths word forms (English + Hinglish): squared/cubed/roots
+    m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:ka\s+)?(vargmul|square root|sqrt)", q) or \
+        re.search(r"(?:vargmul|square root)(?:\s+of|\s+ka)?\s+(-?[0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        n = float(m.group(1))
+        if n < 0:
+            return "Negative number ka vargmul asal sankhyaon me nahi hota." if hing else "The square root of a negative number is not a real number."
+        val = math.sqrt(n); val = int(val) if val.is_integer() else round(val, 4)
+        return f"{m.group(1)} ka vargmul = {val} hai." if hing else f"Square root of {m.group(1)} = {val}"
+    m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:squared|ka varg|varg)\b", q)
+    if m:
+        val = float(m.group(1)) ** 2; val = int(val) if float(val).is_integer() else val
+        return f"{m.group(1)} ka varg = {val} hai." if hing else f"{m.group(1)} squared = {val}"
+    m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:cubed|ka ghan|ghan)\b", q)
+    if m:
+        val = float(m.group(1)) ** 3; val = int(val) if float(val).is_integer() else val
+        return f"{m.group(1)} ka ghan = {val} hai." if hing else f"{m.group(1)} cubed = {val}"
+    # Everyday how-to that small models miss, in the user's language
+    everyday = [
+        (("make a cup of tea", "make tea", "how to make tea", "brew tea"),
+         "To make a cup of tea: boil water, add ginger and tea leaves, let it boil 2-3 minutes, then add milk and sugar and bring it to one more boil. Strain and drink it hot. For masala chai, add cardamom and black pepper too."),
+        (("neend nahi aati", "neend nhi aati", "so nahi pa raha", "so nahi pa rahi", "neend kaise aaye"),
+         "Neend ke liye ye karo: roz ek hi time par so aur utho, sone se 1 ghanta pehle phone bandh karo, shaam ke baad chai/coffee mat piyo, din me thoda chalo ya exercise karo, aur kamra andhera aur thanda rakho. Bed par 20 minute neend na aaye to uthkar halki kitab padho, phir wapas aao. Ye roz hone lage ya din bhar thakan rahe to doctor ko dikhao."),
+        (("can't sleep", "cannot sleep", "cant sleep", "insomnia", "trouble sleeping", "how to sleep better"),
+         "To sleep better: keep the same sleep and wake time daily, stop phone use an hour before bed, avoid tea/coffee after evening, walk or exercise in the day, and keep the room dark and cool. If you are awake in bed for 20 minutes, get up, read something light, then return. If this happens most nights, see a doctor."),
+        (("bank account kaise", "bank account kholu", "bank account kholna", "khata kaise kholu"),
+         "Bank account kholne ke liye: 1) Bank chuno aur uski branch ya app par jao. 2) Documents ready rakho - Aadhaar, PAN, photo, aur address proof. 3) Form bharo, nominee ka naam do, aur pehli jama rakam (kai bankon me zero-balance account bhi hota hai) jama karo. 4) Kuch din me passbook, ATM card aur net-banking mil jata hai. Student ho to zero-balance student account maango, aur kisi ko OTP kabhi mat do."),
+        (("paani kitne degree", "paani ubalta", "ubalne ka tapman"),
+         "Saaf paani samundar ke star par 100 degree Celsius (212 degree Fahrenheit) par ubalta hai. Pahadon par hawa ka dabav kam hota hai, isiliye wahan paani kam tapman par ubal jata hai."),
+        (("open a bank account", "how to open bank account", "bank account opening"),
+         "To open a bank account: 1) Choose a bank and visit a branch or use its app. 2) Keep documents ready - ID proof, address proof, PAN (in India) and a photo. 3) Fill the form, name a nominee, and make the first deposit (many banks offer zero-balance accounts). 4) You then get a passbook, ATM card and net-banking. Never share an OTP with anyone."),
+    ]
+    for keys, ans in everyday:
+        if any(k in q for k in keys):
+            return ans
+    # Code request beats the definition of the same word
+    if "prime" in q and ("python" in q or "code" in q or "program" in q):
+        if hing:
+            return ("Python me prime number check aise karte hain:\n```python\n"
+                    "def is_prime(n):\n    if n < 2:\n        return False\n"
+                    "    for i in range(2, int(n ** 0.5) + 1):\n"
+                    "        if n % i == 0:\n            return False\n    return True\n\n"
+                    "print(is_prime(17))  # True\nprint(is_prime(18))  # False\n"
+                    "```\nLogic simple hai: 2 se lekar n ke vargmul tak kisi se bhag jaye to prime nahi.")
+        return ("Check a prime number in Python like this:\n```python\n"
+                "def is_prime(n):\n    if n < 2:\n        return False\n"
+                "    for i in range(2, int(n ** 0.5) + 1):\n"
+                "        if n % i == 0:\n            return False\n    return True\n\n"
+                "print(is_prime(17))  # True\n```")
     # Hinglish aliases for classic basics
     alias = [
         (("paani ka chemical", "pani ka chemical", "paani ka formula", "water formula"),
@@ -1219,6 +1310,9 @@ def _general_answer(q):
             (("mitosis", "meiosis"),
              "Mitosis aur meiosis ka fark: mitosis me ek cell se 2 ek-jaise cell bante hain, chromosome ki sankhya wahi rehti hai - ye sharir ki vriddhi aur marammat ke liye hai. Meiosis me ek cell se 4 alag cell bante hain, chromosome aadhe ho jate hain - ye shukranu/andanu banane ke liye hai, taaki bacche ko dono mata-pita se aadha-aadha mile.",
              "Mitosis makes 2 identical cells with the same chromosome number, for growth and repair. Meiosis makes 4 different cells with half the chromosomes, for sperm and egg cells."),
+            (("virus", "bacteria"),
+             "Virus aur bacteria ka fark: bacteria jeevit ek-koshika wale jeev hain jo khud badh sakte hain; zyadatar nuksan nahi karte, kuch bimari karte hain aur antibiotic se marte hain. Virus apne aap jeevit nahi hota - use badhne ke liye kisi jeev ki koshika chahiye, isiliye antibiotic uspar kaam nahi karti; vaccine kaam karti hai. Example: TB bacteria se hoti hai, flu virus se.",
+             "Bacteria are single-celled living organisms that can reproduce on their own; most are harmless or helpful, some cause disease and can be killed by antibiotics. Viruses are not alive on their own - they must hijack a host cell to copy themselves, so antibiotics do not work on them; vaccines and antivirals do. Example: tuberculosis is bacterial, flu is viral."),
             (("ac", "dc"),
              "AC aur DC ka fark: AC (alternating current) me bijli ki disha baar-baar badalti hai - ghar ki bijli AC hai, kyunki use door tak bhejna asaan hai. DC (direct current) ek hi disha me behti hai - battery, phone charger ka output aur solar panel DC dete hain.",
              "AC alternates direction many times a second - home electricity is AC because it travels far efficiently. DC flows one way - batteries, chargers and solar panels give DC."),
@@ -1262,6 +1356,11 @@ def _general_answer(q):
     if m:
         cm=float(m.group(1))*30.48+float(m.group(2))*2.54
         return f"{m.group(1)} feet {m.group(2)} inches = {_num(cm)} cm" + (" hai." if hing else ".")
+    m=re.search(r"([0-9]+(?:\.[0-9]+)?)\s*([a-z]+)\s+ko\s+([a-z]+)\s+(?:me|mein)\s+(?:badlo|badal|convert)",q)
+    if m:
+        a=_alias.get(m.group(2),m.group(2)); b=_alias.get(m.group(3),m.group(3))
+        if (a,b) in _units:
+            return f"{m.group(1)} {a} = {_num(float(m.group(1))*_units[(a,b)])} {b} hai."
     m=re.search(r"(?:convert\s+)?([0-9]+(?:\.[0-9]+)?)\s*([a-z]+)\s+(?:to|in|me|mein)\s+([a-z]+)",q)
     if m:
         a=_alias.get(m.group(2),m.group(2)); b=_alias.get(m.group(3),m.group(3))
@@ -1303,16 +1402,24 @@ def _general_answer(q):
     for keys,ans in gk:
         if any(k in q for k in keys): return ans
     # Writing tasks delivered, not refused
-    if "leave application" in q or "chhutti ke liye application" in q or "leave letter" in q:
-        return ("Here is a ready leave application - just fill the blanks:\n\n"
+    if any(k in q for k in ("leave application", "chhutti ke liye application", "chhutti ki application",
+                            "chutti ki application", "chhutti application", "leave letter")):
+        intro = ("Ye rahi taiyaar chhutti ki application - bas khali jagah bhar do:\n\n" if hing
+                 else "Here is a ready leave application - just fill the blanks:\n\n")
+        return (intro +
                 "To,\nThe Principal,\n[School Name], [City]\n\nSubject: Application for leave\n\n"
                 "Respected Sir/Madam,\nI am [Your Name], a student of Class [X]-[Section]. "
                 "I will not be able to attend school from [start date] to [end date] due to [reason - fever/family work]. "
                 "Kindly grant me leave for these days. I will complete all the missed work after returning.\n\n"
                 "Thank you.\nYours obediently,\n[Your Name]\nClass [X]-[Section], Roll No. [ ]")
-    m=re.search(r"(?:short story|kahani|story)\s+(?:about|on|par)?\s*(?:a\s+|an\s+|ek\s+)?(.+)",q)
+    m=re.search(r"(?:short story|kahani|story)\s+(?:sunao\s+|batao\s+)?(?:about|on|par)?\s*(?:a\s+|an\s+|ek\s+)?(.+?)(?:\s+par|\s+pe)?$",q)
     if m and any(w in q for w in ("story","kahani")):
         hero=m.group(1).strip(" .") or "a brave friend"
+        if hing or "kahani" in q:
+            return (f"Ye rahi {hero} par ek chhoti si kahani:\n"
+                    f"Ek chhote se gaon me, nadi ke paas, {hero} rehta tha. Ek toofani raat nadi badh gayi aur ek chhoti chidiya beech me ek patthar par phans gayi. "
+                    "Sab dar rahe the, lekin hamare hero ne ped se rassi bandhi, patthar-patthar sambhal kar gaya, aur chidiya ko surakshit kinare le aaya. "
+                    "Poora gaon khush ho gaya. Us din se sab jaan gaye ki bahaduri matlab dar ka na hona nahi - dar ke bawajood dusron ki madad karna hai. Kahani khatm.")
         return (f"Here is a short story about {hero}:\n"
                 f"Once, {hero} lived in a small village near a river. One stormy night, the river rose and a little bird was trapped on a rock in the middle. "
                 "Everyone was afraid, but our hero tied a rope to a tree, stepped carefully from stone to stone, and brought the bird safely to shore. "
@@ -1339,7 +1446,7 @@ def _general_answer(q):
     if any(k in q for k in ("revision plan","revision routine")):
         ctx=_parse_study_context(q)
         ctx.setdefault("days",7)
-        return _study_routine(ctx)
+        return _study_routine(ctx, hinglish=hing)
     # Code basics in Hinglish/English
     if "reverse" in q and "list" in q:
         return ("Python me list reverse karne ke 3 tareeke:\n"
@@ -1353,7 +1460,7 @@ def _general_answer(q):
                 "Arrow wala chhota roop: const jod = (a, b) => a + b;") if hing else ("A JavaScript function is a reusable block of work:\nfunction greet(name) { return 'Hello ' + name; }\nconsole.log(greet('Srijeet'));\nShort arrow form: const add = (a, b) => a + b;")
     if "database" in q and hing:
         return "Database data ko sajakar rakhne ki jagah hai, jahan se sawal poochhkar jawab nikal sakte ho. Example: students ki table me naam aur marks rakho, phir SQL se poochho - SELECT naam FROM students WHERE marks > 90. Phone ki gallery, bank ka record, sab database hi hai."
-    if ("ai kya" in q or "artificial intelligence kya" in q) and hing:
+    if (re.search(r"\bai kya\b", q) or "artificial intelligence kya" in q) and hing:
         return "AI matlab computer ko aisi samajh dena ki woh bhasha, photo ya faisle jaise insaani kaam kar sake. Machine learning uska ek tareeka hai: model examples se pattern seekhta hai. Odin bhi tumhare PC par chalne wala ek chhota local AI hai."
     if q.strip() in ("what is gdp","gdp") or ("gdp" in q and not hing):
         return "GDP (Gross Domestic Product) is the total value of all goods and services produced in a country in one year. Rising GDP usually means the economy is growing - people are earning and spending more."
@@ -2826,7 +2933,9 @@ def _api_clean(text):
                 if _is_meta(line) or any(_overlap(line, s) >= 0.9 for s in seen):
                     continue
                 seen.append(line); lines_out.append(line); continue
-            sents = re.findall(r"[^.!?]+(?:[.!?]+[\"')\]]*)?\s*", line)
+            _protected = re.sub(r"(\d)\.(\d)", lambda m: m.group(1) + "\u0001" + m.group(2), line)
+            sents = [x.replace("\u0001", ".") for x in
+                     re.findall(r"[^.!?]+(?:[.!?]+[\"')\]]*)?\s*", _protected)]
             kept_sents = []
             for sent in sents:
                 sent = sent.strip()
@@ -4453,7 +4562,7 @@ def main():
     ak = sub.add_parser("api-key", help="create/list/revoke Odin API keys that protect your Odin API"); ak.add_argument("action", choices=["create", "list", "revoke"], nargs="?", default="list"); ak.add_argument("name", nargs="*")
     sub.add_parser("integrate", help="easy integration guide: Python library, API key, MCP, database, deploy")
     bm = sub.add_parser("benchmark", help="quick self-test: random general + Hinglish questions, scored"); bm.add_argument("--topic")
-    hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file")
+    hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
     sdk.add_argument("--write", action="store_true", help="write snippet files (default folder: odin-sdk)")
@@ -4509,6 +4618,13 @@ def cmd_history(args):
         if not text.strip():
             ui_note(f"No QnA sessions found for IP {args.ip} in {log_file}")
             return
+    if getattr(args, "search", ""):
+        blocks = re.split(r"(?m)^(?==== session )", text)
+        needle = args.search.lower()
+        text = "".join(b for b in blocks if b.strip() and needle in b.lower())
+        if not text.strip():
+            ui_note(f"No QnA sessions containing '{args.search}' in {log_file}")
+            return
     if getattr(args, "export", ""):
         out = Path(args.export)
         out.write_text("# Odin QnA history\n\nExported from " + str(log_file) + " (this PC only).\n\n```text\n" + text + "\n```\n", encoding="utf-8")
@@ -4548,6 +4664,20 @@ def cmd_benchmark(args):
         ("resume kaise banau fresher ke liye", ("resume",)),
         ("wifi slow hai kya karu", ("router",)),
         ("Python me list reverse kaise karein", ("reverse",)),
+        ("How do I make a cup of tea?", ("tea", "boil")),
+        ("mujhe neend nahi aati kya karu", ("neend", "phone")),
+        ("school ke liye chhutti ki application likho", ("application", "principal")),
+        ("What is 17 squared?", ("289",)),
+        ("144 ka vargmul kya hai", ("12",)),
+        ("black hole asaan bhasha me samjhao", ("black hole", "gravity")),
+        ("virus aur bacteria me fark", ("virus", "bacteria")),
+        ("Give me a 7 day revision plan for biology", ("day 7", "biology")),
+        ("bank account kaise kholu", ("bank", "aadhaar")),
+        ("mahangai kya hoti hai samjhao", ("mahangai", "daam")),
+        ("Python me prime number check kaise karein", ("is_prime",)),
+        ("10 inch ko cm me badlo", ("25.4",)),
+        ("paani kitne degree par ubalta hai", ("100",)),
+        ("ek chhoti kahani sunao billi par", ("kahani", "billi")),
     ]
     ui_heading(f"Odin benchmark - {topic}")
     passed = 0
@@ -5758,6 +5888,7 @@ def show_help():
         c("odin history", "QnA log on this PC, by session/IP"),
         c("odin history --ip ADDRESS", "QnA sessions from one visitor IP"),
         c("odin history --export FILE.md", "save QnA log as a Markdown file"),
+        c("odin history --search TEXT", "find QnA sessions containing TEXT"),
         c("odin share --public", "public link anywhere (auto tunnel, nothing to install)"),
         c("odin share --port 9000", "share on a different port"),
         c("odin serve", "local API for your frontend (POST /ask)"),

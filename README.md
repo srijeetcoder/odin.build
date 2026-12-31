@@ -254,7 +254,7 @@ MIT. Open source, use it anywhere.
 
 ## QnA history
 
-Every share/API question and answer is saved on your PC in `~/.odin/logs/qna.log`, grouped by session and visitor IP (keys are never logged). View it any time with `odin history`, or filter one visitor with `odin history --ip <address>`, or save it as a shareable Markdown file with `odin history --export qna.md`.
+Every share/API question and answer is saved on your PC in `~/.odin/logs/qna.log`, grouped by session and visitor IP (keys are never logged). View it any time with `odin history`, or filter one visitor with `odin history --ip <address>`, filter by text with `odin history --search exam`, or save it as a shareable Markdown file with `odin history --export qna.md`.
 
 Check your AI honestly any time with `odin benchmark` - random general, Hinglish, maths, conversion, code and planning questions, scored pass/weak with the weak answers shown.
 
