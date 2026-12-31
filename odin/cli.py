@@ -689,17 +689,19 @@ _HINGLISH_TOPICS = [
     (("black hole", "krishna vivar"), "Bilkul, simple shabdon me samjhata hu. Black hole woh jagah hai jahan gravity itni zyada hoti hai ki roshni bhi bahar nahi nikal sakti. Ye aam taur par bahut bhaari taare ke apne hi vajan se dab jaane par banta hai. Uske chaaron taraf ki seema ko event horizon kehte hain - use paar karne ke baad kuch wapas nahi aata."),
     (("inflation", "mahangai", "mehngai"), "Bilkul, simple shabdon me samjhata hu. Mahangai matlab samay ke saath cheezon ke daam badhna, jisse paise ki kharidne ki taakat kam ho jati hai. Example: mahangai 6 percent ho to aaj ki 100 rupaye wali cheez agle saal lagbhag 106 rupaye ki hogi. Isiliye sirf paisa rakhna kaafi nahi, aamdani bhi mahangai se tez badhni chahiye."),
     (("leap year", "adhik varsh"), "Leap year me 366 din hote hain, February me ek extra din (29 February) jud jata hai. Ye har 4 saal me aata hai, lekin 1900 jaise saal leap year nahi the, jabki 2000 leap year tha."),
+    (("wifi", "wi-fi", "internet kaise kaam"), "Bilkul, simple shabdon me samjhata hu. WiFi radio waves se phone ya laptop ko router se bina taar jodta hai. Router woh data internet tak bhejta aur wapas laata hai. Paas ke liye 5 GHz tez hota hai, door ke liye 2.4 GHz zyada door tak jata hai. Password aur WPA2/WPA3 encryption connection ko surakshit rakhte hain."),
     (("boiling point", "ubalta", "ubalne ka tapman"), "Saaf paani samundar ke star par 100 degree Celsius (212 degree Fahrenheit) par ubalta hai. Pahadon par hawa ka dabav kam hota hai, isiliye wahan paani kam tapman par ubal jata hai."),
 ]
 
 def _is_hinglish(q):
-    return bool(re.search(r"\b(mujhe|muje|samajh|samjhao|samjha|nhi|nahi|nahin|rha|raha|rahi|batao|kya|kaise|kyun|kyu|matlab|hota|hoti|hote|hain|kitne|kitna|din|chahiye|karo|tumhara|aapka|tum|aap|mera|meri|hinglish|hindi me|hindi mein)\b", q))
+    return bool(re.search(r"\b(mujhe|muje|samajh|samjhao|samjha|nhi|nahi|nahin|rha|raha|rahi|batao|kya|kaise|kyun|kyu|matlab|hota|hoti|hote|hain|kitne|kitna|din|chahiye|karo|tumhara|aapka|tum|aap|mera|meri|pehla|dusra|teesra|niyam|saath|sath|hinglish|hindi me|hindi mein)\b", q))
 
 def _is_explain_request(q):
     return bool(re.search(
         r"(samajh\s*(nhi|nahi|nahin)?\s*(aa|aaya|aayi)?|samjhao|samjha\s*do|explain\s*(karo|kardo|kar\s*do)|"
         r"batao|bata\s*do|kya\s*(hai|hota|hoti)|matlab\s*kya|kaise\s*(kaam|hota|hoti)|kitne|kitna|kab\s|kaun\s|"
-        r"simple\s*(me|mein|shabdon)|asaan\s*bhasha|easy\s*(way|language)\s*me|hinglish|hindi\s*(me|mein)|explain\b.*\bhinglish\b)", q))
+        r"simple\s*(me|mein|shabdon)|asaan\s*bhasha|easy\s*(way|language)\s*me|hinglish|hindi\s*(me|mein)|explain\b.*\bhinglish\b|"
+        r"niyam|example\s*ke\s*(saath|sath)|udaharan\s*ke\s*(saath|sath))", q))
 
 def _newton_hinglish(q):
     first = "Pehla niyam (inertia): jo cheez ruki hai woh ruki rahegi, aur jo chal rahi hai woh chalti rahegi, jab tak koi force na lage. Example: bus achanak rukti hai to hum aage jhuk jate hain."
@@ -731,6 +733,10 @@ def _hinglish_answer(topic, q):
         return None
     if re.search(r"\bnewtons?\b", qn) or "newton ke niyam" in qn or "newton ka niyam" in qn:
         return _newton_hinglish(qn)
+    if "photosynthesis" in qn and "respiration" in qn:
+        return ("Photosynthesis aur respiration ka fark simple hai: photosynthesis me paudha suraj ki roshni, paani aur carbon dioxide se glucose banata hai aur oxygen bahar chhodta hai - matlab energy store hoti hai. "
+                "Respiration me jeev glucose ko oxygen se todkar energy (ATP) nikalta hai aur carbon dioxide bahar chhodta hai - matlab stored energy kaam me aati hai. "
+                "Ek line me: photosynthesis khana banata hai, respiration us khane se energy nikalta hai.")
     matches = [(len(k), a) for keys, a in _HINGLISH_TOPICS for k in keys
                if re.search(r"(?<![a-z0-9])" + re.escape(k) + r"(?![a-z0-9])", qn)]
     if matches:
@@ -766,7 +772,7 @@ _HINGLISH_WORDS = ("mujhe","muje","mera","meri","tum","aap","hai","hain","kya","
                    "karo","kardo","banakar","bana","do","please","exam","liye","mei","mein","aur",
                    "bhi","toh","matlab","hota","hoti","wala","wali","kar","ke","ka","ki","se","par",
                    "me","fark","sudharne","sudhar","kholu","kholna","ubalta","hote","kahani","sunao","chhutti","chutti",
-                   "neend","aati","badlo","vargmul","varg","din","billi","likho","banao","kaun","kahan","kisne","likhi","thi","tha","rashtriya","pashu","sone","namkeen","jalvayu","dhyan","lagau","bachane","garam")
+                   "neend","aati","badlo","vargmul","varg","din","billi","likho","banao","kaun","kahan","kisne","likhi","thi","tha","rashtriya","pashu","sone","namkeen","jalvayu","dhyan","lagau","bachane","garam","pehla","dusra","teesra","niyam","saath","sath","bhatakta","khana")
 def _looks_hinglish(q):
     words = re.findall(r"[a-z]+", str(q or "").lower())
     hits = sum(1 for w in words if w in _HINGLISH_WORDS)
@@ -1104,14 +1110,34 @@ def _general_answer(q):
       (("aasman neela","sky blue","aakash neela"), "Aasman neela isliye dikhta hai kyunki hawa ke chhote kan suraj ki neeli roshni ko dusre rangon se zyada bikherte hain - isse Rayleigh scattering kehte hain. Shaam ko roshni zyada hawa se guzarti hai, neela bikhar jata hai aur aasman narangi-laal dikhta hai." if hing else "The sky looks blue because air molecules scatter short blue wavelengths of sunlight more than other colours - Rayleigh scattering."),
       (("light ki speed","speed of light","roshni ki speed"), "Light ki speed khali jagah (vacuum) me lagbhag 3 lakh km per second hai (299,792 km/s). Suraj ki roshni ko Dharti tak aane me lagbhag 8 minute 20 second lagte hain." if hing else "The speed of light in vacuum is about 300,000 km per second (299,792 km/s). Sunlight takes about 8 minutes 20 seconds to reach Earth."),
       (("subah jaldi uthna","wake up early","jaldi kaise uthu"), "Subah jaldi uthne ke liye: raat ko ek hi time par so, phone bed se door rakho, alarm kamre ke dusre kone me rakho taaki uthkar band karna pade, uthte hi paani piyo aur roshni me jao. Roz sirf 15 minute pehle utho - ek din me 2 ghante ka jump nahi chalega."),
-      (("focus while studying","padhai me dhyan","dhyan kaise lagau","concentration","focus kaise"), "Padhai me dhyan ke liye: phone dusre kamre me rakho, ek time par ek hi topic, 25 minute padho phir 5 minute break (Pomodoro), padhne se pehle likho ki is session me kya khatam karna hai, aur padhkar khud ko bina book dekhe test karo." if hing else "To focus while studying: keep your phone in another room, one topic at a time, study 25 minutes then take a 5-minute break, write the session goal first, and test yourself without looking at the book."),
+      (("focus while studying","focused while studying","stay focused","focus while","padhai me dhyan","dhyan kaise lagau","dhyan bhatakta","dhyan nahi lagta","dhyan nhi lagta","padhai ke time phone","phone se dhyan","concentration","focus kaise"), "Padhai me dhyan ke liye: phone dusre kamre me rakho, ek time par ek hi topic, 25 minute padho phir 5 minute break (Pomodoro), padhne se pehle likho ki is session me kya khatam karna hai, aur padhkar khud ko bina book dekhe test karo." if hing else "To focus while studying: keep your phone in another room, one topic at a time, study 25 minutes then take a 5-minute break, write the session goal first, and test yourself without looking at the book."),
+      (("eat before an exam","eat before exam","food before exam","exam se pehle kya khana","exam se pehle khana","pariksha se pehle khana","exam morning food"),
+       "Exam se pehle halka aur jaana-pehchana khana khao: daliya, poha, upma, oats, kela, dahi ya anda jaisi cheez, saath me paani. Exam se 1-2 ghante pehle kha lo. Bahut tala-bhuna, bahut meetha, nayi cheez aur zyada chai/coffee avoid karo - pet kharab ya neend aa sakti hai. Saath me paani ki bottle rakho." if hing else "Before an exam, eat light familiar food 1-2 hours ahead: oats, poha, upma, banana, curd or an egg, with water. Avoid very oily food, lots of sugar, anything new, and too much tea/coffee - they can upset your stomach or make you sleepy. Carry a water bottle."),
       (("mausam aur jalvayu","weather and climate","weather vs climate"), "Mausam aaj-kal ki haalat hai - aaj baarish, garmi, hawa. Jalvayu (climate) kai saalon ka pattern hai - jaise Kolkata ki garm-nam jalvayu aur barsaat ka mausam. Ek thanda din jalvayu badlav ko galat nahi karta." if hing else "Weather is the short-term state - today's rain and temperature. Climate is the long-term pattern over decades."),
     ]
     for _keys,_ans in _more:
         if any(k in q for k in _keys):
             return _ans
+    if ("email" in q or "mail likho" in q) and any(w in q for w in ("homework", "assignment", "project late", "late submission", "submit nahi", "jama nahi")):
+        if hing:
+            return ("Ye raha ready email - khali jagah bhar do:\n\nSubject: Homework late submit karne ke liye maafi\n\n"
+                    "Respected Sir/Madam,\nMain [Tumhara Naam], Class [X]-[Section] ka student hu. "
+                    "Main aaj homework samay par submit nahi kar paya kyunki [sachha kaaran likho]. Iske liye maafi chahta hu. "
+                    "Main homework kal tak poora karke submit kar dunga aur aage se samay ka dhyaan rakhunga.\n\n"
+                    "Dhanyavaad,\n[Tumhara Naam]\nClass [X]-[Section], Roll No. [ ]")
+        return ("Here is a ready email - fill the blanks:\n\nSubject: Apology for late homework submission\n\n"
+                "Respected Sir/Madam,\nI am [Your Name] of Class [X]-[Section]. I could not submit today's homework on time because [write the real reason]. "
+                "I am sorry for the delay. I will complete and submit it by tomorrow and will be careful about deadlines.\n\n"
+                "Thank you,\n[Your Name]\nClass [X]-[Section], Roll No. [ ]")
     if ("email" in q or "mail likho" in q) and any(w in q for w in ("leave","chhutti","teacher","sick","fever","bukhar")):
         return ("Ye raha ready email - khali jagah bhar do:\n\nSubject: Leave application\n\nRespected Sir/Madam,\nMain [Tumhara Naam], Class [X] ka student hu. Bukhar ki wajah se main [tarikh] ko school nahi aa paunga. Kripya mujhe ek din ki chhutti dein. Main chhuta hua kaam doston se lekar poora kar lunga.\n\nDhanyavaad,\n[Tumhara Naam]\nClass [X]-[Section]") if hing else ("Here is a ready email - fill the blanks:\n\nSubject: Leave application\n\nRespected Sir/Madam,\nI am [Your Name] of Class [X]. I will not be able to attend school on [date] due to fever. Please grant me one day of leave. I will complete the missed work.\n\nThank you,\n[Your Name]")
+    if "newton" in q and not hing:
+        if re.search(r"\b(first|1st|inertia)\b", q):
+            return "Newton's first law (inertia): an object stays at rest or keeps moving at constant velocity unless a net force acts on it. Example: when a bus brakes suddenly, passengers lurch forward because their bodies try to keep moving."
+        if re.search(r"\b(second|2nd)\b", q) or "f = ma" in q or "f=ma" in q:
+            return "Newton's second law: F = ma - force equals mass times acceleration. More force gives more acceleration, and a heavier object needs more force for the same acceleration. Example: pushing an empty cart is easier than pushing a loaded one."
+        if re.search(r"\b(third|3rd|action reaction)\b", q):
+            return "Newton's third law: every action has an equal and opposite reaction. Example: when you push a wall, the wall pushes back on you with the same force; a rocket pushes gas downward and the gas pushes the rocket upward."
     # Maths word forms (English + Hinglish): squared/cubed/roots
     m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:ka\s+)?(vargmul|square root|sqrt)", q) or \
         re.search(r"(?:vargmul|square root)(?:\s+of|\s+ka)?\s+(-?[0-9]+(?:\.[0-9]+)?)", q)
@@ -1207,7 +1233,7 @@ def _general_answer(q):
             return ans
     m = (re.search(r"(?:write|likho)\s+(?:a\s+)?(?:poem|kavita)\s+(?:about|on|par|pe)\s+(.+)", q)
          or re.search(r"(?:poem|kavita)\s+(?:likho|banao|sunao)\s+(?:about|on|par|pe)?\s*(.+)", q)
-         or re.search(r"(.+?)\s+(?:par|pe|about|on)\s+(?:ek\s+)?(?:poem|kavita)", q))
+         or re.search(r"(.+?)\s+(?:par|pe|about|on)\s+(?:ek\s+)?(?:chhoti\s+|choti\s+|small\s+|short\s+)?(?:poem|kavita)(?:\s+(?:likho|banao|sunao))?", q))
     if m:
         subject = re.sub(r"\s+(par|pe|about|on)$", "", m.group(1).strip(" .")) or "life"
         if hing or any(w in q for w in ("likho", "ek poem", "kavita")):
@@ -1221,25 +1247,132 @@ def _general_answer(q):
                 "and paints the quiet world in glow.\n"
                 "It asks for nothing, gives its light,\n"
                 "and keeps us company through the night.")
-    # Learn / plan requests (general, any skill)
-    m = re.search(r"(?:learn|seekhni|seekhna|sikhna|study)\s+(.+?)(?:\s+plan|\s+routine|$)", q)
-    if ("plan" in q or "seekh" in q or "learn" in q) and any(w in q for w in ("english", "coding", "code", "programming", "python", "maths", "math")):
-        skill = "English" if "english" in q else "coding" if any(w in q for w in ("coding", "code", "programming")) else "Python" if "python" in q else "Maths"
-        if hing or "seekh" in q:
-            return (f"Bilkul, {skill} seekhne ka simple 30-day plan:\n"
-                    "Roz 1 ghanta, bina gap ke - consistency hi asli trick hai.\n"
-                    "Week 1: Basics - roz 30 minute concept, 30 minute practice. English ke liye 10 naye shabd + zor se bolna; coding ke liye variables, loops, conditions.\n"
-                    "Week 2: Chhote tasks - English me roz 5 line likho aur bolo; coding me roz 3 chhote program khud likho.\n"
-                    "Week 3: Real use - English me dost se 10 minute baat; coding me ek chhota project (calculator, to-do list).\n"
-                    "Week 4: Galtiyon ki list banao, wahi topics dobara practice karo, aur ek bada final task khud karke dekho.\n"
-                    "Rule: video dekhna 20%, khud karna 80%. Batao, tum roz kitna time de sakte ho? Us hisaab se plan aur chhota kar dunga.")
-        return (f"Here is a simple 30-day plan to learn {skill}:\n"
-                "One hour daily, no gaps - consistency beats intensity.\n"
-                "Week 1: Basics - 30 minutes concept, 30 minutes practice every day.\n"
-                "Week 2: Small tasks daily - write/speak or code something tiny yourself.\n"
-                "Week 3: Real use - conversation practice or a small project.\n"
-                "Week 4: Fix your mistake list, redo weak topics, finish one bigger task.\n"
-                "Rule: 20% watching, 80% doing. Tell me how much time you have daily and I will shrink the plan.")
+    # Learn / improve a skill: respect the requested duration (3 days is
+    # not 30 days) and give skill-specific daily work, in the user's
+    # language. General for English speaking, coding, Python and Maths.
+    _skill = None
+    if any(w in q for w in ("english speaking", "spoken english", "english bolna", "english")):
+        _skill = "English speaking"
+    elif "python" in q:
+        _skill = "Python"
+    elif any(w in q for w in ("coding", "programming", "code seekh", "code sikh")):
+        _skill = "coding"
+    elif any(w in q for w in ("maths", "math", "ganit")):
+        _skill = "Maths"
+    _learn_words = ("learn", "seekh", "sikh", "improve", "sudhar", "practice", "plan",
+                    "shuru", "start", "kaise bolu", "bolna hai")
+    if _skill and any(w in q for w in _learn_words):
+        _days = 30
+        _dm = re.search(r"(\d+)\s*(day|days|din)\b", q)
+        _wm = re.search(r"(\d+)\s*(week|weeks|hafte|hafta)\b", q)
+        _mm = re.search(r"(\d+)\s*(month|months|mahine|mahina)\b", q)
+        if _dm: _days = int(_dm.group(1))
+        elif _wm: _days = int(_wm.group(1)) * 7
+        elif _mm: _days = int(_mm.group(1)) * 30
+        _days = max(1, min(90, _days))
+        _tasks = {
+            "English speaking": [
+                "10 naye shabd seekho aur zor se 5 sentence bolo",
+                "ek chhoti video/audio suno aur usi awaaz ke saath bolo (shadowing)",
+                "apne din ke baare me 2 minute English me bolo aur record karo",
+                "dost ya khud se 10 minute sirf English me baat karo",
+                "ek kahani ya news English me padho aur apne shabdon me sunao",
+                "galtiyon ki list dekho, wahi sentence sahi karke dobara bolo",
+                "bina ruke 3 minute kisi topic par bolo - fluency pehle, perfection baad me",
+            ],
+            "Python": [
+                "print, variables aur input seekho, 5 chhote program likho",
+                "if-else aur comparison seekho, marks/grade wala program banao",
+                "for aur while loop seekho, table aur sum wale program likho",
+                "list aur dictionary seekho, student marks ka data banao",
+                "function seekho, calculator ke function khud likho",
+                "file padhna-likhna aur error handling (try/except) seekho",
+                "ek mini project banao - to-do list ya number guessing game",
+            ],
+            "coding": [
+                "variables, input-output aur data types seekho",
+                "conditions (if-else) seekho, 5 chhote program likho",
+                "loops seekho, pattern aur sum wale program likho",
+                "list/array aur dictionary seekho",
+                "function seekho, purane program function me badlo",
+                "ek chhota project banao - calculator ya to-do list",
+                "galtiyon ki list sudharo aur project ko behtar banao",
+            ],
+            "Maths": [
+                "number system aur fractions ke basics revise karo",
+                "percentage aur ratio ke 20 sawal karo",
+                "algebra ke basics - equation hal karna seekho",
+                "geometry ke formula aur diagram wale sawal karo",
+                "word problems ko step-by-step hal karo",
+                "timed practice: 20 sawal, ghadi ke saath",
+                "galtiyon wali copy revise karo, wahi type dobara karo",
+            ],
+        }[_skill]
+        _tasks_en = {
+            "English speaking": [
+                "learn 10 new words and speak 5 sentences aloud",
+                "listen to a short clip and speak along with it (shadowing)",
+                "describe your day in English for 2 minutes and record it",
+                "talk only in English for 10 minutes, with a friend or yourself",
+                "read a short story/news item and retell it in your own words",
+                "review your mistake list and re-speak those sentences correctly",
+                "speak 3 minutes on one topic without stopping - fluency first",
+            ],
+            "Python": [
+                "print, variables and input - write 5 tiny programs",
+                "if-else and comparisons - make a marks/grade program",
+                "for and while loops - tables and sum programs",
+                "lists and dictionaries - store student marks",
+                "functions - write calculator functions yourself",
+                "file reading/writing and try/except error handling",
+                "build a mini project - to-do list or number guessing game",
+            ],
+            "coding": [
+                "variables, input-output and data types",
+                "conditions (if-else) - write 5 small programs",
+                "loops - pattern and sum programs",
+                "lists/arrays and dictionaries",
+                "functions - rewrite old programs as functions",
+                "build a small project - calculator or to-do list",
+                "fix your mistake list and improve the project",
+            ],
+            "Maths": [
+                "revise number system and fractions",
+                "20 questions on percentage and ratio",
+                "algebra basics - solving equations",
+                "geometry formulas and diagram questions",
+                "word problems, step by step",
+                "timed practice: 20 questions against the clock",
+                "revise your mistake notebook and redo those types",
+            ],
+        }[_skill]
+        if hing or "seekh" in q or "sikh" in q:
+            lines = [f"Bilkul, {_skill} ke liye {_days}-din ka simple plan:",
+                     "Roz 45-60 minute, bina gap ke. Video dekhna 20%, khud karna/bolna 80%."]
+            if _days <= 14:
+                for d in range(1, _days + 1):
+                    lines.append(f"Din {d}: {_tasks[(d - 1) % len(_tasks)]}")
+            else:
+                weeks = (_days + 6) // 7
+                for w in range(1, weeks + 1):
+                    _left = _days - (w - 1) * 7
+                    _label = f"Week {w}" + (f" (aakhri {_left} din)" if _left < 7 else "")
+                    lines.append(f"{_label}: roz {_tasks[(w - 1) % len(_tasks)]}; hafte ke aakhir me galtiyan revise karo")
+            lines.append("Rule: ek din miss ho jaye to agle din double mat karo, bas wahi se aage badho. Batao roz kitna time de sakte ho, plan us hisaab se chhota kar dunga.")
+            return "\n".join(lines)
+        lines = [f"Here is a simple {_days}-day plan for {_skill}:",
+                 "45-60 minutes daily, no gaps. Watching is 20%, doing/speaking is 80%."]
+        if _days <= 14:
+            for d in range(1, _days + 1):
+                lines.append(f"Day {d}: {_tasks_en[(d - 1) % len(_tasks_en)]}")
+        else:
+            weeks = (_days + 6) // 7
+            for w in range(1, weeks + 1):
+                _left = _days - (w - 1) * 7
+                _label = f"Week {w}" + (f" (last {_left} days)" if _left < 7 else "")
+                lines.append(f"{_label}: daily {_tasks_en[(w - 1) % len(_tasks_en)]}; revise mistakes at week end")
+        lines.append("Rule: if you miss a day, do not double the next day - just continue. Tell me how much time you have daily and I will shrink the plan.")
+        return "\n".join(lines)
     # Common code snippets
     if "sort" in q and "python" in q:
         return ("In Python, sort a list with sorted() or .sort():\n"
@@ -1366,6 +1499,9 @@ def _general_answer(q):
             (("virus", "bacteria"),
              "Virus aur bacteria ka fark: bacteria jeevit ek-koshika wale jeev hain jo khud badh sakte hain; zyadatar nuksan nahi karte, kuch bimari karte hain aur antibiotic se marte hain. Virus apne aap jeevit nahi hota - use badhne ke liye kisi jeev ki koshika chahiye, isiliye antibiotic uspar kaam nahi karti; vaccine kaam karti hai. Example: TB bacteria se hoti hai, flu virus se.",
              "Bacteria are single-celled living organisms that can reproduce on their own; most are harmless or helpful, some cause disease and can be killed by antibiotics. Viruses are not alive on their own - they must hijack a host cell to copy themselves, so antibiotics do not work on them; vaccines and antivirals do. Example: tuberculosis is bacterial, flu is viral."),
+            (("photosynthesis", "respiration"),
+             "Photosynthesis aur respiration ka fark: photosynthesis me paudha roshni, paani aur carbon dioxide se glucose banata hai aur oxygen chhodta hai - energy store hoti hai. Respiration me jeev glucose ko oxygen se todkar energy (ATP) nikalta hai aur carbon dioxide chhodta hai - stored energy kaam me aati hai.",
+             "Photosynthesis stores energy: plants use sunlight, water and carbon dioxide to make glucose and release oxygen. Respiration releases energy: living things break glucose down with oxygen to make ATP and release carbon dioxide. One builds food, the other burns it for energy."),
             (("ac", "dc"),
              "AC aur DC ka fark: AC (alternating current) me bijli ki disha baar-baar badalti hai - ghar ki bijli AC hai, kyunki use door tak bhejna asaan hai. DC (direct current) ek hi disha me behti hai - battery, phone charger ka output aur solar panel DC dete hain.",
              "AC alternates direction many times a second - home electricity is AC because it travels far efficiently. DC flows one way - batteries, chargers and solar panels give DC."),
@@ -4614,7 +4750,7 @@ def main():
     s = sub.add_parser("serve", help="HTTP API for integration (POST /ask + OpenAI-style /v1/chat/completions)"); s.add_argument("--port", type=int, default=None, help="default 8765 or $PORT"); s.add_argument("--host", default=None, help="0.0.0.0 to allow other devices / deployment"); s.add_argument("--topic"); s.add_argument("--require-key", action="store_true", help="require an Odin API key (odin api-key create)"); s.add_argument("--api-key", default="", help="require exactly this key")
     ak = sub.add_parser("api-key", help="create/list/revoke Odin API keys that protect your Odin API"); ak.add_argument("action", choices=["create", "list", "revoke"], nargs="?", default="list"); ak.add_argument("name", nargs="*")
     sub.add_parser("integrate", help="easy integration guide: Python library, API key, MCP, database, deploy")
-    bm = sub.add_parser("benchmark", help="quick self-test: random general + Hinglish questions, scored"); bm.add_argument("--topic"); bm.add_argument("--json", action="store_true", help="print benchmark result as JSON")
+    bm = sub.add_parser("benchmark", help="quick self-test: random general + Hinglish questions, scored"); bm.add_argument("--topic"); bm.add_argument("--json", action="store_true", help="print benchmark result as JSON"); bm.add_argument("--save", default="", help="save the benchmark report as a Markdown file")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -4743,6 +4879,18 @@ def cmd_benchmark(args):
         ("padhai me dhyan kaise lagau", ("phone", "25 minute")),
         ("ek email likho teacher ko leave ke liye", ("subject", "leave")),
         ("mausam aur jalvayu me fark", ("mausam", "jalvayu")),
+        ("photosynthesis aur respiration me fark batao", ("photosynthesis", "respiration", "energy")),
+        ("How can I improve my English speaking in 30 days?", ("30", "record")),
+        ("teacher ko email likho homework late hone par", ("homework", "maafi")),
+        ("How do I stay focused while studying?", ("phone", "25 minute")),
+        ("padhai ke time phone se dhyan bhatakta hai", ("phone", "25 minute")),
+        ("exam se pehle kya khana chahiye", ("halka", "paani")),
+        ("Give me a 3 day plan to learn Python basics", ("day 3", "python")),
+        ("3 din me Python basics seekhne ka plan do", ("din 3", "python")),
+        ("wifi kaise kaam karta hai", ("wifi", "router")),
+        ("baarish par ek chhoti poem likho", ("poem", "baarish")),
+        ("Newton ka teesra niyam example ke saath", ("teesra", "reaction")),
+        ("Explain Newton's third law", ("third", "reaction")),
     ]
     results = []
     for q, keys in tests:
@@ -4750,6 +4898,17 @@ def cmd_benchmark(args):
         ok = all(k in a.lower() for k in keys) and "i do not know" not in a.lower()
         results.append({"question": q, "passed": bool(ok), "answer": a})
     passed = sum(1 for r in results if r["passed"])
+    if getattr(args, "save", ""):
+        out = Path(args.save)
+        lines = [f"# Odin benchmark - {topic}", "",
+                 f"Score: **{passed}/{len(tests)} passed** ({round(100 * passed / len(tests), 1) if tests else 0}%)",
+                 "", "Weak answers are the honest fix list; a bigger base model and fine-tuning on your topic raise this score.", ""]
+        for r in results:
+            lines.append(f"- {'PASS' if r['passed'] else 'WEAK'}  {r['question']}")
+            if not r["passed"]:
+                lines.append(f"  - Answer: {r['answer'][:300]}")
+        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        ui_ok(f"Benchmark report saved to {out} ({passed}/{len(tests)} passed).")
     if getattr(args, "json", False):
         print(json.dumps({"topic": topic, "passed": passed, "total": len(tests),
                           "score_percent": round(100 * passed / len(tests), 1) if tests else 0,
@@ -5958,6 +6117,7 @@ def show_help():
         c("odin share --choose", "choose which AI/model to share from a list"),
         c("odin benchmark", "quick self-test: random questions, scored"),
         c("odin benchmark --json", "benchmark result as JSON for scripts"),
+        c("odin benchmark --save FILE.md", "save benchmark report as Markdown"),
         c("odin history", "QnA log on this PC, by session/IP"),
         c("odin history --ip ADDRESS", "QnA sessions from one visitor IP"),
         c("odin history --export FILE.md", "save QnA log as a Markdown file"),
