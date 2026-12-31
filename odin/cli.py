@@ -652,6 +652,102 @@ def _fast_llama(prompt, model_path):
     except Exception:
         return ""
 
+
+# --- Hinglish explain requests -------------------------------------------------
+# Small local models often garble Hinglish "samajh nahi aa raha" requests:
+# they answer in English, start with "No,", compare an unrelated topic, echo
+# the question, or leak meta-reasoning instead of explaining. For known
+# basics we answer deterministically in simple Hinglish BEFORE the model (and
+# before the share cache, so a stale wrong answer is never replayed). This
+# lives in ask(), so every AI, share link, API, voice and library call gets it.
+_HINGLISH_TOPICS = [
+    (("mitochondria", "powerhouse of the cell", "powerhouse"), "Bilkul, simple shabdon me samjhata hu. Mitochondria cell ka powerhouse hai. Jaise ghar me bijli se fan aur light chalte hain, waise hi mitochondria khane se energy banata hai, jise ATP kehte hain. Yehi energy cell ke saare kaam me lagti hai - badhna, hilna, aur naye padarth banana. Isiliye mitochondria ko cell ka powerhouse kaha jata hai."),
+    (("photosynthesis", "prakash sanshleshan"), "Bilkul, simple shabdon me samjhata hu. Photosynthesis me paudhe suraj ki roshni, paani aur hawa ki carbon dioxide se apna khana (glucose) banate hain. Is process me oxygen bahar nikalti hai, jo hum saans me lete hain. Matlab paudha roshni ki energy ko khane ki energy me badal deta hai."),
+    (("gravity", "gravitation", "gurutvakarshan"), "Bilkul, simple shabdon me samjhata hu. Gravity woh kheenchne wali shakti hai jo cheezon ko ek dusre ki taraf kheenchti hai. Prithvi bahut badi hai, isiliye woh humein aur har cheez ko apni taraf kheenchti hai - isiliye upar phenki gayi ball neeche girti hai. Cheez jitni bhaari hogi, kheench utni zyada hogi, aur doori badhne par kheench kam ho jati hai."),
+    (("inertia", "jadta", "jadatva"), "Bilkul, simple shabdon me samjhata hu. Inertia matlab cheez ka apni haalat badalne se mana karna. Jo cheez ruki hai, woh ruki rehna chahti hai, aur jo chal rahi hai, woh chalti rehna chahti hai, jab tak koi force na lage. Example: bus achanak rukti hai to hum aage ki taraf jhuk jate hain, kyunki hamara shareer chalte rehne ki koshish karta hai."),
+    (("friction", "gharshan"), "Bilkul, simple shabdon me samjhata hu. Friction woh force hai jo do satahon ke ragadne par gati ko rokne ki koshish karta hai. Isi ki wajah se hum chal pate hain aur gaadi ke tyre sadak ko pakadte hain. Lekin zyada friction se energy garmi me barbaad bhi hoti hai, jaise haath ragadne par garam ho jate hain."),
+    (("force", "bal kya"), "Bilkul, simple shabdon me samjhata hu. Force matlab dhakka ya kheench, jo kisi cheez ki gati badal sakta hai - use chalana, rokna, tez karna ya disha badalna. Newton ka dusra niyam kehta hai F = ma, matlab zyada force se zyada acceleration milta hai, aur bhaari cheez ko hilane me zyada force lagta hai. Example: football ko kick marna use force dekar tez bhagata hai."),
+    (("physics", "bhautiki"), "Bilkul, simple shabdon me samjhata hu. Physics woh science hai jo samjhati hai ki duniya kaise kaam karti hai - cheezein kaise chalti hain, energy kaise badalti hai, aur roshni, awaaz, bijli jaisee shaktiyan kya karti hain. Example: ball kyun girti hai, gaadi kaise tez hoti hai, ye sab physics batati hai."),
+    (("energy", "urja"), "Bilkul, simple shabdon me samjhata hu. Energy matlab kaam karne ki shakti. Energy na banti hai, na khatm hoti hai, sirf ek roop se dusre roop me badalti hai. Example: upar rakhi ball me chhupi energy hoti hai, girne par woh gati ki energy ban jati hai."),
+    (("electricity", "current", "voltage", "bijli", "ohm"), "Bilkul, simple shabdon me samjhata hu. Bijli me current matlab charge ka behna, aur voltage matlab us behne ke peeche ka dhakka. Ohm ka niyam kehta hai V = I x R: voltage barabar current guna resistance. Example: 9 volt ki battery 3 ohm ke resistor se 3 ampere current bhejti hai."),
+    (("atom", "parmanu"), "Bilkul, simple shabdon me samjhata hu. Atom kisi element ka sabse chhota hissa hai. Uske beech me nucleus hota hai, jisme proton aur neutron hote hain, aur uske chaaron taraf electron ghoomte hain. Example: carbon atom me 6 proton hote hain."),
+    (("cell", "koshika"), "Bilkul, simple shabdon me samjhata hu. Cell jeevan ki sabse chhoti ikai hai - hamara shareer arabon cells se bana hai. Har cell ke andar DNA hota hai jo uske kaam ki jaankari rakhta hai, aur mitochondria use energy deta hai. Paudhon ke cell me iske alawa cell wall aur chloroplast bhi hote hain."),
+    (("dna", "gene"), "Bilkul, simple shabdon me samjhata hu. DNA woh code hai jisme hamare shareer ki saari jaankari likhi hoti hai - aankhon ka rang, baalon ka type, sab. Gene DNA ka ek hissa hai jo aam taur par ek protein banane ki jaankari rakhta hai, aur protein hi shareer ke kaam karte hain."),
+    (("evolution", "vikasvaad", "darwin"), "Bilkul, simple shabdon me samjhata hu. Evolution matlab jeevon ka peedhi dar peedhi dheere-dheere badalna. Jinke gun mahaul me zyada kaam aate hain, woh zyada jeete aur bacche paida karte hain, isiliye woh gun aage badhte jate hain. Example: dawa se bachne wale bacteria zinda rehkar badhte jate hain."),
+    (("artificial intelligence", "machine learning"), "Bilkul, simple shabdon me samjhata hu. Artificial intelligence matlab computer ka woh kaam karna jisme insaan jaisi samajh chahiye, jaise bhasha samajhna ya tasveer pehchanna. Machine learning iska ek tareeka hai: model ko bahut saare example dikhakar pattern sikhaya jata hai. Main bhi ek chhota local AI hu jo is PC par chalta hai."),
+    (("binary search",), "Bilkul, simple shabdon me samjhata hu. Binary search sorted list me cheez dhoondhne ka tez tareeka hai: beech wala number dekho, chhota hai to dayein aadhe hisse me dhoondho, bada hai to bayein aadhe me. Har baar aadhi list kat jati hai, isiliye ye bahut tez hai. Example: 1, 3, 5, 7, 9 me 7 dhoondhna hai to pehle beech ka 5 dekho, phir 7 mil jayega."),
+    (("recursion",), "Bilkul, simple shabdon me samjhata hu. Recursion matlab koi function khud ko hi chhoti problem ke liye bulaye, jab tak sabse chhoti problem ka jawab na mil jaye. Example: 5 ka factorial = 5 guna 4 ka factorial, aur aise hi neeche tak, jab 1 ka factorial = 1 mil jata hai."),
+    (("algorithm",), "Bilkul, simple shabdon me samjhata hu. Algorithm matlab kisi problem ko hal karne ke saaf, step-by-step niyam. Example: chai banane ki recipe bhi ek algorithm hai, aur computer me binary search bhi."),
+    (("pythagoras", "pythagorean"), "Bilkul, simple shabdon me samjhata hu. Pythagoras theorem samkon tribhuj (right triangle) ke liye hai: sabse lambi side ka varg, baaki do sideon ke vargon ke yog ke barabar hota hai - a^2 + b^2 = c^2. Example: sidein 3 aur 4 hain to sabse lambi side 5 hogi, kyunki 9 + 16 = 25."),
+    (("probability", "prayikta"), "Bilkul, simple shabdon me samjhata hu. Probability matlab kisi ghatna ke hone ka chance, 0 (kabhi nahi) se 1 (pakka) ke beech. Formula: manchahe parinaam bata kul parinaam. Example: pase par 6 aane ka chance 1/6 hai."),
+    (("integration", "derivative", "calculus"), "Bilkul, simple shabdon me samjhata hu. Calculus badlav aur jod ki ganit hai. Derivative batata hai koi cheez kitni tez badal rahi hai, jaise gaadi ki speed. Integral batata hai kul jod kitna hai, jaise curve ke neeche ka kshetrafal. Example: x^2 ka derivative 2x hai."),
+    (("rag", "retrieval augmented"), "Bilkul, simple shabdon me samjhata hu. RAG me AI pehle apne documents me se sawal se judi jaankari dhoondhta hai, phir usi jaankari ko padhkar jawab deta hai. Isse jawab andaze se nahi, asli documents se aata hai. Odin bhi aise hi kaam karta hai."),
+    (("pyq", "previous year question"), "Bilkul, simple shabdon me samjhata hu. PYQ matlab pichhle saalon ke exam ke asli sawal. Inse pata chalta hai ki examiner kis topic se, kitne marks ke, aur kitne mushkil sawal poochhta hai. Jo topic baar-baar aaye, use sabse pehle taiyaar karo."),
+    (("bloom",), "Bilkul, simple shabdon me samjhata hu. Bloom's Taxonomy seekhne ke level batati hai, aasaan se mushkil tak: yaad karna, samajhna, lagana, vishleshan karna, jaanchna, aur naya banana. Example: 'Gravity ki paribhasha do' yaad karna hai, 'Force nikalo' lagana hai."),
+    (("climate change", "global warming", "jalvayu"), "Bilkul, simple shabdon me samjhata hu. Global warming matlab Prithvi ka dheere-dheere garam hona, kyunki carbon dioxide jaisi gasen garmi ko rok leti hain. Petrol, koyla jalane se ye gasen badhti hain, isiliye mausam badal raha hai - zyada garmi, badli hui baarish, aur samundar ka star badhna."),
+    (("water cycle", "jal chakra"), "Bilkul, simple shabdon me samjhata hu. Paani ka chakra aise chalta hai: samundar aur nadiyon ka paani garam hokar bhaap banta hai, upar jaakar baadal banta hai, phir baarish bankar neeche girta hai, aur nadiyon se wapas samundar me mil jata hai. Ye chakra bina ruke chalta rehta hai."),
+]
+
+def _is_hinglish(q):
+    return bool(re.search(r"\b(mujhe|muje|samajh|samjhao|samjha|nhi|nahi|nahin|rha|raha|rahi|batao|kya|kaise|kyun|kyu|matlab|hota|hoti|chahiye|karo|tumhara|aapka|tum|aap|mera|meri|hinglish|hindi me|hindi mein)\b", q))
+
+def _is_explain_request(q):
+    return bool(re.search(
+        r"(samajh\s*(nhi|nahi|nahin)?\s*(aa|aaya|aayi)?|samjhao|samjha\s*do|explain\s*(karo|kardo|kar\s*do)|"
+        r"batao|bata\s*do|kya\s*(hai|hota|hoti)|matlab\s*kya|kaise\s*(kaam|hota|hoti)|"
+        r"simple\s*(me|mein|shabdon)|asaan\s*bhasha|easy\s*(way|language)\s*me|hinglish\s*(me|mein)|hindi\s*(me|mein))", q))
+
+def _newton_hinglish(q):
+    first = "Pehla niyam (inertia): jo cheez ruki hai woh ruki rahegi, aur jo chal rahi hai woh chalti rahegi, jab tak koi force na lage. Example: bus achanak rukti hai to hum aage jhuk jate hain."
+    second = "Dusra niyam: F = ma, matlab force barabar mass guna acceleration. Zyada force doge to cheez zyada tez hogi, aur bhaari cheez ko hilane me zyada force lagega. Example: halki ball ko kick marne par woh tez bhagti hai, bhaari patthar mushkil se hilta hai."
+    third = "Teesra niyam: har action ka barabar aur ulta reaction hota hai. Example: tum deewar ko dhakka dete ho to deewar bhi tumhe utna hi peeche dhakelti hai, aur rocket neeche gas phenk kar upar uthta hai."
+    if re.search(r"\b(pehla|pahla|first|1st|inertia|jadta)\b", q) and not re.search(r"\b(dusra|doosra|second|2nd|teesra|tisra|third|3rd)\b", q):
+        return "Bilkul, simple shabdon me samjhata hu. " + first
+    if re.search(r"\b(dusra|doosra|second|2nd)\b", q) or "f = ma" in q or "f=ma" in q:
+        return "Bilkul, simple shabdon me samjhata hu. " + second
+    if re.search(r"\b(teesra|tisra|third|3rd|action reaction|kriya pratikriya)\b", q):
+        return "Bilkul, simple shabdon me samjhata hu. " + third
+    return ("Bilkul, simple shabdon me samjhata hu. Newton ke teen niyam batate hain ki cheezein kaise chalti aur rukti hain. "
+            + first + " " + second + " " + third +
+            " Ek line me yaad rakho: force hi gati ko badalta hai, bina force ke haalat nahi badalti.")
+
+def _hinglish_answer(topic, q):
+    """Deterministic Hinglish answer for identity + known explain requests.
+    Returns None when the local model should handle it."""
+    qn = q.replace("'", "").replace("\u2019", "")
+    # Identity in Hinglish: answer with this AI's real name, never meta-talk.
+    if re.search(r"\b(tumhara|aapka|tera|tumhari|aapki)\s+naam\b", qn) or re.search(r"\b(tum|aap)\s+kaun\s+ho\b", qn) or "naam kya hai" in qn:
+        name = ai_display_name(topic) if topic not in {"general", "default", ""} else "Odin"
+        if name == topic:
+            name = topic.replace("-", " ")
+        return f"Mera naam {name} hai. Main Odin se bana tumhara apna local AI hu, is PC par chalta hu, aur bina internet ke bhi jawab de sakta hu. Kuch bhi poochho, main simple shabdon me samjha dunga."
+    if "hinglish" in qn and re.search(r"\b(baat|speak|bol|chat)\b", qn) and not _is_explain_request(qn.replace("hinglish me baat", "")):
+        return "Haan bilkul, tum Hinglish me baat kar sakte ho. Main bhi Hinglish me hi jawab dunga, simple shabdon me. Batao, kya samajhna hai?"
+    if not (_is_hinglish(qn) and _is_explain_request(qn)):
+        return None
+    if re.search(r"\bnewtons?\b", qn) or "newton ke niyam" in qn or "newton ka niyam" in qn:
+        return _newton_hinglish(qn)
+    matches = [(len(k), a) for keys, a in _HINGLISH_TOPICS for k in keys
+               if re.search(r"(?<![a-z0-9])" + re.escape(k) + r"(?![a-z0-9])", qn)]
+    if matches:
+        return max(matches, key=lambda x: x[0])[1]
+    return None
+
+def _is_question_echo(text, q):
+    """True when the model merely echoed the question back as its answer."""
+    norm = lambda t: re.sub(r"[^a-z0-9 ]+", " ", str(t or "").lower()).split()
+    a, b = norm(text), norm(q)
+    return bool(a and b and (a == b or (len(a) <= len(b) + 3 and set(b) <= set(a) and str(text).strip().endswith("?"))))
+
+def _fix_explain_start(text, q):
+    """An explain request must never open with a bare 'No,' - that is the
+    small model arguing with itself, not an answer."""
+    if _is_explain_request(q):
+        text = re.sub(r"(?i)^\s*(no|nope|nahi)\s*[,.:!-]\s+", "", str(text or ""), count=1)
+        if text[:1].islower():
+            text = text[:1].upper() + text[1:]
+    return text
+
 def ask(topic, question, voice=False, brief=False, fast=False):
     q = question.strip().lower().strip("?!. ").replace(",", "")
     if not q:
@@ -672,12 +768,18 @@ def ask(topic, question, voice=False, brief=False, fast=False):
         return ("Feeling nervous before an exam is normal - it means you care. Take one small step now: open the easiest chapter, "
                 "study 25 minutes, then take a 5-minute break. Revise and practise past questions today instead of starting something heavy. "
                 "Drink water, breathe slowly, and remember one exam does not decide your whole life. Which subject scares you most? We will start there together.")
+    _hing = _hinglish_answer(topic, q)
+    if _hing:
+        return _hing
     if q in {"bye", "goodbye", "see you"}:
         return "Bye! Your AI stays on this PC, ready whenever you are."
     if q in {"thanks", "thank you", "thankyou", "great", "nice", "good", "ok", "okay"}:
         return "Anytime. Ask me another question whenever you are ready."
     if any(p in q for p in ("who are you", "your name", "what are you", "about yourself", "who created you", "who made you", "introduce yourself")):
-        return ("I am Odin - your own AI, built and running locally on this PC. " if topic in {"general","default",""} else f"I am Odin - your own {topic} AI, built and running locally on this PC. ") + "No API key is needed for me to answer; my knowledge comes from my local model and the documents trained into me."
+        _nm = ai_display_name(topic) if topic not in {"general","default",""} else "Odin"
+        if _nm == topic: _nm = topic.replace("-", " ")
+        return (f"My name is {_nm}. I am your own AI, built with Odin and running locally on this PC. "
+                "No API key is needed for me to answer; my knowledge comes from my local model and the documents trained into me.")
     if any(p in q for p in ("what can you do", "help me", "your features")):
         return f"I can answer questions about {topic}, explain concepts with examples, and work fully offline. Add documents with: odin rag add <file>, or connect me to your app with: odin serve."
     if fast and (topic, q) in _ASK_CACHE:
@@ -763,9 +865,11 @@ def ask(topic, question, voice=False, brief=False, fast=False):
     if model_path and Path(model_path).exists() and llama:
         if fast:
             # Share chat: no thinking generation at all (/no_think), short answer.
-            prompt = f"You are Odin, a helpful local AI about {topic}. /no_think\nUse the context if relevant, otherwise your own general knowledge. Answer briefly in the question's language. Output only the final answer, with no label and no reasoning.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+            _lang = ("The question is in Hinglish (Hindi in Roman script): reply ONLY in simple Hinglish Roman script, explain step by step with one everyday example, and never start with 'No'." if _is_hinglish(q) else "Answer briefly in the question's language.")
+            prompt = f"You are Odin, a helpful local AI about {topic}. /no_think\nUse the context if relevant, otherwise your own general knowledge. {_lang} Output only the final answer, with no label, no reasoning, no meta-talk about the user or instructions, and do not echo the question.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
             raw = _fast_llama(prompt, model_path)
-            text = _api_clean(_clean_answer(raw)) if raw else ""
+            text = _fix_explain_start(_api_clean(_clean_answer(raw)), q) if raw else ""
+            if _is_question_echo(text, q): text = ""  # echo only is not an answer
             if text:
                 _ASK_CACHE[(topic, q)] = text
                 return text
@@ -776,7 +880,8 @@ def ask(topic, question, voice=False, brief=False, fast=False):
             length = "1-2 short sentences" if brief else "2-4 short sentences"
             prompt = f"You are Odin, a helpful local AI about {topic}, talking out loud. Use the context if relevant, otherwise use your own general knowledge. Think silently in at most 1 short sentence inside <think>...</think>, then give ONLY the final spoken answer in {length}, in plain everyday words. No markdown, no bullet points, no code, no tables, no links, no headings. Give one small example only if it truly helps. Always finish your last sentence. Do not repeat the question, do not mention your thinking, and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
         else:
-            prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. Answer directly and clearly, with an example when useful. Think in at most 2 short sentences inside <think>...</think>, then give the complete final answer in under 250 words and always finish your last sentence. Do not repeat the question and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+            _lang = ("The question is in Hinglish (Hindi in Roman script): reply ONLY in simple Hinglish Roman script, explain step by step with one everyday example, and never start with 'No'. " if _is_hinglish(q) else "")
+            prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. {_lang}Answer directly and clearly, with an example when useful. Think in at most 2 short sentences inside <think>...</think>, then give the complete final answer in under 250 words and always finish your last sentence. Do not repeat the question and do not write 'You:' or start a new conversation turn. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
         _ctx = "1536" if fast else "4096"
         _tries = ([["-c", _ctx, "--temp", "0.5", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.5"]]
                   if fast else
@@ -787,7 +892,8 @@ def ask(topic, question, voice=False, brief=False, fast=False):
                                      capture_output=True, text=True, timeout=60 if fast else 180, input="")
                 text = _clean_answer(out.stdout)
                 if fast:
-                    text = _api_clean(text)  # thinking-only output is not an answer
+                    text = _fix_explain_start(_api_clean(text), q)  # thinking-only output is not an answer
+                    if _is_question_echo(text, q): text = ""
                 elif text and not _api_clean(text):
                     text = ""  # thinking only: keep going to the honest fallback
                 if text:
@@ -2042,6 +2148,10 @@ def _api_clean(text):
         r"^\s*(okay|ok|so),?\s+(the user|i should|i need|let me)\b",
         r"\bi (need|should|must) (to )?(answer|respond|mention|state|make sure)\b",
         r"\bthe answer is\s*[\"\u201c]", r"\bthat'?s it\.?\s*$",
+        r"\btranslating the question\b", r"\bword count\b", r"\bwithin the limit\b",
+        r"\bname of the (person|user)\b", r"\bkeep it simple\b", r"\bavoid any markdown\b",
+        r"\bstick to the .* style\b", r"\bend with a .* statement\b", r"\bconfirming the answer\b",
+        r"\bsame as the original question\b", r"\bi should (respond|answer) in\b",
     )]
     def _is_meta(sent):
         return any(p.search(sent) for p in _meta)
