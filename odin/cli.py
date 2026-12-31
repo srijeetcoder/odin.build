@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
+BUILD = "share-key-2"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -4895,6 +4896,9 @@ def _share_page(name, topic, key=""):
     n = html.escape(name); t = html.escape(topic.replace("-", " "))
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>{n} - made with Odin</title>
 <style>
 *{{box-sizing:border-box}}body{{margin:0;background:#0a0a0a;color:#f5f0dc;font-family:system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}}
@@ -4921,9 +4925,9 @@ button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:1
 <header><b>{n}</b><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.<br>Specialized only on {t}, not specialized on other topics. A teacher API generated the knowledge chunks for this topic; bigger base models may answer broader topics better.</span></header>
 <div id="chat"><div class="msg ai">Hello! Ask me anything about {t}.</div></div>
 <form id="f"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><button id="b">Ask</button></form>
-<footer>Answers come from a small local AI specialized only on {t} - off-topic answers can be weak or wrong. If this page stops, the owner's PC went offline.</footer>
+<footer>Answers come from a small local AI specialized only on {t} - off-topic answers can be weak or wrong. If this page stops, the owner's PC went offline.<br>Odin {VERSION} build {BUILD}</footer>
 <script>
-const urlK=new URLSearchParams(location.search).get('k')||'';
+const urlK=new URLSearchParams(location.search).get('k')||(location.pathname.match(/^\\/k\\/([^\\/]+)/)||[])[1]||'';
 const embeddedK=__ODIN_EMBEDDED_KEY__;
 let k=urlK||embeddedK||sessionStorage.getItem('odin-k')||'';
 if(k){{try{{sessionStorage.setItem('odin-k',k)}}catch(e){{}}}}
@@ -4942,7 +4946,7 @@ async function stream(el,text){{ // ChatGPT-style: answer appears word by word
 document.getElementById('f').onsubmit=async e=>{{e.preventDefault();const text=q.value.trim();if(!text)return;
 add('you',text);q.value='';b.disabled=true;
 const wait=add('ai','');wait.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';scroll();
-try{{const r=await fetch('/ask?k='+encodeURIComponent(k),{{method:'POST',credentials:'same-origin',headers:{{'content-type':'application/json','x-odin-key':k}},body:JSON.stringify({{question:text,session:sid,k:k}})}});
+try{{const r=await fetch('/k/'+encodeURIComponent(k)+'/ask',{{method:'POST',credentials:'same-origin',headers:{{'content-type':'application/json','x-odin-key':k}},body:JSON.stringify({{question:text,session:sid,k:k}})}});
 const d=await r.json();await stream(wait,d.answer||d.error||'Sorry, I could not answer that just now. Please ask again in a shorter way.');}}
 catch(err){{wait.textContent='Could not reach the AI. The owner PC may be off or sharing stopped.';}}
 b.disabled=false;q.focus();scroll();}};
@@ -5196,21 +5200,26 @@ def cmd_share(args):
     class H(BaseHTTPRequestHandler):
         def _send(self, code, body, ctype="application/json", extra_headers=()):
             self.send_response(code); self.send_header("content-type", ctype)
-            self.send_header("cache-control", "no-store")
+            self.send_header("cache-control", "no-store, no-cache, must-revalidate, max-age=0")
+            self.send_header("pragma", "no-cache"); self.send_header("expires", "0")
+            self.send_header("x-odin-build", BUILD)
             for hk, hv in extra_headers: self.send_header(hk, hv)
             self.end_headers()
             self.wfile.write(body if isinstance(body, bytes) else body.encode())
         def _key_ok(self, body_key=""):
-            got = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k", [""])[0]
+            parsed = urllib.parse.urlparse(self.path)
+            got = urllib.parse.parse_qs(parsed.query).get("k", [""])[0]
+            m = re.match(r"^/k/([^/]+)(?:/ask)?/?$", parsed.path)
+            path_key = urllib.parse.unquote(m.group(1)) if m else ""
             cookie = ""
             for part in self.headers.get("cookie", "").split(";"):
                 if part.strip().startswith("odin_k="):
                     cookie = part.strip()[len("odin_k="):]
             return any(secrets.compare_digest(str(c or ""), token)
-                       for c in (got, self.headers.get("x-odin-key", ""), cookie, body_key))
+                       for c in (got, path_key, self.headers.get("x-odin-key", ""), cookie, body_key))
         def do_GET(self):
             path = urllib.parse.urlparse(self.path).path
-            if path in ("/", "/index.html"):
+            if path in ("/", "/index.html") or re.match(r"^/k/[^/]+/?$", path):
                 if self._key_ok():
                     # Embed the key in the page + set a cookie, so asking
                     # works even if the ?k= query is lost on the way
@@ -5223,14 +5232,14 @@ def cmd_share(args):
                 else:
                     self._send(200, page, "text/html; charset=utf-8")
             elif path == "/health":
-                self._send(200, json.dumps({"ok": True, "ai": name, "topic": topic, "model": model_name}))
+                self._send(200, json.dumps({"ok": True, "ai": name, "topic": topic, "model": model_name, "version": VERSION, "build": BUILD}))
             elif path == "/api/info":
                 if not self._key_ok(): self._send(403, json.dumps({"error": "Wrong or missing link key."})); return
-                self._send(200, json.dumps({"ai": name, "topic": topic, "model": model_name, "local": True}))
+                self._send(200, json.dumps({"ai": name, "topic": topic, "model": model_name, "local": True, "version": VERSION, "build": BUILD}))
             else:
                 self._send(404, json.dumps({"error": "Not found. Open the share link Odin printed."}))
         def do_POST(self):
-            if urllib.parse.urlparse(self.path).path != "/ask":
+            if not re.match(r"^(/ask|/k/[^/]+/ask)/?$", urllib.parse.urlparse(self.path).path):
                 self._send(404, json.dumps({"error": "POST questions to /ask"})); return
             try:
                 payload = json.loads(self.rfile.read(min(int(self.headers.get("content-length", 0)), 20000)) or b"{}")
@@ -5265,9 +5274,10 @@ def cmd_share(args):
         ui_note(f"Another Odin may already be sharing. Try: odin share --port {port + 1}")
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    lan = f"http://{_lan_ip()}:{port}/?k={token}"
+    lan = f"http://{_lan_ip()}:{port}/k/{token}"
     ui_heading(f"Share {name} - try-link for phone / PC browser")
     ui_info(f"Friends will talk to: {name} | Model: {model_name} | Topic: {topic}")
+    ui_info(f"Odin {VERSION} build {BUILD} - the share page footer shows this stamp.")
     ui_ok("Your AI is live from this PC. Friends install nothing - they just open the link.")
     print(f"\n  {GOLD}{C['b']}Send this link (same Wi-Fi):{C['reset']}\n  {lan}\n")
     _print_qr(lan)
@@ -5279,7 +5289,7 @@ def cmd_share(args):
         url, proc_or_why = _start_tunnel(port)
         if url:
             tunnel["proc"] = proc_or_why
-            public = f"{url}/?k={token}"
+            public = f"{url}/k/{token}"
             print(f"\n  {GOLD}{C['b']}Public link (anywhere):{C['reset']}\n  {public}\n")
             ui_ok("Checked: this link opens from the internet right now.")
             _print_qr(public)
@@ -5301,7 +5311,7 @@ def cmd_share(args):
                         return
                     if new_url:
                         tunnel["proc"] = new_proc
-                        new_public = f"{new_url}/?k={token}"
+                        new_public = f"{new_url}/k/{token}"
                         print(f"\n  {GOLD}{C['b']}New public link (anywhere):{C['reset']}\n  {new_public}\n")
                         ui_ok("Checked: this link opens from the internet right now. Send friends this new link.")
                         _copy_clipboard(new_public)

@@ -106,7 +106,11 @@ free Cloudflare tunnel tool by itself the first time (saved in
 `~/.odin/bin`, nothing to install manually), checks the public link
 really opens before showing it, retries with a fresh link if the tunnel
 dies, and remakes it if it drops while sharing. Anyone with the link can
-ask your AI, so share it only with people you trust.
+ask your AI, so share it only with people you trust. The private key
+travels in the link path (`/k/<key>`), not a query string, so tunnels
+or browsers stripping `?k=` cannot break it; the page footer shows the
+Odin version/build stamp and is served no-cache, so a stale tab is easy
+to spot - always open the newest link after updating.
 
 ## Voice chat
 
