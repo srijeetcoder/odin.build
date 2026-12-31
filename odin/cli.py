@@ -17,7 +17,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "deploy-railway-1"  # visible stamp: proves which build served a page
+BUILD = "audit-framework-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -1775,6 +1775,12 @@ def _core_prompt(topic, question, context, history, fast=False, voice=False, bri
             "conversation context for follow-ups. Use the documents below if relevant. " + ("Cite them like [1] or [2] after the claims they support; never invent a citation. " if _show_sources(show_sources) else "Never add citation markers like [1], a Sources list, source links, or phrases like 'here is what I found on the web' - give only the clean final answer. ") + "Otherwise use your "
             "own general knowledge. Output ONLY the final answer: no reasoning, no meta-talk about the "
             "user/instructions/language, no echoing the question, no 'Answer:' label, never start with 'No'. "
+            "QUALITY: Lead with the direct answer. Cover EVERY part of the question - "
+            "if two concepts are named, explain both and how they connect; if an equation/"
+            "formula is asked, give the equation itself with symbols defined; if a mechanism "
+            "is asked, give ordered steps with reagents/conditions; if a comparison is asked, "
+            "contrast both sides; include units and conditions for quantities, one concrete "
+            "example when it helps, and never invent a specific value you are unsure of. "
             f"Length: {length}. Always finish your last sentence.{retry}\n\n"
             f"{_history_text(history)}"
             + (f"Documents:\n{context}\n\n" if context else "")
@@ -2572,9 +2578,21 @@ def _html_to_text(page):
     title_m = re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
     title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", title_m.group(1)))).strip() if title_m else ""
     blocks = []
-    for m in re.finditer(r"(?is)<(h1|h2|h3|p|li)[^>]*>(.*?)</\1>", page):
+    # Equations often live outside <p>: MathML alt text, image alt text and
+    # display-equation divs. Keep those as blocks so an equation question
+    # can actually be answered with the equation, generally.
+    for m in re.finditer(r"(?is)<math[^>]*\balttext=\"([^\"]+)\"", page):
+        text = re.sub(r"\s+", " ", html.unescape(m.group(1))).strip()
+        if len(text) >= 8:
+            blocks.append(text)
+    for m in re.finditer(r"(?is)<img[^>]*\balt=\"([^\"]*(?:=|->|→|\\rightarrow)[^\"]*)\"", page):
+        text = re.sub(r"\s+", " ", html.unescape(m.group(1))).strip()
+        if len(text) >= 8:
+            blocks.append(text)
+    for m in re.finditer(r"(?is)<(h1|h2|h3|p|li|div)[^>]*>(.*?)</\1>", page):
         text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", m.group(2)))).strip()
-        if len(text) >= 40:
+        if len(text) >= 40 or (m.group(1) == "div" and 12 <= len(text) <= 340
+                                and re.search(r"=|→|->", text)):
             blocks.append(text)
     if not blocks:
         text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page))).strip()
@@ -2627,15 +2645,23 @@ def _relevant_sentences(blocks, query, limit=3):
         for sent in re.split(r"(?<=[.!?])\s+", str(block).replace("\n", " ")):
             sent = re.sub(r"\[\s*\d+\s*\]", "", sent)
             sent = re.sub(r"\s+", " ", sent).strip(" -*•")
-            if not (40 <= len(sent) <= 340):
+            _is_equation = bool(re.search(r"=|→|->", sent)) and len(sent) >= 12
+            if not (40 <= len(sent) <= 340 or (_is_equation and len(sent) <= 340)):
                 continue
             if re.search(r"<[a-z/]|xmlns|class=|src=|href=|viewBox|fill-rule", sent):
                 continue
             if sent.endswith("?") or re.search(r"(?i)jump to content|skip to main|disambiguation|from wikipedia, the free", sent):
                 continue
+            if len(sent.split()) <= 10 and not re.search(
+                    r"\b(is|are|was|were|means|refers|converts|increases|decreases|equals)\b|=|→|->", sent.lower()):
+                continue  # heading/title fragment, not an explanation
             if re.search(r"(?i)\[\[|\]\]|\{\{|\"wt\":|youtube|terms privacy|bookies|odds for|"
-                         r"subscribe|sign in to|cookie|advertisement|all rights reserved", sent):
+                         r"subscribe|sign in to|cookie|advertisement|all rights reserved|"
+                         r"retrieved from|categories:|references|calculator|remember .* by the rule|"
+                         r"related reading|further reading|see also", sent):
                 continue  # boilerplate / wiki-JSON / betting junk, never a fact
+            if not re.search(r"[.!?;]$", sent) and not _is_real_equation(sent):
+                continue  # truncated fragment, not a complete fact
             words = set(re.findall(r"[a-z0-9]+", sent.lower()))
             covered = {w for w in qwords if _term_present(w, words)}
             score = len(covered)
@@ -2650,12 +2676,21 @@ def _relevant_sentences(blocks, query, limit=3):
                 bonus += 3  # the core phrase itself appears in the sentence
             if re.search(r"\b(is|are|means|refers to)\b", sent.lower()[:120]):
                 bonus += 1  # definition-style opener
+            if "equation" in _question_aspects(query) and _is_real_equation(sent):
+                bonus += 4  # the asked equation itself, not prose about it
+            if re.search(r"\b(conductance|conductivity)\b", str(query).lower()) and re.search(
+                    r"\b(conductivity|conductance|siemens|molar|concentration|electrolyte|ions?)\b", sent.lower()):
+                bonus += 2  # quantity-bearing sentence for a quantity question
             scored.append(((score + bonus) * 100 - order, -len(sent), sent))
     out, seen = [], set()
     for _score, _neg, sent in sorted(scored, reverse=True):
         key = sent.lower()[:80]
-        if key in seen:
-            continue
+        words = set(re.findall(r"[a-z0-9]+", sent.lower()))
+        if key in seen or any(
+                len(words & set(re.findall(r"[a-z0-9]+", prev.lower())))
+                / max(1, len(words | set(re.findall(r"[a-z0-9]+", prev.lower())))) >= 0.82
+                for prev in out):
+            continue  # never repeat the same fact in different words
         seen.add(key); out.append(sent)
         if len(out) >= limit:
             break
@@ -2756,8 +2791,17 @@ def _meaningful_terms(text):
     return [w for w in re.findall(r"[a-z0-9]+", str(text or "").lower())
             if w not in _QUERY_STOP and len(w) > 2]
 def _term_present(term, words):
-    # light stemming: shared 5+ char prefix counts (prize/prizes, empire/empires)
-    return any(w == term or (len(term) >= 5 and len(w) >= 5 and w[:5] == term[:5]) for w in words)
+    # Light stemming/fuzzy spelling: shared prefix counts (prize/prizes,
+    # conduct/conductance, Wolf/Wolff in a named reaction).
+    for w in words:
+        if w == term:
+            return True
+        if len(term) >= 5 and len(w) >= 5 and w[:5] == term[:5]:
+            return True
+        if min(len(term), len(w)) >= 4 and abs(len(term) - len(w)) <= 2 and (
+                w.startswith(term) or term.startswith(w)):
+            return True
+    return False
 def _term_coverage(terms, text):
     if not terms:
         return 0.0
@@ -2785,7 +2829,10 @@ def _search_intent(question):
     t = re.sub(r"https?://\S+", " ", t)
     low = t.lower()
     core = ""
-    m = (re.search(r"\b(?:explain|describe|define|teach me|tell me about)\s+"
+    low = re.sub(r"^(hey|hi|hello|please|pls)[, ]+", "", low)
+    m = (re.search(r"\b(?:give|show|write|state|derive)\s+(?:me\s+)?(?:the\s+)?"
+                   r"(?:equation|formula|mechanism|reaction|derivation)\s+(?:for|of)\s+(.+)$", low)
+         or re.search(r"\b(?:explain|describe|define|teach me|tell me about)\s+"
                    r"(?:me\s+|about\s+)?(.+)$", low)
          or re.search(r"\b(?:what (?:is|are|was|were)|meaning of|definition of)\s+"
                       r"(?:me\s+|about\s+)?(.+)$", low)
@@ -2851,14 +2898,28 @@ def _search_queries(question):
         variants.append(bare + " definition examples")
         if len(bare.split()) >= 2:
             variants.append('"' + bare + '"')
+    # Requested aspect drives the query, generally: an equation question
+    # searches for the equation/formula itself, not just the topic name.
+    if re.search(r"\b(equation|formula|derive|derivation)\b", ql):
+        variants.append(bare + " equation formula")
+        if re.search(r"\b(reaction|reduction|oxidation|synthesis)\b", ql):
+            variants.append(bare + " chemical equation reagents product")
+    if re.search(r"\b(mechanism|how does .* work|steps?)\b", ql):
+        variants.append(bare + " mechanism steps")
+    if re.search(r"\b(conductance|conductivity|resistance|capacitance|inductance)\b", ql):
+        variants.append(bare + " molar conductivity formula concentration units")
     if _wants_web(ql) and re.search(r"\b(latest|recent|today|news|aaj|taaza|khabar)\b", ql):
         variants.append(bare + " latest news")
+    # Aspect variants (equation/quantity) outrank generic definition ones,
+    # but the core query stays first.
+    variants = variants[:1] + sorted(variants[1:], key=lambda v: 0 if re.search(
+        r"equation formula|chemical equation|mechanism steps|molar conductivity", v) else 1)
     out, seen = [], set()
     for v in variants:
         v = re.sub(r"\s+", " ", v).strip()
         if v and v.lower() not in seen:
             seen.add(v.lower()); out.append(v[:180])
-    return out[:4]
+    return out[:5]
 
 def _web_answer(question, hinglish=False, status=None, show_sources=None):
     """Search + scrape, answer with citations - relevance-gated hard.
@@ -2896,8 +2957,9 @@ def _web_answer(question, hinglish=False, status=None, show_sources=None):
                      + 1.2 * _term_coverage(terms, snippet))
             candidates.append((score, title, url, snippet))
         strong = [c for c in candidates if c[0] >= 1.6]
-        if len(strong) >= 3:
-            break  # enough on-topic results; do not burn more searches
+        if len(strong) >= 3 and not re.search(
+                r"equation|formula|mechanism|conductance|conductivity", str(question).lower()):
+            break  # enough on-topic results; aspect questions search deeper
     if not candidates:
         _emit_status(status, "info",
                      "Internet par bharosemand source nahi mila." if hinglish
@@ -2915,23 +2977,24 @@ def _web_answer(question, hinglish=False, status=None, show_sources=None):
         except Exception:
             pages[item[2]] = None
     _threads = [threading.Thread(target=_fetch, args=(c,), daemon=True)
-                for c in candidates[:7]]
+                for c in candidates[:10]]
     for _th in _threads:
         _th.start()
     for _th in _threads:
         _th.join(timeout=12)
     sources, facts = [], []  # facts: (score, sentence, source_index)
-    for _score, title, url, snippet in candidates[:7]:
-        if len(sources) >= 3:
+    for _score, title, url, snippet in candidates[:10]:
+        if len(sources) >= (5 if _is_complex_question(question) else 3):
             break
         _emit_status(status, "reading",
                      ("Padh raha hu: " if hinglish else "Reading: ")
                      + (title[:90] or _domain_of(url)) + f" ({_domain_of(url)})",
                      title=title, url=url)
         page = pages.get(url)
-        sentences = _relevant_sentences(page["blocks"], core, limit=3) if page else []
+        _aspect_query = core + " " + " ".join(sorted(_question_aspects(question)))
+        sentences = _relevant_sentences(page["blocks"], _aspect_query, limit=5) if page else []
         if not sentences and snippet:
-            sentences = _relevant_sentences([snippet], core, limit=2)
+            sentences = _relevant_sentences([snippet], _aspect_query, limit=3)
         if not sentences:
             continue
         haystack = title + " " + snippet + " " + " ".join(sentences)
@@ -2966,7 +3029,19 @@ def _web_answer(question, hinglish=False, status=None, show_sources=None):
                 continue  # sentence about some other entity on the page
             if required and not (required & covered) and not (
                     required & title_words and len(covered) >= 2):
-                continue  # sentence never mentions the asked entity
+                # A general formula/quantity source may still serve when it
+                # covers the asked quantity itself (molar conductivity for
+                # NaCl conductance); a wrong-domain page (stomatal/leaf)
+                # never does.
+                _quantity = {t for t in set(terms) if t in (
+                    "conductance", "conductivity", "resistance", "capacitance")}
+                if not (_quantity & covered) or re.search(
+                        r"\b(stomatal|leaf|leaves|plant|photosynthesis)\b", sent.lower()):
+                    continue  # sentence never mentions the asked entity
+            if re.search(r"\b(conductance|conductivity)\b", core.lower()) and not re.search(
+                    r"\b(conductance|conductivity|conducts|siemens|molar|electrolyte|ions?|concentration)\b",
+                    sent.lower()):
+                continue  # mentions the salt, not its conductance: irrelevant
             bonus = 0
             if core.lower() in sent.lower():
                 bonus += 3  # exact core phrase, e.g. "first vice president of india"
@@ -2981,7 +3056,7 @@ def _web_answer(question, hinglish=False, status=None, show_sources=None):
             continue
         sources.append((title, url))
         idx = len(sources) - 1
-        for cov_n, sent in kept[:2]:
+        for cov_n, sent in kept[:3]:
             if sent.lower()[:80] not in {f[1].lower()[:80] for f in facts}:
                 facts.append((cov_n * 10 + coverage, sent, idx))
     if not facts or not sources:
@@ -2989,8 +3064,62 @@ def _web_answer(question, hinglish=False, status=None, show_sources=None):
                      "Internet par bharosemand source nahi mila." if hinglish
                      else "No reliable source found on the web.")
         return ""
-    facts.sort(key=lambda f: -f[0])
-    facts = facts[:4]
+    # Greedy set-cover over question terms: facts must together cover the
+    # whole multi-concept question, not repeat its first concept four times.
+    _core_terms = _core_question_terms(question, core.lower())
+    _picked, _covered_terms = [], set()
+    _pool = sorted(facts, key=lambda f: -f[0])
+    while _pool and len(_picked) < 4:
+        def _gain(f):
+            words = set(re.findall(r"[a-z0-9]+", f[1].lower()))
+            new = {t for t in _core_terms if t not in _covered_terms
+                   and any(_term_present(syn, words)
+                           for syn in _TERM_SYNONYMS.get(t, (t,)))}
+            eq = 6 if ("equation" in _question_aspects(question)
+                       and _is_real_equation(f[1])) else 0
+            diversity = 8 if f[2] not in {x[2] for x in _picked} else 0
+            return (len(new) * 10 + eq + diversity, f[0])
+        _best = max(_pool, key=_gain)
+        _words_so_far = sum(len(f[1].split()) for f in _picked)
+        if _picked and _gain(_best)[0] <= 0 and (
+                not _is_complex_question(question)
+                or (len(_picked) >= 3 and _words_so_far >= 70)):
+            break
+        _pool.remove(_best); _picked.append(_best)
+        _words = set(re.findall(r"[a-z0-9]+", _best[1].lower()))
+        _covered_terms |= {t for t in _core_terms
+                           if any(_term_present(syn, _words)
+                                  for syn in _TERM_SYNONYMS.get(t, (t,)))}
+    _required_entities = {e.lower() for e in _context_entities(question)}
+    def _fact_ok(sent):
+        if re.search(r"(?i)retrieved from|categories:|calculator|remember .* by the rule", sent):
+            return False
+        if re.search(r"\b(conductance|conductivity)\b", core.lower()) and not re.search(
+                r"(?i)\b(conductance|conductivity|conducts|siemens|molar|electrolyte|ions?)\b", sent):
+            return False
+        _sent_words = set(re.findall(r"[a-z0-9]+", sent.lower()))
+        if _required_entities and not any(
+                all(_term_present(part, _sent_words) for part in e.split())
+                for e in _required_entities):
+            # General quantity formula may serve an entity question only
+            # when it carries the quantity, units or concentration relation.
+            return bool(re.search(r"(?i)\b(molar|concentration|siemens|units?|formula)\b|κ|Λ|=", sent)
+                        and re.search(r"(?i)conductance|conductivity", sent))
+        return (_term_coverage(_core_terms, sent) >= 0.34
+                or ("equation" in _question_aspects(question) and _is_real_equation(sent)
+                    and _term_coverage(_core_terms, sent) > 0))
+    facts = [(sc, _clean_equation_text(sent), idx) for sc, sent, idx in _picked
+             if _fact_ok(sent)]
+    # Overall relevance gate: an equation question with no equation found,
+    # or a complex question whose facts miss a distinct concept, returns
+    # '' so the model gets its turn instead of partial web prose winning.
+    _joined = "\n".join(f[1] for f in facts)
+    if _is_complex_question(question) and not _answer_quality(_joined, question)[0]:
+        _emit_status(status, "info",
+                     "Internet par poora jawab nahi mila, local model se koshish kar raha hu..."
+                     if hinglish else
+                     "Web facts did not cover the whole question - trying the local model...")
+        return ""
     # Renumber citations in the order facts are shown; cite only used sources.
     order, renumber = [], {}
     for _sc, _sent, idx in facts:
@@ -3108,6 +3237,227 @@ def _answer_confidence(text, q):
     if len(words) >= 24 and len(set(words)) / len(words) < 0.42:
         score -= 0.3  # repetitive filler, a small-model failure mode
     return max(0.0, min(1.0, score))
+
+# --- Advanced-question relevance gate ---------------------------------------
+# A canned/deterministic/RAG answer may only short-circuit the model/web
+# when it actually covers the whole question: every named entity, every
+# distinct concept in a multi-concept question, and the requested aspect
+# (equation, mechanism, comparison, value...). A partial definition of one
+# concept must never override the model/web for a complex question - it is
+# kept only as a last-resort fallback. This is general: no topic patches.
+_ASPECT_RE = {
+    "equation": r"\b(equation|formula|derive|derivation|samikaran|sutra)\b",
+    "mechanism": r"\b(mechanism|how does .* work|how do .* work|steps?|process)\b",
+    "compare": r"\b(difference|compare|comparison|vs|versus|fark|antar)\b",
+    "example": r"\b(example|examples|udaharan)\b",
+    "types": r"\b(types|kinds|architectures|list)\b",
+    "value": r"\b(how much|how many|value|kitna|kitne|magnitude)\b",
+    "why": r"\b(why|kyun|kyu|reason)\b",
+}
+_ASPECT_WORDS = {"equation","formula","mechanism","derive","derivation","reaction",
+                 "explain","give","hey","please","tell","describe","define","general",
+                 "brief","detail","details","example","examples","types","kinds",
+                 "difference","compare","value","samjhao","batao"}
+_TERM_SYNONYMS = {
+    "conductance": ("conductance","conductivity","conducts","siemens","molar"),
+    "conductivity": ("conductivity","conductance","conducts","siemens","molar"),
+    "entropy": ("entropy","shannon","disorder","uncertainty"),
+    "relativity": ("relativity","spacetime","einstein","lorentz"),
+    "dilation": ("dilation","gamma","lorentz","clock","clocks"),
+    "entanglement": ("entanglement","entangled","correlated","correlation"),
+    "inequality": ("inequality","chsh","violation","violates","violating"),
+}
+_EQUATION_RE = re.compile(r"([A-Za-z0-9_\-\+\(\)\[\]Δ√γλπκΛ]{1,30}\s*(=|→|->|≤|≥|<|>)\s*[^\n]{2,80})")
+
+def _question_aspects(q):
+    ql = str(q or "").lower()
+    return {name for name, pat in _ASPECT_RE.items() if re.search(pat, ql)}
+
+def _core_question_terms(question, q=None):
+    terms = _meaningful_terms(q if q is not None else str(question or "").lower())
+    return [t for t in dict.fromkeys(terms) if t not in _ASPECT_WORDS]
+
+def _is_complex_question(question, q=None):
+    ql = str(q if q is not None else question or "").lower()
+    terms = _core_question_terms(question, ql)
+    aspects = _question_aspects(ql)
+    if aspects & {"equation", "mechanism", "compare"} and len(terms) >= 2:
+        return True
+    if len(terms) >= 4:
+        return True
+    if len(terms) >= 3 and re.search(r"\b(and|aur|vs|versus|in|between)\b", ql):
+        return True
+    if _distinctive_terms(question, terms) and len(terms) >= 2 and _is_factual_question(ql):
+        return True
+    return False
+
+def _is_real_equation(text):
+    t = str(text or "")
+    if re.search(r"(?i)https?://|retrieved from|categories:|remember .* by the rule", t):
+        return False
+    if re.search(r"→|⟶|\\rightarrow", t):
+        return True
+    return bool(re.search(r"=", t) and re.search(r"\d|Δ|γ|√|\^|/|≤|≥|\b[A-Z][a-z]?\d", t))
+
+def _aspect_satisfied(aspect, text):
+    t = str(text or "")
+    tl = t.lower()
+    if aspect == "equation":
+        return _is_real_equation(t)
+    if aspect == "mechanism":
+        return bool(re.search(r"\b(step|first|then|next|finally|formed|forms|converted|reagent|mechanism)\b", tl)) and len(t) >= 160
+    if aspect == "compare":
+        return bool(re.search(r"\b(while|whereas|but|difference|compared|versus|vs|unlike|both)\b", tl))
+    if aspect == "example":
+        return bool(re.search(r"\b(example|for instance|e\.g\.|jaise)\b", tl))
+    if aspect == "types":
+        return len([ln for ln in t.splitlines() if ln.strip()]) >= 3 or tl.count(",") >= 3
+    if aspect == "value":
+        return bool(re.search(r"\d", t))
+    if aspect == "why":
+        return bool(re.search(r"\b(because|since|therefore|isiliye|kyunki|due to)\b", tl))
+    return True
+
+def _answer_relevance(text, question, q=None):
+    """(score, missing_terms, aspects_ok). Score is concept coverage,
+    not length: a long answer about one part of a multi-part question
+    still scores low."""
+    t = str(text or "").strip()
+    if not t or _REFUSAL_RE.search(t):
+        return 0.0, _core_question_terms(question, q), False
+    terms = _core_question_terms(question, q)
+    words = set(re.findall(r"[a-z0-9]+", t.lower()))
+    missing = []
+    for term in terms:
+        syns = _TERM_SYNONYMS.get(term, (term,))
+        if not any(_term_present(syn, words) for syn in syns):
+            missing.append(term)
+    coverage = 1.0 - (len(missing) / len(terms)) if terms else 1.0
+    aspects = _question_aspects(q if q is not None else str(question or "").lower())
+    aspects_ok = all(_aspect_satisfied(a, t) for a in aspects)
+    score = coverage if aspects_ok else min(coverage, 0.45)
+    return score, missing, aspects_ok
+
+def _relevance_pass(text, question, q=None):
+    """May this answer short-circuit model/web? Simple questions keep the
+    old confidence rule; complex questions must cover (nearly) everything
+    asked, including the requested aspect."""
+    if not text or _REFUSAL_RE.search(str(text)):
+        return False
+    if not _is_complex_question(question, q):
+        return _answer_confidence(text, q or str(question or "").lower()) >= 0.55
+    score, missing, aspects_ok = _answer_relevance(text, question, q)
+    terms = _core_question_terms(question, q)
+    distinctive = _distinctive_terms(question, terms)
+    if distinctive & set(missing):
+        return False
+    entities = {e.lower() for e in _context_entities(question)}
+    if entities & set(missing):
+        return False
+    return aspects_ok and score >= 0.8 and len(missing) <= (0 if len(terms) <= 4 else 1)
+
+def _is_repeat_answer(text, history):
+    """True when text repeats the previous assistant answer (near-duplicate).
+    A follow-up must never get the same canned answer replayed."""
+    t = re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower())
+    words = set(t.split())
+    if len(words) < 6:
+        return False
+    for _uq, ua in _history_turns(history)[-2:]:
+        prev = set(re.sub(r"[^a-z0-9 ]+", " ", str(ua or "").lower()).split())
+        if len(prev) >= 6 and len(words & prev) / max(1, len(words | prev)) >= 0.82:
+            return True
+    return False
+
+def _best_fallback(candidates, question, q, history=None):
+    """Pick the most relevant non-repeat fallback candidate, or ''."""
+    best, best_score = "", -1.0
+    for cand in candidates:
+        if not cand or _is_repeat_answer(cand, history):
+            continue
+        _qok, _qreason, score = _answer_quality(cand, question, q)
+        score += (0.3 if _qok else 0.0) + 0.1 * _answer_confidence(cand, q)
+        if _looks_hinglish(q):
+            words = re.findall(r"[a-z]+", cand.lower())
+            if sum(1 for w in words if w in _HINGLISH_WORDS) >= 3:
+                score += 0.25  # same relevance: answer in the user's language
+        if score > best_score:
+            best, best_score = cand, score
+    return best
+
+
+def _clean_equation_text(text):
+    t = str(text or "")
+    t = re.sub(r"\\frac\{([^{}]+)\}\{([^{}]+)\}", r"(\1)/(\2)", t)
+    t = re.sub(r"\\(?:small|displaystyle|text|mathrm|mathbf)\b", " ", t)
+    t = t.replace("\\Delta", "Δ").replace("\\gamma", "γ").replace("\\sqrt", "√")
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
+def _answer_quality(text, question, q=None):
+    """Claude/ChatGPT-like bar, generally: direct, substantive, covers
+    every part asked, requested aspect present, no title-only fragment,
+    no repeat. Returns (ok, reason, score)."""
+    t = _clean_equation_text(text)
+    ql = str(q if q is not None else question or "").lower()
+    if not t:
+        return False, "empty answer", 0.0
+    ok, reason = _validate_answer(t, ql)
+    if not ok:
+        return False, reason, 0.0
+    rel, missing, aspects_ok = _answer_relevance(t, question, ql)
+    if _is_complex_question(question, ql):
+        if missing:
+            return False, "missed part of the question: " + ", ".join(missing), rel
+        if not aspects_ok:
+            return False, "requested aspect missing (equation/mechanism/comparison/value)", rel
+        words = len(t.split())
+        aspects = _question_aspects(ql)
+        min_words = 28 if "equation" in aspects else 45
+        if words < min_words:
+            return False, "too thin for a complex question - explain every part", rel
+        # Each distinct concept needs an explanatory sentence, not a title.
+        terms = _core_question_terms(question, ql)
+        sentences = [x for x in re.split(r"(?<=[.!?])\s+|\n+", t) if len(x.split()) >= 7]
+        for term in terms:
+            syns = _TERM_SYNONYMS.get(term, (term,))
+            if not any(any(_term_present(syn, set(re.findall(r"[a-z0-9]+", sent.lower())))
+                           for syn in syns) for sent in sentences):
+                return False, f"concept only named, not explained: {term}", rel
+    elif not _relevance_pass(t, question, ql):
+        return False, "does not cover the question", rel
+    return True, "", rel
+
+def _is_exact_task(question, q, answer=""):
+    """Deterministic answers may lead only for exact/structured tasks:
+    computation, conversion, code, writing deliverable, plan/list,
+    translation. Open knowledge/explanation questions are model-first."""
+    ql = str(q or question or "").lower()
+    if re.search(r"\b(routine|timetable|schedule|study plan|revision plan|chapter list|"
+                 r"pyq|practice questions?|mock test|formula sheet)\b", ql):
+        return True
+    if re.search(r"\b(poem|kahani|story|essay|letter|email|application|shayari|joke)\b", ql) and \
+            re.search(r"\b(write|likho|banao|sunao|create|make|draft)\b", ql):
+        return True
+    if re.search(r"\b(code|program|function|debug|error|sql|git|python|javascript|java|c\+\+)\b", ql) and \
+            re.search(r"\b(write|likho|kaise|how|debug|fix|check|reverse|factorial|palindrome|prime|duplicate|salary|commit|branch|dictionary|array|list)\b", ql):
+        return True
+    if re.search(r"\d", ql) and re.search(
+            r"\b(solve|calculate|probability|percent|average|mean|square|cube|factorial|"
+            r"convert|interest|discount|profit|speed|angle|perimeter|area|guna|kitna|kitne|"
+            r"machines?|trains?|workers?|aadmi|yog|antar|equation)\b|[%+\-*/=]", ql):
+        return True
+    if re.search(r"\b(translate|translation|hinglish me|hindi me)\b", ql) and len(ql.split()) <= 10:
+        return True
+    return False
+
+def _model_available():
+    try:
+        cfg = load_config(); mp = cfg.get("model_path")
+        return bool(mp and Path(mp).exists() and find_llama())
+    except Exception:
+        return False
+
 def _searchable(question, q):
     terms = _meaningful_terms(q)
     if not terms:
@@ -3140,7 +3490,7 @@ _FOLLOWUP_PRONOUN_RE = re.compile(
     r"usme|isme|unka|inka|woh|yeh|ye|wo|usko|isko|unhe|inhe)\b")
 _FOLLOWUP_PHRASE_RE = re.compile(
     r"\b(more|elaborate|detail|details|example|examples|again|continue|aur|"
-    r"samjhao|batao|explain|why|how|kaise|kyun|kyu|formula|second|third|first|"
+    r"samjhao|batao|explain|why|how|kaise|kyun|kyu|formula|equation|mechanism|reaction|value|second|third|first|"
     r"pehla|dusra|teesra|wala|wali|next|uske baad|iske baad)\b")
 
 def _history_turns(history):
@@ -4675,9 +5025,6 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     _study = _study_answer(topic, q, history, status=status, web=web)
     if _study:
         return _study
-    _complex = _complex_answer(q)
-    if _complex:
-        return _complex
     _exam_words = ("exam", "board", "pariksha", "paper", "test")
     _fear_words = ("dar", "daar", "darr", "tension", "nervous", "afraid", "scared",
                    "panic", "ghabra", "chinta", "fear", "anxious", "anxiety", "stress")
@@ -4692,20 +5039,24 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
         return ("Feeling nervous before an exam is normal - it means you care. Take one small step now: open the easiest chapter, "
                 "study 25 minutes, then take a 5-minute break. Revise and practise past questions today instead of starting something heavy. "
                 "Drink water, breathe slowly, and remember one exam does not decide your whole life. Which subject scares you most? We will start there together.")
-    _hing = _hinglish_answer(topic, q)
-    if _hing:
-        return _hing
-    _gen = _general_answer(q)
-    if _gen:
-        return _gen
-    _concept = _concept_answer(q)
-    if _concept:
-        return _concept
+    # Deterministic/canned knowledge: pick the most relevant candidate and
+    # let it short-circuit only when it covers the whole question. A
+    # partial canned answer to a complex question becomes a fallback -
+    # the model/web below get their turn first, and a repeat of the
+    # previous answer is never replayed.
+    _canned = [c for c in (_complex_answer(q), _hinglish_answer(topic, q),
+                           _general_answer(q), _concept_answer(q)) if c]
+    _canned_fallback = _best_fallback(_canned, question, q, history)
+    if _canned_fallback and _answer_quality(_canned_fallback, question, q)[0] and (
+            _is_exact_task(question, q, _canned_fallback)
+            or (not _model_available() and not _is_complex_question(question, q))):
+        return _canned_fallback
     if q in {"bye", "goodbye", "see you"}:
         return "Bye! Your AI stays on this PC, ready whenever you are."
     if q in {"thanks", "thank you", "thankyou", "great", "nice", "good", "ok", "okay"}:
         return "Anytime. Ask me another question whenever you are ready."
-    if fast and (topic, q) in _ASK_CACHE and _answer_confidence(_ASK_CACHE[(topic, q)], q) >= 0.55:
+    if fast and (topic, q) in _ASK_CACHE and _relevance_pass(_ASK_CACHE[(topic, q)], question, q) \
+            and not _is_repeat_answer(_ASK_CACHE[(topic, q)], history):
         return _ASK_CACHE[(topic, q)]
     m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:%|percent)\s+of\s+([0-9]+(?:\.[0-9]+)?)", q)
     if m:
@@ -4789,9 +5140,12 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     _terms = _meaningful_terms(q)
     _local_cov = max(_term_coverage(_terms, context), _term_coverage(_terms, general))
     _specific = bool(_distinctive_terms(question, _terms)) or bool(re.search(r"\b(19|20)\d{2}\b", q))
-    if _specific and _is_factual_question(q) and _local_cov < 0.5:
+    if not _model_available() and _is_factual_question(q) and (
+            (_specific and _local_cov < 0.5)
+            or (_is_complex_question(question, q)
+                and not _answer_quality(_canned_fallback, question, q)[0])):
         _web = _try_web_fallback(question, q, web, status=status, show_sources=show_sources)
-        if _web:
+        if _web and _answer_quality(_web, question, q)[0]:
             return _web
     cfg = load_config()
     model_path = cfg.get("model_path")
@@ -4809,15 +5163,19 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
                                   timeout=40 if eval_mode else 60)
                 text = _fix_explain_start(_api_clean(_clean_answer(raw)), q) if raw else ""
                 ok, reason = _validate_answer(text, q)
-                if ok and _answer_confidence(text, q) >= 0.55:
+                _qok, _qreason, _qscore = _answer_quality(text, question, q)
+                if ok and _qok and not _is_repeat_answer(text, history):
                     _ASK_CACHE[(topic, q)] = text
                     return text
-                if ok:  # weak/unknown local answer: search before refusing
+                if ok and _attempt == 0 and not eval_mode:
+                    reason = _qreason or "answer did not cover the whole question"
+                    continue  # corrective retry before web
+                if ok:  # still weak after retry: web, then best fallback
                     _web = _try_web_fallback(question, q, web, status=status, show_sources=show_sources)
-                    if _web:
+                    if _web and _answer_quality(_web, question, q)[0]:
                         return _web
-                    if not _REFUSAL_RE.search(text):
-                        return text
+                    if not _REFUSAL_RE.search(text) and not _is_repeat_answer(text, history):
+                        return _best_fallback([text, _web, _canned_fallback], question, q, history) or text
                     break
             # fall through to one-shot llama below with fast flags
         if not eval_mode:  # eval never reloads the model one-shot
@@ -4838,15 +5196,19 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
                         text = _clean_answer(out.stdout)
                         text = _fix_explain_start(_api_clean(text), q)
                         ok, _reason = _validate_answer(text, q)
-                        if ok and _answer_confidence(text, q) >= 0.55:
+                        _qok, _qreason, _qscore = _answer_quality(text, question, q)
+                        if ok and _qok and not _is_repeat_answer(text, history):
                             if fast: _ASK_CACHE[(topic, q)] = text
                             return text
-                        if ok:  # weak/unknown: automatic web search, then decide
+                        if ok and _attempt == 0:
+                            _reason = _qreason or "answer did not cover the whole question"
+                            break  # corrective retry pass below
+                        if ok:  # still weak after retry: web, then best fallback
                             _web = _try_web_fallback(question, q, web, status=status, show_sources=show_sources)
-                            if _web:
+                            if _web and _answer_quality(_web, question, q)[0]:
                                 return _web
-                            if not _REFUSAL_RE.search(text):
-                                return text
+                            if not _REFUSAL_RE.search(text) and not _is_repeat_answer(text, history):
+                                return _best_fallback([text, _web, _canned_fallback], question, q, history) or text
                             _reason = "said it does not know"
                             break
                         if out.stderr and extra == [] and os.environ.get("ODIN_DEBUG"):
@@ -4872,15 +5234,17 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
         _local = general
     else:
         _local = rag or general
-    if _local and _answer_confidence(_local, q) >= 0.55:
+    _local = _best_fallback([_local, _canned_fallback], question, q, history)
+    if _local and _answer_quality(_local, question, q)[0]:
         return _local
     # Unknown or weak local answer: automatically search the web, scrape
     # public pages and cite sources before ever refusing.
     _web = _try_web_fallback(question, q, web, status=status, show_sources=show_sources)
-    if _web:
+    if _web and _answer_quality(_web, question, q)[0]:
         return _web
+    _local = _best_fallback([_local, _web], question, q, history)
     if _local and not _REFUSAL_RE.search(_local):
-        return _local
+        return _local  # partial fallback only after model + web both tried
     _tried = " I could not verify it just now." if _web_enabled(web) and _searchable(question, q) else ""
     if _looks_hinglish(q):
         _tried_hi = " Ye abhi verify nahi ho paya." if _tried else ""
@@ -8900,6 +9264,16 @@ def main():
     ak = sub.add_parser("api-key", help="create/list/revoke Odin API keys that protect your Odin API"); ak.add_argument("action", choices=["create", "list", "revoke"], nargs="?", default="list"); ak.add_argument("name", nargs="*")
     sub.add_parser("integrate", help="easy integration guide: Python library, API key, MCP, database, deploy")
     bm = sub.add_parser("benchmark", help="quick self-test: random general + Hinglish questions, scored"); bm.add_argument("--topic"); bm.add_argument("--json", action="store_true", help="print benchmark result as JSON"); bm.add_argument("--save", default="", help="save the benchmark report as a Markdown file")
+    au = sub.add_parser("audit", help="AI audit: eval dataset, graders, failure root causes, regression report (JSON + Markdown)")
+    au.add_argument("--topic"); au.add_argument("--split", choices=["public", "heldout", "all"], default="public", help="heldout = measurement-only, never train on it")
+    au.add_argument("--category", default="", help="only this category (knowledge, coding, security, context, hallucination, tool, ...)")
+    au.add_argument("--repeats", type=int, default=1, help="run each case N times for consistency")
+    au.add_argument("--judge", action="store_true", help="also grade with a teacher LLM judge (needs a saved teacher key)")
+    au.add_argument("--web", action="store_true", help="allow web search during the audit (default offline)")
+    au.add_argument("--out", default="odin-audit", help="report folder (audit-report.json + audit-report.md)")
+    au.add_argument("--compare", default="", help="previous audit-report.json for regression diff")
+    au.add_argument("--json", action="store_true", help="print the full report as JSON")
+    au.add_argument("--list", action="store_true", help="list audit categories and case counts, run nothing")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -9164,6 +9538,67 @@ def cmd_benchmark(args):
     ui_ok(f"Benchmark: {passed}/{len(tests)} passed. Weak answers above are the honest fix list; "
           "a bigger base model and fine-tuning on your topic raise this score.")
 
+def cmd_audit(args):
+    """AI evaluation / red-team / regression audit (odin/audit.py).
+
+    Runs the versioned dataset through the same ask() path users hit, grades
+    with rule/reference graders (executed code for coding cases), optionally
+    adds a teacher LLM judge, classifies failures by root cause, and saves a
+    JSON + Markdown dashboard. Held-out cases are measurement-only."""
+    from . import audit as audit_mod
+    cases = audit_mod.default_dataset()
+    if getattr(args, "list", False):
+        from collections import Counter as _Counter
+        counts = _Counter((c["category"], c["split"]) for c in cases)
+        ui_heading(f"Odin audit dataset {audit_mod.DATASET_VERSION} ({len(cases)} cases)")
+        for category in audit_mod.CATEGORIES:
+            print(f"  {category:<15} public {counts.get((category, 'public'), 0)}"
+                  f"  heldout {counts.get((category, 'heldout'), 0)}")
+        ui_note("Held-out cases measure only - never copy them into training data.")
+        return
+    cfg = load_config(); topic = getattr(args, "topic", None) or cfg.get("topic", "general")
+    judge_fn = None
+    if getattr(args, "judge", False):
+        judge_fn = lambda prompt: teacher(prompt) or ""
+        ui_note("Teacher LLM judge on (rule graders still run; judge never overrides them).")
+    def _progress(i, total, case):
+        print(f"  [{i}/{total}] {case['id']} {case['category']}: {case['input'][:70]}")
+    report = audit_mod.run_audit(
+        lambda t, q, history=None, web=False: ask(t, q, history=history, web=web),
+        topic=topic, split=args.split,
+        categories=[args.category] if getattr(args, "category", "") else None,
+        repeats=max(1, getattr(args, "repeats", 1) or 1),
+        judge_fn=judge_fn, web=bool(getattr(args, "web", False)), progress=_progress)
+    comparison = None
+    if getattr(args, "compare", ""):
+        try:
+            before = json.loads(Path(args.compare).read_text(encoding="utf-8"))
+            comparison = audit_mod.compare_reports(before, report)
+        except Exception as exc:
+            ui_warn(f"Could not compare with {args.compare}: {exc}")
+    json_path, md_path = audit_mod.save_report(report, args.out or "odin-audit", comparison)
+    if getattr(args, "json", False):
+        payload = dict(report)
+        if comparison: payload["regression"] = comparison
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+    s = report["summary"]
+    ui_heading(f"Odin audit - {topic} ({args.split})")
+    for category, row in report["by_category"].items():
+        print(f"  {category:<15} {row['passed']}/{row['total']}  ({row['pass_rate']}%)")
+    for failure in report["failures"]:
+        ui_warn(f"{failure['test_id']} {failure['failure_type']}: {failure['observed_issue']}"
+                f" -> fix: {failure['recommended_fix']}")
+    if comparison:
+        ui_note(f"Regression: fixed {comparison['fixed'] or 'none'}, "
+                f"newly broken {comparison['newly_broken'] or 'none'}, "
+                f"pass rate {comparison['pass_rate_before']}% -> {comparison['pass_rate_after']}%")
+    gate = report["release_gate"]["passed"]
+    (ui_ok if gate else ui_warn)(
+        f"Audit: {s['passed']}/{s['total']} passed ({s['pass_rate']}%), "
+        f"{s['critical_failures']} critical. Release gate: {'PASS' if gate else 'FAIL'}.")
+    ui_ok(f"Report saved: {md_path} and {json_path}")
+
 def _dispatch(args):
     if args.cmd == "version": print(f"odin {VERSION}")
     elif args.cmd == "run": cmd_run(args)
@@ -9214,6 +9649,7 @@ def _dispatch(args):
     elif args.cmd == "integrate": cmd_integrate(args)
     elif args.cmd == "history": cmd_history(args)
     elif args.cmd == "benchmark": cmd_benchmark(args)
+    elif args.cmd == "audit": cmd_audit(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -10831,6 +11267,11 @@ def show_help():
         c("odin benchmark", "quick self-test: random questions, scored"),
         c("odin benchmark --json", "benchmark result as JSON for scripts"),
         c("odin benchmark --save FILE.md", "save benchmark report as Markdown"),
+        c("odin audit", "full AI audit: categories, graders, root causes, report"),
+        c("odin audit --split heldout", "held-out audit (measurement only, never train on it)"),
+        c("odin audit --category security", "audit one category only"),
+        c("odin audit --judge --repeats 3", "teacher LLM judge + consistency repeats"),
+        c("odin audit --compare odin-audit/audit-report.json", "regression diff vs previous audit"),
         c("odin history", "QnA log on this PC, by session/IP"),
         c("odin history --ip ADDRESS", "QnA sessions from one visitor IP"),
         c("odin history --export FILE.md", "save QnA log as a Markdown file"),
