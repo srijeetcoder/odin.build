@@ -45,7 +45,7 @@ Package layout and release steps: [docs/PACKAGING.md](docs/PACKAGING.md).
 4. **Test your AI** — ask yourself, or run the automated test where Gemini asks random questions and evaluates the answers.
 5. **My AIs** — every AI you built, with its name, model, topic and fine-tuned status. Name / rename any AI, and fine-tune any AI that is not fine-tuned, right from here. You also name your AI while making it (option 1).
 6. **Account** — Google sign-in and API key management.
-7. **Detailed overview** (menu option 8) — bullet-point technical info for each AI you built: base model, topic, RAG chunks, training examples, fine-tuning method and honest status, runtime, privacy, limits, plus ready answers to judge questions. Saved as `detailed-overview.md` in the AI's folder and included in `.odin` exports. Want to hear it? `odin overview --speak` (or `odin voice --overview`, or say "detailed overview" inside voice chat) speaks it aloud section by section in your chosen voice — Ctrl+C stops. Menu option 8 also asks after showing it whether to speak it.
+7. **Detailed overview** (menu option 8) — bullet-point technical info for each AI you built: base model, topic, RAG chunks, training examples, fine-tuning method and honest status, runtime, privacy, limits, plus ready answers to judge questions. Saved as `detailed-overview.md` in the AI's folder and included in `.odin` exports. Want to hear it? `odin overview --speak` (or say "detailed overview" inside voice chat) speaks it aloud section by section in your chosen voice — Ctrl+C stops. Menu option 8 also asks after showing it whether to speak it.
 
 Type `exit` in any panel to return to the main menu.
 
@@ -64,8 +64,8 @@ odin rename "My AI"     # name / rename your AI
 odin force --auto       # self-debug and auto-fix
 odin forget-keys        # forget all API keys for this account
 odin overview [topic]   # detailed overview: bullet tech info + judge Q&A
-odin overview --speak   # voice overview: hear the detailed overview spoken aloud
-odin voice --overview   # same, in your chosen voice (say 'detailed overview' in voice chat too)
+odin overview --speak   # hear the detailed overview spoken aloud
+odin voice --overview   # voice overview: every voice says "Hello, I am <name>", listen, then set one
 odin export [topic]     # save your AI as one shareable .odin file (no API keys inside)
 odin import file.odin   # load an exported AI on any PC
 odin share              # try-link: friends chat on phone/PC browser, no install
@@ -82,7 +82,8 @@ odin deploy --write     # online deployment files + guide
 odin voice              # voice chat: speak to your AI, it speaks back
 odin voice --check      # check voice + microphone engines on this PC
 odin voice --list-voices  # list natural human-like + offline voices
-odin voice --choose-voice # pick Odin's voice (natural options first)
+odin voice --overview   # hear every voice say "Hello, I am <name>", then set one
+odin voice --choose-voice # pick Odin's voice from a list (natural options first)
 odin voice --voice Neerja # speak as Neerja (or Aria, Guy, Sonia...)
 odin voice --gender female  # prefer a female voice (or male)
 odin say "hello"        # speak text aloud
@@ -131,6 +132,11 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
 - **Thinking is never spoken.** The dim Thinking block stays on screen;
   Odin speaks only the final answer, in short plain sentences made for
   listening (no markdown, bullets or code read aloud).
+- **Voice overview:** `odin voice --overview` (or **Test your AI → 4**,
+  or **Account**) plays every natural and offline voice one by one —
+  each says *"Hello, I am &lt;name&gt;."* Listen to all of them, then
+  enter the number of the voice you like and Odin sets it (press `r`
+  to hear them again). Say "voice overview" inside voice chat too.
 - **Choose the voice:** `odin voice --list-voices` shows the natural
   personas and every offline voice on your PC. Pick with
   `--choose-voice`, `--voice Neerja` or `--gender female|male` (with a

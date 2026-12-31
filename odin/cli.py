@@ -311,7 +311,8 @@ GENERAL_KNOWLEDGE = [
     (("generate pyq", "generate pyqs", "make pyq", "create pyq", "pyq generation", "generate previous year", "fresh practice questions", "practice questions like"), "To generate fresh PYQ-style practice questions: first study the pattern of real Previous Year Questions (repeated topics, marks, difficulty), then write new questions on the same topics at the same Bloom level without copying the original wording. Example: if a 5-mark binary-search question repeats, make a fresh one with a different array and ask for the trace plus complexity. In Odin, build a pyq topic AI (menu option 1), then ask it in Test your AI (option 3) for a question set with answers and Bloom levels."),
     (("why not chatgpt", "use chatgpt", "instead of chatgpt", "why odin", "purpose of odin", "why not gemini", "use gemini instead", "big ai models", "why a small model"), "Big cloud AIs like ChatGPT and Gemini are more powerful, but they need internet, cost money per use, and your data leaves your PC. Odin makes your own small AI for one topic that runs offline on a weak laptop, costs nothing per question, and keeps documents private - that is the point: ownership and offline use, not beating a frontier model. Teacher APIs in Odin only help create training data and evaluate tests; answering stays local."),
     (("really local", "is this local", "are you local", "is it local", "runs locally", "run locally", "work offline", "works offline"), "Yes - this AI runs locally on this PC. The model file and topic documents are stored on this machine and answers are generated here, so it works with no internet and no API key. An API key is only used while building or fine-tuning (to create training data and evaluate tests), never to answer your questions."),
-    (("voice overview", "speak the detailed overview", "speak detailed overview", "overview aloud", "read the overview", "overview sunao", "overview kaise sunu", "detailed overview sunao"), "Run 'odin overview --speak' (or 'odin voice --overview'): Odin shows the detailed overview and speaks it aloud section by section in your chosen voice - press Ctrl+C to stop speaking. Inside voice chat, just say 'detailed overview'. In menu option 8, Odin also asks after showing it whether to speak it aloud."),
+    (("voice overview", "hear all voices", "hear every voice", "voice previews", "listen to voices", "all voices preview"), "Run 'odin voice --overview': every natural and offline voice introduces itself by saying 'Hello, I am <name>', one by one. Listen to all of them, then enter the number of the voice you like and Odin sets it. You can also open it from Test your AI, option 4, or Account. To hear the detailed overview of your AI instead, run 'odin overview --speak'."),
+    (("speak the detailed overview", "speak detailed overview", "overview aloud", "read the overview", "overview sunao", "overview kaise sunu", "detailed overview sunao"), "Run 'odin overview --speak': Odin shows the detailed overview and speaks it aloud section by section in your chosen voice - press Ctrl+C to stop speaking. Inside voice chat, just say 'detailed overview'. In menu option 8, Odin also asks after showing it whether to speak it aloud. (For voice previews instead, run 'odin voice --overview'.)"),
     (("detailed overview", "judge questions", "what will judges ask", "explain my ai", "technical details of my ai"), "Open menu option 8, Detailed overview (or run 'odin overview'): it shows bullet-point technical details of your AI - base model, topic, RAG chunks, training examples, fine-tuning status and method, runtime, privacy and limits - plus ready answers to judge questions, and saves it as detailed-overview.md in your AI's folder. Add --speak to hear it aloud: 'odin overview --speak'."),
     (("physics",), "Physics is the natural science that studies matter, energy, motion and the fundamental forces of nature. It explains how objects move, how energy transforms, and how the universe behaves from tiny particles to galaxies. Example: Newton's laws describe motion, and F = ma links force, mass and acceleration."),
     (("photosynthesis",), "Photosynthesis is how green plants make food. Using sunlight, water and carbon dioxide, leaves produce glucose and release oxygen: 6CO2 + 6H2O + light -> C6H12O6 + 6O2. Example: a leaf in sunlight stores light energy as chemical energy in glucose."),
@@ -376,8 +377,8 @@ GENERAL_KNOWLEDGE = [
     (("quantum computing", "quantum computer"), "Quantum computing uses qubits, which can exist in a superposition of 0 and 1, instead of ordinary bits that are only 0 or 1. For a few special problems - such as factoring large numbers or simulating molecules - a quantum computer could be far faster than a normal computer, though practical large-scale machines are still experimental."),
     (("rag", "retrieval augmented generation", "retrieval-augmented generation"), "RAG stands for Retrieval-Augmented Generation: before answering, the AI first retrieves the most relevant chunks from its own documents, then uses them as context to generate the answer. Example: Odin searches your topic documents first, so answers stay grounded in your material instead of being guessed."),
     (("fine tuning", "fine-tuning", "finetuning", "fine tune"), "Fine-tuning means taking an already-trained model and training it a little more on focused examples so it specialises in one topic or style. Example: Odin fine-tunes a small local model on quality topic examples, so the base model's general knowledge stays while topic answers get sharper."),
-    (("natural human voice", "human-like voice", "natural voice", "human voice", "which voices", "what voices", "change your voice", "change voice", "voice options", "female voice", "male voice"), "I have multiple natural human-like voices - Neerja and Prabhat (Indian English), Aria, Jenny, Emma, Guy and Christopher (US), Sonia and Ryan (UK), Natasha and William (Australian), plus Swara and Madhur (Hindi) - and offline voices built into this PC. Run 'odin voice --choose-voice' to hear and pick one, or say 'change voice' during voice chat. Natural voices need internet for the speech only; my brain stays local on this PC. Offline voices work with no internet at all."),
-    (("voice chat", "talk to you", "speak to you", "can you speak", "can you talk"), "Yes - I can talk. Run 'odin voice' or choose Test your AI, then Voice chat: speak your question and I answer out loud. Pick a natural human-like voice with 'odin voice --choose-voice' (Neerja, Prabhat, Aria, Jenny, Guy and more), or keep a fully offline voice built into this PC. No API key is needed either way."),
+    (("natural human voice", "human-like voice", "natural voice", "human voice", "which voices", "what voices", "change your voice", "change voice", "voice options", "female voice", "male voice"), "I have multiple natural human-like voices - Neerja and Prabhat (Indian English), Aria, Jenny, Emma, Guy and Christopher (US), Sonia and Ryan (UK), Natasha and William (Australian), plus Swara and Madhur (Hindi) - and offline voices built into this PC. Run 'odin voice --overview' to hear every voice say 'Hello, I am <name>' and then pick one by number, or say 'change voice' during voice chat. Natural voices need internet for the speech only; my brain stays local on this PC. Offline voices work with no internet at all."),
+    (("voice chat", "talk to you", "speak to you", "can you speak", "can you talk"), "Yes - I can talk. Run 'odin voice' or choose Test your AI, then Voice chat: speak your question and I answer out loud. Hear every voice introduce itself with 'odin voice --overview', then pick one by number (Neerja, Prabhat, Aria, Jenny, Guy and more), or keep a fully offline voice built into this PC. No API key is needed either way."),
     (("local vs cloud", "local versus cloud", "local ai", "why local", "cloud api", "offline ai"), "A local AI runs on your own PC: it works offline, needs no API key or per-call cost, and your data never leaves the machine. A cloud API is usually more powerful but needs internet, costs money per use, and sends your data to someone else's server. Odin is built local-first for exactly those reasons."),
     (("kaise ho", "kaisa hai", "kaisi ho"), "Main badhiya hoon - main Odin hoon, is PC par locally chal raha hoon. Aap kuch bhi poochhiye: science, maths, ya apne topic ke baare mein."),
     (("speed of light",), "The speed of light in vacuum is about 3 x 10^8 metres per second (299,792 km/s) - nothing with mass can reach it. Light from the Sun takes about 8 minutes 20 seconds to reach Earth."),
@@ -1091,7 +1092,8 @@ def save_voice_choice(name="", gender=None, rate=None, engine=None, voice_id=Non
                          if v["gender"] == gender and v.get("recommended")), None)
             if pick:
                 cfg["voice_name"], cfg["voice_id"] = pick["name"], pick["voice_id"]
-        elif gender != "any" and _voice_gender(cfg.get("voice_name", "")) not in (gender,):
+        elif gender != "any" and _voice_gender(cfg.get("voice_name", "")) in ("female", "male") \
+                and _voice_gender(cfg.get("voice_name", "")) != gender:
             cfg.pop("voice_name", None)  # old voice is the other gender - re-pick
     if rate in ("slow", "normal", "fast"):
         cfg["voice_rate"] = rate
@@ -1183,7 +1185,7 @@ def choose_voice_interactive():
         idx = int(raw) - 1
         if idx < len(natural):
             v = natural[idx]
-            save_voice_choice(name=v["name"], engine="natural", voice_id=v["voice_id"])
+            save_voice_choice(name=v["name"], gender=v.get("gender"), engine="natural", voice_id=v["voice_id"])
             print(f"Odin will speak as: {describe_voice(v)}")
             if not _edge_tts_cmd():
                 try:
@@ -1202,7 +1204,7 @@ def choose_voice_interactive():
                 print("(run: odin voice --install-natural).")
             return v
         v = offline[idx - len(natural)]
-        save_voice_choice(name=v["name"], engine="os")
+        save_voice_choice(name=v["name"], gender=v.get("gender"), engine="os")
         print(f"Odin will speak as: {describe_voice(v)}")
         try:
             speak("Hello! This is my new voice. Ask me anything.")
@@ -1211,6 +1213,112 @@ def choose_voice_interactive():
         return v
     print("Keeping current voice.")
     return pick_voice()
+
+def _voice_short_name(v):
+    """'Microsoft Heera' -> 'Heera'; espeak variant names -> a short label."""
+    name = re.sub(r"\s*\(.*?\)\s*", " ", v.get("name", "")).strip()
+    name = re.sub(r"(?i)^microsoft\s+", "", name).strip()
+    return name or "Odin"
+
+def preview_voice(v, line=None):
+    """One voice introduces itself: 'Hello, I am <name>.' Exact voice only."""
+    line = line or f"Hello, I am {_voice_short_name(v)}."
+    if os.getenv("ODIN_TTS_CMD"):
+        return speak(line, voice_override=v)
+    if v.get("engine") == "natural":
+        return bool(_edge_tts_cmd()) and _speak_natural(line, v, _voice_settings()["rate"])
+    return speak(line, voice_override=v)
+
+def voice_overview():
+    """Voice overview: hear EVERY voice say 'Hello, I am <name>', one by
+    one (natural human-like first, then offline voices on this PC), then
+    enter a number to set that voice. Separate from the detailed
+    overview of an AI ('odin overview --speak')."""
+    natural = natural_voices()
+    offline = list_voices()
+    voices = natural + offline
+    current = pick_voice()
+    def is_current(v):
+        if not current:
+            return False
+        if v.get("voice_id") or current.get("voice_id"):
+            return bool(v.get("voice_id")) and v.get("voice_id") == current.get("voice_id")
+        return v["name"] == current["name"]
+    print(f"\n{C['cyan']}{C['b']}Voice overview - hear every voice, then set yours{C['reset']}")
+    print(f"  {C['dim']}Each voice will say: \"Hello, I am <name>.\" Listen to all of them,")
+    print(f"  then enter the number of the voice you like. Ctrl+C stops the previews.{C['reset']}")
+    print(f"\n  {C['b']}Natural human-like voices{C['reset']} {C['dim']}(internet for speech only; Odin's brain stays local){C['reset']}")
+    for i, v in enumerate(natural, 1):
+        mark = "  <- current" if is_current(v) else ""
+        rec = "  (recommended)" if v.get("recommended") else ""
+        print(f"  {i}. {v['name']} - {v['gender']}, {v['style']}{rec}{mark}")
+    if offline:
+        print(f"\n  {C['b']}Offline voices on this PC{C['reset']} {C['dim']}(no internet needed){C['reset']}")
+        for j, v in enumerate(offline, 1):
+            mark = "  <- current" if is_current(v) else ""
+            print(f"  {len(natural) + j}. {describe_voice(v)}{mark}")
+    else:
+        print(f"\n  {C['dim']}No offline voice found on this PC (on Linux: sudo apt install espeak-ng).{C['reset']}")
+    if natural and not _edge_tts_cmd() and not os.getenv("ODIN_TTS_CMD"):
+        try:
+            ans = ask_input("Natural voices need a one-time free install (edge-tts) to be heard. Install now? [Enter = yes, n = skip natural previews]: ").strip().lower()
+        except MenuExit:
+            ans = "n"
+        if ans not in ("n", "no"):
+            install_natural_voices()
+    def play_all():
+        played = 0
+        for i, v in enumerate(voices, 1):
+            print(f"  {C['cyan']}{C['b']}{i}. {_voice_short_name(v)}{C['reset']} {C['dim']}({describe_voice(v)}){C['reset']}")
+            print(f'     "Hello, I am {_voice_short_name(v)}."')
+            try:
+                if preview_voice(v):
+                    played += 1
+                else:
+                    print(f"     {C['dim']}(could not play this voice here - engine or internet missing){C['reset']}")
+            except KeyboardInterrupt:
+                print("\n  Previews stopped.")
+                break
+        return played
+    try:
+        start = ask_input("Press Enter to hear every voice (s = skip previews, choose by number): ").strip().lower()
+    except MenuExit:
+        print("Keeping current voice.")
+        return pick_voice()
+    if start not in ("s", "skip"):
+        play_all()
+    while True:
+        try:
+            raw = ask_input(f"Set which voice? Enter 1-{len(voices)} (r = hear them again, Enter = keep current): ").strip().lower()
+        except MenuExit:
+            raw = ""
+        if raw in ("r", "replay", "again"):
+            play_all()
+            continue
+        if raw.isdigit() and 1 <= int(raw) <= len(voices):
+            v = voices[int(raw) - 1]
+            if v.get("engine") == "natural":
+                save_voice_choice(name=v["name"], gender=v.get("gender"), engine="natural", voice_id=v["voice_id"])
+                if not _edge_tts_cmd() and not os.getenv("ODIN_TTS_CMD"):
+                    try:
+                        ans = ask_input("Install the free natural-voice engine now? [Enter = yes, n = later]: ").strip().lower()
+                    except MenuExit:
+                        ans = "n"
+                    if ans not in ("n", "no"):
+                        install_natural_voices()
+            else:
+                save_voice_choice(name=v["name"], gender=v.get("gender"), engine="os")
+            print(f"Odin will speak as: {describe_voice(v)}")
+            try:
+                preview_voice(v, f"Hello, I am {_voice_short_name(v)}. I will speak for Odin now.")
+            except KeyboardInterrupt:
+                pass
+            return v
+        if raw:
+            print(f"Please enter a number from 1 to {len(voices)}, r to replay, or Enter to keep the current voice.")
+            continue
+        print(f"Keeping current voice: {describe_voice(pick_voice())}")
+        return pick_voice()
 
 def _tts_engine():
     if os.getenv("ODIN_TTS_CMD"):
@@ -1229,7 +1337,7 @@ def _tts_engine():
             return name + " (offline)"
     return None
 
-def speak(text):
+def speak(text, voice_override=None):
     """Speak the final answer aloud (never the thinking) in the chosen
     voice. Returns True if spoken."""
     text = _speech_text(text)
@@ -1248,15 +1356,19 @@ def speak(text):
     if cur:
         chunks.append(cur)
     engine = _tts_engine()
+    if voice_override and voice_override.get("engine") == "natural" and not os.getenv("ODIN_TTS_CMD"):
+        engine = "natural human-like voice" if _edge_tts_cmd() else None
     if not engine:
         return False
-    voice = None if os.getenv("ODIN_TTS_CMD") else pick_voice()
+    voice = voice_override or (None if os.getenv("ODIN_TTS_CMD") else pick_voice())
     rate = _voice_settings()["rate"]
     natural_failed = globals().get("_natural_voice_warned", False)
     for chunk in chunks:
-        if voice and voice.get("engine") == "natural":
+        if voice and voice.get("engine") == "natural" and not os.getenv("ODIN_TTS_CMD"):
             if not natural_failed and _speak_natural(chunk, voice, rate):
                 continue
+            if voice_override:
+                return False  # a preview must be that exact voice, never a substitute
             if not globals().get("_natural_voice_warned"):
                 print(f"{C['dim']}(natural voice unavailable right now - using the offline voice){C['reset']}")
             natural_failed = True  # no internet/engine: offline voice below
@@ -1421,7 +1533,7 @@ def voice_chat(topic, speak_answers=True, typed=False):
     if platform.system() == "Linux" and not tts:
         print(f"  {C['dim']}Tip: install a voice with: sudo apt install espeak-ng{C['reset']}")
     print(f"  {C['dim']}Say 'change voice' (natural human-like options), 'female voice', 'male voice', 'speak slower',")
-    print(f"  'short answers', 'repeat that', 'detailed overview', or 'exit'. Thinking shows on screen, never spoken.{C['reset']}\n")
+    print(f"  'short answers', 'repeat that', 'voice overview' (hear every voice), 'detailed overview', or 'exit'. Thinking shows on screen, never spoken.{C['reset']}\n")
     use_typed = typed or not stt
     misses = 0
     brief = False
@@ -1475,7 +1587,12 @@ def voice_chat(topic, speak_answers=True, typed=False):
             else:
                 say_line("I have not answered anything yet. Ask me a question first.")
             continue
-        if cmd in {"detailed overview", "overview", "voice overview", "speak overview",
+        if cmd in {"voice overview", "hear all voices", "hear every voice", "voice previews",
+                   "listen to voices", "all voices"}:
+            voice_overview()
+            last_answer = f"My voice is now {describe_voice(pick_voice())}."
+            continue
+        if cmd in {"detailed overview", "overview", "speak overview",
                    "speak the detailed overview", "read the overview", "overview sunao",
                    "tell me the detailed overview", "explain yourself in detail"}:
             detailed_overview(topic if topic != "general" else None, speak_overview=True)
@@ -1541,7 +1658,7 @@ def cmd_voice(args):
         else:
             print("  none found (on Linux: sudo apt install espeak-ng)")
         print(f"\nCurrent: {describe_voice(pick_voice())}  (rate: {_voice_settings()['rate']})")
-        print('Choose one: odin voice --choose-voice   or   odin voice --voice Neerja')
+        print('Hear every voice first: odin voice --overview   (or choose directly: odin voice --voice Neerja)')
         return
     if args.choose_voice:
         choose_voice_interactive(); return
@@ -1583,8 +1700,11 @@ def cmd_voice(args):
             print("Offline voice: audio never leaves this PC, no cloud voice API.")
             print("Want a natural human-like voice? odin voice --choose-voice")
         return
-    if getattr(args, "overview", False):
+    if getattr(args, "detailed_overview", False):
         detailed_overview(topic if topic != "general" else None, speak_overview=True)
+        return
+    if getattr(args, "overview", False):
+        voice_overview()
         return
     if args.once:
         ans = ask(topic, normalize_voice_question(args.once), voice=True)
@@ -3109,7 +3229,8 @@ def main():
     v.add_argument("--no-speak", action="store_true", help="do not speak answers aloud")
     v.add_argument("--check", action="store_true", help="show which local voice/mic engines were found")
     v.add_argument("--once", default="", help="ask one question and speak the answer")
-    v.add_argument("--overview", action="store_true", help="speak the detailed overview of your AI aloud, then exit")
+    v.add_argument("--overview", action="store_true", help="voice overview: every voice says 'Hello, I am <name>', listen, then set one by number")
+    v.add_argument("--detailed-overview", action="store_true", help="speak the detailed overview of your AI aloud, then exit (same as odin overview --speak)")
     v.add_argument("--list-voices", action="store_true", help="list natural human-like + offline voices")
     v.add_argument("--choose-voice", action="store_true", help="pick Odin's voice from a numbered list (natural first)")
     v.add_argument("--natural", action="store_true", help="use a natural human-like voice (Neerja/Prabhat)")
@@ -3364,8 +3485,10 @@ def menu_test():
     print(f"\n  {C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
     choice = ask_input("Select AI number [Enter = current]: ").strip()
     topic = topics[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(topics) else cfg.get("topic", topics[0])
-    print("  [38;5;220m[1m1.[0m Ask yourself\n  [38;5;220m[1m2.[0m Automated test (Gemini asks random questions and evaluates)\n  [38;5;220m[1m3.[0m Voice chat (speak to your AI, it speaks back)")
-    mode = ask_input("Select 1-3 [Enter = 1]: ").strip()
+    print("  [38;5;220m[1m1.[0m Ask yourself\n  [38;5;220m[1m2.[0m Automated test (Gemini asks random questions and evaluates)\n  [38;5;220m[1m3.[0m Voice chat (speak to your AI, it speaks back)\n  [38;5;220m[1m4.[0m Voice overview (hear every voice say Hello, I am <name>, then set one)")
+    mode = ask_input("Select 1-4 [Enter = 1]: ").strip()
+    if mode == "4":
+        voice_overview(); return
     if mode == "3":
         voice_chat(topic); return
     if mode == "2":
@@ -3472,7 +3595,8 @@ def show_help():
         c("odin voice --rate slow", "speaking speed: slow / normal / fast"),
         c("odin voice --natural", "use a natural human-like voice"),
         c("odin voice --install-natural", "install the free natural-voice engine"),
-        c("odin voice --overview", "hear the detailed overview spoken aloud"),
+        c("odin voice --overview", "voice overview: hear every voice say Hello, I am <name>, then set one"),
+        c("odin voice --detailed-overview", "speak the detailed overview of your AI aloud"),
         c('odin say "hello"', "speak text aloud"),
         c('odin say "hi" --voice Neerja', "speak text in a chosen voice"),
         c('odin say "hi" --gender female', "speak text in a female (or male) voice"),
@@ -3492,7 +3616,7 @@ def show_help():
         c('odin rename "PaperGuru"', "name / rename your AI"),
         c('odin rename "Name" --topic NAME', "rename a specific AI"),
         c("odin overview [topic]", "detailed overview: bullet tech info + judge Q&A"),
-        c("odin overview --speak", "speak the detailed overview aloud (voice overview)"),
+        c("odin overview --speak", "speak the detailed overview aloud"),
         c("odin overview --voice", "same as --speak"),
         c("odin export [topic]", "save your AI as one .odin file to share/backup"),
         c("odin export --out file.odin", "export to a file name you choose"),
@@ -3680,7 +3804,7 @@ def menu_account():
         print("No API keys saved yet.")
     opts = []
     if not logged: opts.append("Sign in with Google (recommended)")
-    opts += ["Add or change an API key", "Forget a specific API key", "Forget all API keys"]
+    opts += ["Add or change an API key", "Forget a specific API key", "Forget all API keys", "Voice overview (hear every voice, then set one)"]
     if logged: opts.append("Log out")
     opts.append("Back")
     for i, o in enumerate(opts, 1):
@@ -3709,6 +3833,8 @@ def menu_account():
     elif action == "Forget all API keys":
         for n, label in saved: key_path(n).unlink()
         print("All API keys forgotten for this account.")
+    elif action.startswith("Voice overview"):
+        voice_overview()
     elif action == "Log out":
         f = HOME / "account.json"
         if f.exists(): f.unlink()
