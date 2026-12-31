@@ -8,7 +8,16 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "model-download-web-1"  # visible stamp: proves which build served a page
+def _utf8_streams():
+    # Legacy Windows PowerShell defaults to cp1252 and crashes printing
+    # Odin's ◆/━/✓ glyphs; force UTF-8 with replacement, never crash.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+_utf8_streams()
+BUILD = "audit-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -8722,6 +8731,19 @@ def main():
             sys.stdout.close()
         except Exception:
             pass
+    except KeyboardInterrupt:
+        print("\nStopped. Your AIs and progress are saved - run odin again to continue.")
+    except SystemExit:
+        raise
+    except Exception as exc:
+        # Friendly error, never a raw traceback (ODIN_DEBUG=1 shows it).
+        if os.getenv("ODIN_DEBUG"):
+            raise
+        msg = str(exc).strip() or exc.__class__.__name__
+        print(f"\n  ! Something went wrong: {msg[:300]}")
+        print("  Your AIs and progress are saved. Try again, or run: odin force --auto")
+        print("  (Developers: ODIN_DEBUG=1 odin ... shows the full traceback.)")
+        raise SystemExit(1)
 def cmd_history(args):
     """Show the QnA log (share/API sessions by IP) saved on this PC."""
     log_file = HOME / "logs" / "qna.log"
@@ -8945,7 +8967,11 @@ def _dispatch(args):
     elif args.cmd == "kaggle": kaggle_guided_setup()
     elif args.cmd == "rename":
         cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
-        ui_ok(f"Your AI is now called: {set_ai_name(topic, ' '.join(args.name))}")
+        folder = HOME / "topics" / topic
+        if not any((folder / f).exists() for f in ("project.json", "rag.json", "train.jsonl")):
+            ui_warn(f"No AI named '{topic}' on this PC yet. Build one with menu option 1, or check My AIs (option 4).")
+        else:
+            ui_ok(f"Your AI is now called: {set_ai_name(topic, ' '.join(args.name))}")
     elif args.cmd == "overview": detailed_overview(args.topic or None, speak_overview=getattr(args, "speak", False))
     elif args.cmd == "export": export_ai(args.topic or None, args.out or None)
     elif args.cmd == "import": import_ai(args.file, force=args.force)
@@ -12229,7 +12255,15 @@ def cmd_force(auto=False):
     if not issues: print(f"  {C['green']}Everything healthy. Your AI is ready.{C['reset']}")
 
 def force_main():
-    cmd_force(auto="--auto" in sys.argv)
+    try:
+        cmd_force(auto="--auto" in sys.argv)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    except Exception as exc:
+        if os.getenv("ODIN_DEBUG"):
+            raise
+        print(f"\n  ! Self-debug hit a problem: {str(exc)[:300]}")
+        raise SystemExit(1)
 
 if __name__ == "__main__":
     try:
