@@ -97,7 +97,7 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
 
 ## Automatic fine-tuning
 
-`odin fine-tune` runs QLoRA training on Google only — no other backend, no extra account or token. Pick **Google Colab (automatic)** and Odin provisions a T4 GPU, trains, and downloads the adapter by itself, or **Google Drive notebook** and Odin uploads the notebook + training data to your Drive and opens it in Colab for one Run All click. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in. Menu option **6. Ongoing jobs** tracks the Colab/Drive job; when `odin-adapter.zip` reaches your Downloads folder (Drive runs also save it to Drive), Odin installs it automatically on the next launch.
+`odin fine-tune` runs QLoRA training on Google only — no other backend, no extra account or token. Pick **Google Colab (automatic)** and Odin provisions a T4 GPU, trains, and downloads the adapter by itself, or **Google Drive notebook** and Odin uploads the notebook + training data to your Drive and opens it in Colab for one Run All click. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in. Menu option **6. Ongoing jobs** tracks the Colab/Drive job, and Odin fetches the finished adapter by itself — on every launch and every return to the main menu it checks your Google Drive directly (when signed in), plus Downloads (including browser duplicates like `odin-adapter (1).zip`), Desktop and your local Drive folder, then installs it and tells you. No manual download or unzip needed.
 
 ## Frontend integration
 

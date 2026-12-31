@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Odin - build your own local AI from the terminal. No GPU, no API key required."""
-import argparse, json, time, math, os, platform, re, shlex, shutil, subprocess, sys, tempfile, urllib.request
+import argparse, json, time, math, os, platform, re, shlex, shutil, subprocess, sys, tempfile, textwrap, urllib.parse, urllib.request
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -40,13 +40,41 @@ class MenuExit(Exception):
     def __init__(self, eof=False):
         super().__init__("eof" if eof else "exit"); self.eof = eof
 def ask_input(prompt=""):
+    text = prompt.strip("\n")
+    if text:
+        if not text.startswith("  "):
+            text = "  " + text
+        if not text.endswith(" "):
+            text += " "
+        for label in ("You (type):", "You:"):
+            if text.strip().startswith(label):
+                text = f"  {C['cyan']}{C['b']}{label}{C['reset']} "
+                break
+        print()
     try:
-        v = input(prompt)
+        v = input(text)
     except (EOFError, KeyboardInterrupt):
         raise MenuExit(eof=True)
+    print()
     if v.strip().lower() in {"exit", "quit", "/exit", "/quit"}:
         raise MenuExit()
     return v
+
+def print_answer(label, text):
+    """Print an answer as its own spaced, wrapped block: label line, then
+    the text indented and wrapped to the terminal, blank line after."""
+    width = max(40, min(88, shutil.get_terminal_size((88, 24)).columns - 4))
+    print(f"  {C['green']}{C['b']}{label}{C['reset']}")
+    for para in str(text).strip().split("\n"):
+        para = para.rstrip()
+        if not para.strip():
+            print()
+        elif para.startswith(("    ", "\t", "```")):
+            print("  " + para)
+        else:
+            print(textwrap.fill(para, width=width, initial_indent="  ",
+                                subsequent_indent="  ", break_long_words=False,
+                                break_on_hyphens=False))
 
 def banner():
     print(f"\033[38;5;220m{C['b']}\n  ODIN{C['reset']}  build your own local AI\n  \033[38;5;214m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{C['reset']}\n  {C['dim']}offline - no GPU - no API key needed{C['reset']}\n")
@@ -1448,14 +1476,14 @@ def menu_test():
     models = [f.name for f in (HOME / "models").glob("*.gguf")] if (HOME / "models").exists() else []
     if not topics:
         print("No AI built yet. Choose option 1 first."); return
-    print("Your AIs on this PC:")
+    print("\n  Your AIs on this PC:\n")
     for i, tp in enumerate(topics, 1):
         proj_file = HOME / "topics" / tp / "project.json"
         proj = load_json(proj_file, {})
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
         print(f"  {i}. {tp}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
-    print(f"{C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
+    print(f"\n  {C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
     choice = ask_input("Select AI number [Enter = current]: ").strip()
     topic = topics[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(topics) else cfg.get("topic", topics[0])
     print("  [38;5;220m[1m1.[0m Ask yourself\n  [38;5;220m[1m2.[0m Automated test (Gemini asks random questions and evaluates)\n  [38;5;220m[1m3.[0m Voice chat (speak to your AI, it speaks back)")
@@ -1467,12 +1495,12 @@ def menu_test():
         questions = [re.sub(r"^\d+[.)]\s*", "", l).strip() for l in (qs or "").splitlines() if l.strip()][:5] or [f"Explain {topic}", f"Give an example of {topic}"]
         transcript = ""
         for q in questions:
-            a = ask(topic, q); print(f"\nQ: {q}\nOdin: {a}")
+            a = ask(topic, q); print(f"\n  Q: {q}"); print_answer("Odin:", a)
             transcript += f"Q: {q}\nA: {a[:1500]}\n"
         verdict = teacher(f"Evaluate these answers about '{topic}'. Give score out of {len(questions)*10} and one line per answer.\n{transcript}")
         print(f"\n{C['b']}Automated test result:{C['reset']}\n{verdict or 'No teacher key, answers shown above for manual check.'}")
         return
-    print(f"Loading your '{topic}' AI ... Type exit to return to the main menu.\n")
+    print(f"\n  Loading your '{topic}' AI ... Type exit to return to the main menu.")
     while True:
         q = ask_input("You: ").strip()
         if q.lower() in {"exit", "quit"}: break
@@ -1480,7 +1508,7 @@ def menu_test():
         if q.lower() in {"/voice", "voice chat"}:
             voice_chat(topic); continue
         ans = spinner("Odin is thinking", lambda: ask(topic, q))
-        print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}\n")
+        print_answer("Odin:", ans)
 
 def box(title, lines):
     vis = lambda s: len(re.sub(r"\033\[[0-9;]*m", "", s))
@@ -1694,8 +1722,8 @@ def menu_account():
         print("Logged out. Sign-in screen will show next time.")
 
 def menu():
-    auto_fetch_on_launch()
     while True:
+        notices = auto_fetch_on_launch(announce=False)
         if not account_email():  # guest already chose to continue; do not nag every loop
             sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
             startup()
@@ -1718,6 +1746,10 @@ def menu():
                 (HOME / "account.json").write_text(json.dumps({"email": "guest@odin.local"}), encoding="utf-8")
         sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
         startup()
+        if notices:
+            for line in notices:
+                print(line)
+            print()
         print(f"  \033[38;5;226m{C['b']}1.{C['reset']} Make your own AI")
         print(f"  \033[38;5;220m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
         print(f"  \033[38;5;214m{C['b']}3.{C['reset']} Test your AI")
@@ -2041,36 +2073,135 @@ def _clear_job():
 def _backend_label(job):
     return "Google Drive (notebook in Colab)" if job.get("backend") == "drive" else "Google Colab (automatic)"
 
-def _fetch_adapter_zip(topic):
-    """Install odin-adapter.zip from Downloads/~/.odin if it has landed."""
-    if not topic:
-        return 0
-    for cand in (Path.home() / "Downloads" / "odin-adapter.zip", HOME / "odin-adapter.zip",
-                 HOME / "topics" / topic / "adapter" / "odin-adapter.zip"):
-        if cand.is_file():
-            n = _install_adapter_zip(cand, topic)
+def _adapter_candidates(topic):
+    """Every place a finished Colab/Drive job can drop odin-adapter.zip:
+    Downloads (including the browser's "odin-adapter (1).zip" duplicates),
+    Desktop, ~/.odin, a local Google Drive folder, the topic folder.
+    Newest first; partial downloads (.crdownload/.part) never match."""
+    dirs = [Path.home() / "Downloads", Path.home() / "Desktop", HOME,
+            HOME / "topics" / topic / "adapter",
+            Path.home() / "Google Drive" / "My Drive", Path.home() / "My Drive",
+            Path.home() / "GoogleDrive" / "My Drive",
+            Path.home() / "OneDrive" / "Downloads"]
+    if os.getenv("ODIN_ADAPTER_DIR"):
+        dirs.insert(0, Path(os.getenv("ODIN_ADAPTER_DIR")))
+    for drive in "GHIJ":  # Google Drive for desktop usually mounts as G:
+        dirs.append(Path(f"{drive}:/My Drive"))
+    found, seen = [], set()
+    for d in dirs:
+        try:
+            if not d.is_dir():
+                continue
+            for cand in d.glob("odin-adapter*.zip"):
+                if not re.fullmatch(r"odin-adapter( \(\d+\))?\.zip", cand.name):
+                    continue
+                key = str(cand.resolve())
+                if key not in seen and cand.is_file() and cand.stat().st_size > 0:
+                    seen.add(key); found.append(cand)
+        except OSError:
+            continue
+    return sorted(found, key=lambda c: c.stat().st_mtime, reverse=True)
+
+_DRIVE_CHECK_AT = 0.0
+_DRIVE_FETCH_NOTE = ""
+def _fetch_adapter_from_drive(topic, force=False):
+    """Ask Google Drive directly for odin-adapter.zip (signed-in account)
+    and download + install it, so a Drive job finishes with no manual
+    download at all. Throttled, short timeouts, silent on any failure:
+    offline or an expired sign-in simply retries on a later launch.
+    Note: Google only shares files Odin created/opened under its
+    drive.file permission, so a zip saved by the Colab notebook itself
+    may stay invisible here - the Downloads pickup covers that case."""
+    global _DRIVE_CHECK_AT, _DRIVE_FETCH_NOTE
+    now = time.time()
+    if not force and now - _DRIVE_CHECK_AT < 60:
+        return 0, ""
+    _DRIVE_CHECK_AT = now
+    try:
+        acct = load_json(HOME / "account.json", {})
+        token = acct.get("access_token", "") if isinstance(acct, dict) else ""
+        if not token or acct.get("email") == "guest@odin.local":
+            return 0, ""
+        q = urllib.parse.urlencode({
+            "q": "name='odin-adapter.zip' and trashed=false",
+            "orderBy": "modifiedTime desc", "pageSize": "5",
+            "fields": "files(id,name,modifiedTime,size)"})
+        req = urllib.request.Request(
+            f"https://www.googleapis.com/drive/v3/files?{q}",
+            headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            files = json.loads(r.read().decode("utf-8", "ignore")).get("files", [])
+        for f in files:
+            if not f.get("id") or int(f.get("size") or 0) <= 0:
+                continue
+            req = urllib.request.Request(
+                f"https://www.googleapis.com/drive/v3/files/{f['id']}?alt=media",
+                headers={"Authorization": f"Bearer {token}"})
+            tmp = HOME / "topics" / topic / "adapter" / "odin-adapter-drive.zip"
+            tmp.parent.mkdir(parents=True, exist_ok=True)
+            with urllib.request.urlopen(req, timeout=30) as r:
+                tmp.write_bytes(r.read())
+            n = _install_adapter_zip(tmp, topic)
             if n:
                 keep = HOME / "topics" / topic / "adapter" / "odin-adapter.zip"
-                if cand.resolve() != keep.resolve():
-                    keep.parent.mkdir(parents=True, exist_ok=True)
+                if tmp.resolve() != keep.resolve():
+                    shutil.move(str(tmp), str(keep))
+                _DRIVE_FETCH_NOTE = ""
+                return n, "your Google Drive"
+            tmp.unlink(missing_ok=True)
+        return 0, ""
+    except Exception as e:
+        if "401" in str(e) or "403" in str(e):
+            _DRIVE_FETCH_NOTE = ("Google sign-in needs refreshing (Account, option 5) "
+                                 "before Odin can fetch from Drive directly.")
+        return 0, ""
+
+def _fetch_adapter_zip(topic, try_drive=True, force_drive=False):
+    """Install a finished adapter from wherever it landed.
+    Returns (file_count, source_label); (0, "") means still running."""
+    if not topic:
+        return 0, ""
+    for cand in _adapter_candidates(topic):
+        n = _install_adapter_zip(cand, topic)
+        if n:
+            keep = HOME / "topics" / topic / "adapter" / "odin-adapter.zip"
+            if cand.resolve() != keep.resolve():
+                keep.parent.mkdir(parents=True, exist_ok=True)
+                # Move out of Downloads/~/.odin; copy from Desktop/Drive so
+                # the user's own file (or synced cloud copy) stays put.
+                if cand.parent in (Path.home() / "Downloads", HOME):
                     shutil.move(str(cand), str(keep))
-                return n
-    return 0
+                else:
+                    shutil.copy2(str(cand), str(keep))
+            return n, cand.name
+    if try_drive:
+        return _fetch_adapter_from_drive(topic, force=force_drive)
+    return 0, ""
 
 def ongoing_jobs():
-    _purge_legacy_job()
+    for line in auto_fetch_on_launch(force_drive=True, announce=False):
+        print(line)
     job = load_json(_job_file(), {}) if _job_file().exists() else {}
+    print()
     if not job:
-        print("[38;5;220m[1mOngoing jobs:[0m none.")
-        print("Fine-tuning runs on Google Colab (automatic) or through a Google Drive")
-        print("notebook opened in Colab. Start one from My AIs (option 4) or: odin fine-tune")
+        print("  [38;5;220m[1mOngoing jobs:[0m none.")
+        print()
+        print("  Fine-tuning runs on Google Colab (automatic) or through a Google Drive")
+        print("  notebook opened in Colab. Start one from My AIs (option 4) or: odin fine-tune")
+        print()
         return
-    print(f"[38;5;220m[1mOngoing job:[0m {job.get('topic', 'unknown')} on {_backend_label(job)}")
-    print(f"Status: {job.get('status', 'running')}   Last update: {job.get('updated', 'unknown')}")
+    print(f"  [38;5;220m[1mOngoing job:[0m {job.get('topic', 'unknown')} on {_backend_label(job)}")
+    print()
+    print(f"  Status: {job.get('status', 'running')}   Last update: {job.get('updated', 'unknown')}")
     if job.get("notebook_url"):
-        print(f"Notebook: {job['notebook_url']}")
-    print("When training ends, odin-adapter.zip lands in your Downloads folder")
-    print("(Drive runs also save it to your Drive) and Odin installs it automatically.")
+        print(f"  Notebook: {job['notebook_url']}")
+    print()
+    print("  Odin fetches the finished adapter by itself: it checks your Drive")
+    print("  directly, plus Downloads, Desktop and your local Drive folder, on")
+    print("  every launch and every return to the main menu.")
+    if _DRIVE_FETCH_NOTE:
+        print(f"  {C['dim']}{_DRIVE_FETCH_NOTE}{C['reset']}")
+    print()
     print("  [38;5;220m[1m1.[0m Check for the finished adapter now")
     print("  [38;5;220m[1m2.[0m Wait here until the adapter downloads")
     print("  [38;5;220m[1m3.[0m Clear this job (training cancelled or already done)")
@@ -2079,7 +2210,7 @@ def ongoing_jobs():
     if pick == "2":
         check_finetune(wait=True)
     elif pick == "3":
-        _clear_job(); print("Job cleared. Your AI and its data are untouched.")
+        _clear_job(); print("  Job cleared. Your AI and its data are untouched.\n")
     elif pick == "1":
         check_finetune()
 
@@ -2093,44 +2224,51 @@ def check_finetune(wait=False, quiet=False):
         if job:
             _clear_job()
             if not quiet:
-                print(f"{C['green']}Fine-tuning already finished:{C['reset']} adapter for '{topic}' is on this PC.")
-                print("Merging it into the base model is still pending. Test with menu option 3.")
+                print(f"  {C['green']}Fine-tuning already finished:{C['reset']} adapter for '{topic}' is on this PC.")
+                print("  Merging it into the base model is still pending. Test with menu option 3.\n")
         return True
     if not job and not wait:
-        if _fetch_adapter_zip(topic):
-            print(f"Fine-tuning finished. Adapter for '{topic}' installed. Test it with menu option 3.")
+        n, src = _fetch_adapter_zip(topic, force_drive=not quiet)
+        if n:
+            print(f"  Fine-tuning finished. Adapter for '{topic}' installed from {src}.")
+            print("  Test it with menu option 3.\n")
             return True
         if not quiet:
-            print("No fine-tune job tracked. Fine-tuning runs on Google Colab / Google Drive;")
-            print("start one from My AIs (option 4) or: odin fine-tune")
+            print("  No fine-tune job tracked. Fine-tuning runs on Google Colab / Google Drive;")
+            print("  start one from My AIs (option 4) or: odin fine-tune\n")
         return False
     poll = max(1, int(os.getenv("ODIN_JOB_POLL_SECONDS", "15") or 15))
     announced = False
     while True:
-        n = _fetch_adapter_zip(topic)
+        n, src = _fetch_adapter_zip(topic, force_drive=not wait and not quiet)
         if n:
             _clear_job()
-            print(f"Fine-tuning finished. Adapter for '{topic}' installed ({n} files). Test it with menu option 3.")
-            print("Note: merging the adapter into the base model is still pending.")
+            print(f"  Fine-tuning finished. Adapter for '{topic}' installed from {src} ({n} files).")
+            print("  Test it with menu option 3.")
+            print("  Note: merging the adapter into the base model is still pending.\n")
             return True
         if not wait:
             if quiet:
-                print(f"{C['dim']}Fine-tune job tracked ({_backend_label(job)}). Option 6 shows its status.{C['reset']}")
+                print(f"  {C['dim']}Fine-tune job tracked ({_backend_label(job)}). Option 6 shows its status.{C['reset']}")
             else:
-                print(f"Still {job.get('status', 'running')} on {_backend_label(job)} - no adapter in Downloads yet.")
+                print(f"  Still {job.get('status', 'running')} on {_backend_label(job)} - no finished adapter found yet.")
+                print("  Odin checked Drive, Downloads, Desktop and your local Drive folder.")
+                if _DRIVE_FETCH_NOTE:
+                    print(f"  {_DRIVE_FETCH_NOTE}")
                 if job.get("backend") == "drive":
-                    print("Open the notebook from your Drive, press Run All, and let odin-adapter.zip download.")
+                    print("  If the notebook has not run yet, open it from your Drive and press Run All.")
                 else:
-                    print("The automatic Colab run finishes in the terminal that started it.")
-                print("Odin installs the adapter automatically on the next launch, or check here again.")
+                    print("  The automatic Colab run finishes in the terminal that started it.")
+                print("  Odin keeps fetching by itself on every launch; or check here again.\n")
             return False
         if not announced:
-            print("Waiting for odin-adapter.zip in Downloads... (Ctrl+C stops waiting, job stays tracked)")
+            print("  Waiting for the finished adapter (Drive / Downloads / Desktop)...")
+            print("  Ctrl+C stops waiting; the job stays tracked and Odin keeps fetching.\n")
             announced = True
         try:
             time.sleep(poll)
         except KeyboardInterrupt:
-            print("\nStopped waiting. The job is still tracked in option 6.")
+            print("\n  Stopped waiting. The job is still tracked in option 6.\n")
             return False
 
 
@@ -2293,38 +2431,55 @@ def _install_adapter_zip(zpath, topic):
         proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
     return count
 
-def auto_fetch_on_launch():
-    """On every launch, fetch a finished fine-tune without being asked.
-    Offline-first: an odin-adapter.zip the browser downloaded from Colab
-    (Downloads folder) is picked up with no internet at all. A stale job
-    from the old removed backend is deleted; a tracked Colab/Drive job is
-    checked next. Offline never blocks or crashes the menu."""
+_AUTO_FETCH_SHOWN = False
+def auto_fetch_on_launch(force_drive=False, announce=True):
+    """Fetch a finished fine-tune without being asked: on launch, on every
+    return to the main menu, and when Ongoing jobs opens. Checks, in order,
+    Downloads (incl. browser duplicates), Desktop, ~/.odin, a local Google
+    Drive folder, then Google Drive directly when signed in. A stale job
+    from the old removed backend is deleted. Offline never blocks or
+    crashes the menu. Returns notice lines; the menu prints them after
+    clearing the screen so they are actually seen."""
+    global _AUTO_FETCH_SHOWN
+    lines = []
     try:
-        _purge_legacy_job()
+        if _purge_legacy_job(announce=False):
+            lines.append(f"  {C['green']}Removed a stale fine-tune job from the old backend.{C['reset']}")
+            lines.append("  Odin fine-tunes on Google Colab and Google Drive only now.")
         cfg = load_config()
-        job = load_json(HOME / "finetune_job.json", {})
+        job = load_json(HOME / "finetune_job.json", {}) if (HOME / "finetune_job.json").exists() else {}
+        if job and _is_legacy_job(job):
+            job = {}
         topics = [d.name for d in (HOME / "topics").iterdir() if d.is_dir()] if (HOME / "topics").exists() else []
         topic = job.get("topic") or cfg.get("topic") or (topics[0] if len(topics) == 1 else "")
         if topic and (HOME / "topics" / topic).is_dir():
             already = (HOME / "topics" / topic / "adapter" / "adapter_config.json").exists()
-            for cand in (Path.home() / "Downloads" / "odin-adapter.zip", HOME / "odin-adapter.zip",
-                         HOME / "topics" / topic / "adapter" / "odin-adapter.zip"):
-                if cand.is_file() and not already:
-                    n = _install_adapter_zip(cand, topic)
-                    if n:
-                        keep = HOME / "topics" / topic / "adapter" / "odin-adapter.zip"
-                        if cand.resolve() != keep.resolve():
-                            keep.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.move(str(cand), str(keep))
-                        print(f"{C['green']}Fine-tune fetched automatically:{C['reset']} adapter for '{topic}' "
-                              f"installed from {cand.name} ({n} files, works offline).")
-                        print("  Adapter is on this PC; merging it into the base model is still pending.")
-                        break
-        if (HOME / "finetune_job.json").exists():
-            check_finetune(quiet=True)
+            if already:
+                if job:
+                    _clear_job()
+                    lines.append(f"  {C['green']}Fine-tuning finished:{C['reset']} adapter for '{topic}' is on this PC.")
+                    lines.append("  Merging it into the base model is still pending. Test with menu option 3.")
+            else:
+                n, src = _fetch_adapter_zip(topic, force_drive=force_drive)
+                if n:
+                    _clear_job()
+                    lines.append(f"  {C['green']}Fine-tune fetched automatically:{C['reset']} adapter for '{topic}'")
+                    lines.append(f"  installed from {src} ({n} files, works offline).")
+                    lines.append("  Adapter is on this PC; merging it into the base model is still pending.")
+                elif job and not _AUTO_FETCH_SHOWN:
+                    lines.append(f"  {C['dim']}Fine-tune job tracked ({_backend_label(job)}): '{topic}'. "
+                                 f"Odin fetches the adapter itself when it finishes; option 6 shows status.{C['reset']}")
+                    if _DRIVE_FETCH_NOTE:
+                        lines.append(f"  {C['dim']}{_DRIVE_FETCH_NOTE}{C['reset']}")
     except Exception as e:
-        print(f"{C['dim']}Auto-fetch skipped this launch ({str(e)[:80]}). Odin will retry next time.{C['reset']}")
-
+        lines.append(f"  {C['dim']}Auto-fetch skipped this time ({str(e)[:80]}). Odin will retry next launch.{C['reset']}")
+    _AUTO_FETCH_SHOWN = True
+    if announce:
+        for line in lines:
+            print(line)
+        if lines:
+            print()
+    return lines
 
 def cmd_force(auto=False):
     banner()
