@@ -113,7 +113,7 @@ odin api-key create     # make a key that protects your Odin API
 odin serve --require-key # API only key holders can ask (OpenAI-style too)
 odin mcp --config       # add Odin to Claude Desktop / Cursor (MCP)
 odin db add app.db      # connect a database (read-only queries)
-odin deploy THOR        # deploy one AI: share/API/JS/Python/online ready folder
+odin deploy online THOR # guided online deploy: Render/Railway/Fly/VPS, ready folder
 odin voice              # voice chat: speak to your AI, it speaks back
 odin voice --check      # check voice + microphone engines on this PC
 odin voice --install-dictation  # live dictation: local whisper + mic (one time)
@@ -356,17 +356,16 @@ Tools: `odin_ask`, `odin_list_ais`, `odin_search_knowledge`,
 via `ODIN_DATABASE_URL` + `pip install psycopg` (or
 `mysql-connector-python`); the password stays in the environment.
 
-**Deploy your AI - one command**: `odin deploy THOR` (your AI's name)
-writes `odin-deploy-<topic>/` with a Dockerfile, docker-compose.yml,
-render.yaml, fly.toml, .env.example, ready `client.js` + `client.py`,
-your `<topic>.odin` export (knowledge + adapter, no keys/weights) and a
-DEPLOY.md with exact commands for every path: share link now
-(`odin share THOR --public`), API on this PC
-(`odin serve --topic <topic> --require-key`), JavaScript/Python clients,
-and online Docker / Render / Railway / Fly.io / VPS. Production refuses
-to start without `ODIN_API_KEY` and binds `0.0.0.0:$PORT` automatically.
-Honest sizing: a 4B model wants ~8 GB+ RAM online; free 512 MB tiers
-will fail or crawl, so demo from your own PC with the share link.
+**Deploy your AI online - one command**: `odin deploy online THOR`
+(your AI's name). Odin asks where - Render, Railway, Fly.io or your
+own VPS - writes a ready `odin-online-<topic>/` folder with your AI
+inside, and prints only the 2-3 clicks left. On the server, Odin
+imports the AI and downloads llama.cpp + the model itself, serves on
+`$PORT` with an API key required, and answers `/health`. Connect
+your frontend (Vercel) with just two env values, `ODIN_API_URL` and
+`ODIN_API_KEY` - then your PC can close. Honest sizing: a 4B model
+wants ~8 GB RAM online; free 512 MB tiers cannot run it, so demo
+from your own PC with `odin share THOR --public`.
 
 **Conversation context**: short follow-ups keep the previous entity on
 every surface (terminal, voice, share link, API, Python/JS library).

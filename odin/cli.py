@@ -17,7 +17,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "pure-answer-1"  # visible stamp: proves which build served a page
+BUILD = "deploy-online-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 
 # --- Purified answers -------------------------------------------------------
@@ -1130,7 +1130,7 @@ GENERAL_KNOWLEDGE = [
     (("connect odin to a database", "connect to a database", "database connection", "read my sqlite", "sqlite database", "connect my database", "odin database", "postgres", "mysql"), "Yes: run 'odin db add app.db' to connect a SQLite database (built in, nothing to install), then 'odin db tables', 'odin db query \"SELECT name FROM students LIMIT 5\"' (read-only - Odin refuses INSERT/UPDATE/DELETE), and 'odin db learn students' to teach your AI from a table's rows. In Python: ai.connect_database('app.db'); ai.query_database('SELECT ...'). For Postgres/MySQL set ODIN_DATABASE_URL and install the driver (pip install psycopg, or mysql-connector-python); the password stays in the environment, never in Odin's files."),
     (("openai compatible", "openai-compatible", "chat completions", "v1/chat"), "Yes - 'odin serve' also speaks the OpenAI chat format: POST /v1/chat/completions with {\"model\": \"odin\", \"messages\": [{\"role\": \"user\", \"content\": \"What is physics?\"}]} and GET /v1/models. So tools that accept a custom OpenAI base URL can point at http://127.0.0.1:8765/v1 with your Odin API key (odin api-key create) as the key. The simple POST /ask {\"question\": ...} endpoint still works too."),
     (("sdk", "rust", "php", "typescript", "golang", "snippet", "snippets", "use odin from", "odin in my app language"), "Run: odin sdk - ready-made client snippets for JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL/PowerShell. Print one with 'odin sdk rust' (or php, typescript...), or write them all into an odin-sdk folder with 'odin sdk all --write'. Each snippet calls POST /ask on your Odin API (start it with: odin serve --require-key) and reads the key from the ODIN_API_KEY environment variable, so no real key is hardcoded. Deployed online? Add --base-url https://your-odin.example.com."),
-    (("integrate odin", "integration", "connect odin to my app", "use odin in my app", "javascript", "node js", "nodejs"), "Four easy ways to integrate Odin: 1) Python library - from odin import OdinAI; OdinAI().ask('...'). 2) HTTP API - odin serve, then POST /ask or OpenAI-style /v1/chat/completions from JavaScript, Node, or any language (fetch example in 'odin integrate'). 3) MCP - odin mcp --config for Claude Desktop / Cursor. 4) Database - odin db add app.db. Protect the API with odin api-key create + odin serve --require-key, and deploy online with odin deploy --write. Run 'odin sdk' for ready snippets in JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL, and 'odin integrate' for the full guide."),
+    (("integrate odin", "integration", "connect odin to my app", "use odin in my app", "javascript", "node js", "nodejs"), "Four easy ways to integrate Odin: 1) Python library - from odin import OdinAI; OdinAI().ask('...'). 2) HTTP API - odin serve, then POST /ask or OpenAI-style /v1/chat/completions from JavaScript, Node, or any language (fetch example in 'odin integrate'). 3) MCP - odin mcp --config for Claude Desktop / Cursor. 4) Database - odin db add app.db. Protect the API with odin api-key create + odin serve --require-key, and deploy online with odin deploy online <AI name>. Run 'odin sdk' for ready snippets in JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL, and 'odin integrate' for the full guide."),
     (("try my ai on phone", "try on phone", "friend try", "friends try", "share my ai", "share link", "try link", "without installing", "no install", "phone browser", "share with friends", "let others try", "others try my ai", "choose which ai to share", "which ai to share", "share which model", "choose ai model to share", "choose which ai model", "which ai model to share", "share choose", "which ai will my friends"), "Yes - run 'odin share' (or menu option 2, then 'Share a try-link'). If you built more than one AI, Odin first asks which AI/model to share - pick its number (name, model and fine-tuned status are shown), or name it directly like 'odin share pyq-gen-ai'. Then Odin starts that AI on this PC and prints one private link like http://192.168.1.5:8765/?k=xxxx. Send that link to a friend: it opens a chat page in their phone or PC browser, nothing to install, and answers still come from your local model on this PC - so keep this PC on and Odin running while they try it. The link works on the same Wi-Fi; for friends outside, 'odin share --public' makes a public tunnel link - Odin downloads the free Cloudflare tunnel tool by itself the first time, nothing to install manually. Anyone with the link can ask your AI, so share it only with people you trust and press Ctrl+C to stop sharing."),
     (("kaggle phone", "phone verify", "phone verification", "verify my phone", "verify phone"), "To phone-verify on Kaggle: sign in at kaggle.com, open your profile picture, then Settings, find Phone Verification, enter your number and the SMS code Kaggle sends. Phone verification unlocks GPU notebooks and internet access in kernels, which Odin needs for Kaggle fine-tuning. In Odin, choose fine-tune, then Kaggle, and Odin walks you through sign-in, phone verification and the API token step by step."),
     (("kaggle api", "kaggle token", "kaggle.json"), "Your Kaggle API token is in the kaggle.json file Kaggle gives you: kaggle.com, profile picture, Settings, API section, Create New Token. It downloads kaggle.json with your username and key. Keep it private like a password. Odin's guided Kaggle setup asks for that file (or the username and key) and saves it only on your PC."),
@@ -7531,226 +7531,17 @@ def cmd_mcp(args):
         if resp is not None:
             sys.stdout.write(json.dumps(resp) + "\n"); sys.stdout.flush()
 
-# --- Online deployment guide + generated files ---
+# --- One-command online deployment (odin/deploy_online.py) ---
 def _deploy_files():
-    dockerfile = """FROM python:3.12-slim
-WORKDIR /app
-COPY . .
-RUN pip install --no-cache-dir .
-ENV ODIN_ENV=production
-EXPOSE 8765
-# PORT is set by the host (Render/Railway/Fly); Odin binds 0.0.0.0:$PORT.
-CMD ["sh", "-c", "odin serve --host 0.0.0.0 --require-key"]
-"""
-    compose = """services:
-  odin:
-    build: .
-    ports:
-      - "8765:8765"
-    environment:
-      ODIN_ENV: production
-      ODIN_API_KEY: ${ODIN_API_KEY:?set ODIN_API_KEY in .env}
-    volumes:
-      - odin-data:/root/.odin
-volumes:
-  odin-data:
-"""
-    render = """services:
-  - type: web
-    name: odin
-    runtime: docker
-    plan: free
-    envVars:
-      - key: ODIN_ENV
-        value: production
-      - key: ODIN_API_KEY
-        generateValue: true
-    healthCheckPath: /health
-"""
-    fly = """app = "my-odin"
-primary_region = "sin"
-
-[build]
-
-[http_service]
-  internal_port = 8765
-  force_https = true
-  auto_stop_machines = "off"
-
-[[vm]]
-  memory = "2gb"
-"""
-    env_example = """# Copy to .env (never commit the real key)
-ODIN_ENV=production
-ODIN_API_KEY=odin_sk_replace_with_your_own_long_secret
-# Optional database (password lives here, never in Odin files):
-# ODIN_DATABASE_URL=postgresql://user:password@host:5432/dbname
-"""
-    guide = """# Deploy Odin online
-
-Your Odin API goes online; people/apps ask it with your API key.
-The model still does the answering - on the server instead of your PC.
-
-## Before you start
-1. Create a key: `odin api-key create my-app` (or invent a long secret for ODIN_API_KEY).
-2. Your AI's knowledge: `odin export` makes one .odin file; on the server run
-   `odin import your-ai.odin`. Without it the server starts as a general AI.
-3. Honest sizing: the smallest model needs about 2 GB RAM. Free tiers with
-   512 MB will be slow or fail - pick at least a 2 GB instance for real use,
-   or keep the AI on your PC and use `odin share --public` for demos.
-
-## Docker (any VPS / your own server)
-    docker build -t odin .
-    docker run -d -p 8765:8765 -e ODIN_ENV=production -e ODIN_API_KEY=odin_sk_... -v odin-data:/root/.odin odin
-Or with compose: copy .env.example to .env, set the key, then `docker compose up -d`.
-
-## Render
-Push this folder to GitHub, then Render dashboard -> New -> Blueprint ->
-pick the repo (render.yaml is read automatically). Render generates
-ODIN_API_KEY for you - copy it from the service Environment tab.
-
-## Railway
-Railway -> New Project -> Deploy from GitHub repo (the Dockerfile is used).
-Add variables ODIN_ENV=production and ODIN_API_KEY=odin_sk_... Railway sets
-PORT automatically and Odin binds it.
-
-## Fly.io
-    fly launch --no-deploy   (uses fly.toml; rename the app)
-    fly secrets set ODIN_API_KEY=odin_sk_...
-    fly deploy
-
-## Plain VPS (Ubuntu)
-    git clone https://github.com/srijeetcoder/odin.build.git && cd odin.build
-    python3 -m pip install .
-    ODIN_ENV=production ODIN_API_KEY=odin_sk_... odin serve --host 0.0.0.0 --require-key
-Put it behind Caddy/Nginx for HTTPS, or use a tunnel. Never expose it
-without ODIN_API_KEY - production mode refuses to start without one.
-
-## Test your deployment
-    curl https://your-odin.example.com/health
-    curl https://your-odin.example.com/ask -H "Authorization: Bearer odin_sk_..." \\
-      -H "content-type: application/json" -d '{"question": "What is physics?"}'
-
-OpenAI-compatible tools: base URL https://your-odin.example.com/v1,
-key = your Odin API key, model = odin.
-"""
-    return {"Dockerfile": dockerfile, "docker-compose.yml": compose, "render.yaml": render,
-            "fly.toml": fly, ".env.example": env_example, "DEPLOY.md": guide}
-
-def _deploy_guide(name, topic, model):
-    """One clear page: every way to deploy THIS AI, exact commands."""
-    big = bool(re.search(r"\b(4B|8B|3\.8B|3B)\b", model or ""))
-    ram = ("Your model is " + (model or "not set") + ": online it needs roughly "
-           + ("8 GB+ RAM for comfortable answers - free 512 MB tiers will fail or crawl. "
-              if big else "2 GB+ RAM. ")
-           + "For a hackathon demo, the share link from your own PC is the honest fast path.")
-    return f"""# Deploy {name} ({topic})
-
-Model: {model or "not set"} (local GGUF, fine-tuned adapter travels in the .odin file)
-{ram}
-
-## 1. Share link right now (demo, friends, judges) - one command
-    odin share {name} --public
-Prints one private link. Friends open it on phone/PC browser, nothing to
-install. Answers run on THIS PC, so keep it on while sharing. Ctrl+C stops.
-Same Wi-Fi only: `odin share {name}`.
-
-## 2. API on this PC (your frontend/backend calls it)
-    odin api-key create my-app
-    odin serve --topic {topic} --require-key
-API: http://127.0.0.1:8765  -  POST /ask {{"question": "...", "history": [...]}}
-OpenAI-style too: POST /v1/chat/completions (base URL http://127.0.0.1:8765/v1,
-key = your Odin API key, model = odin). Follow-ups keep context when you
-send history/messages - short questions like "what is the conductance"
-still know the previous entity.
-
-## 3. JavaScript / Node
-This folder has client.js ready:
-    set ODIN_API_KEY=<your key>          (PowerShell: $env:ODIN_API_KEY="<your key>")
-    node client.js
-Or in your own project: `npm install odin-ai`, then
-    const {{ OdinClient }} = require("odin-ai");
-    const client = new OdinClient("http://127.0.0.1:8765", {{ apiKey: process.env.ODIN_API_KEY }});
-    console.log(await client.ask("What is physics?", {{ history }}));
-Deployed online? Point ODIN_BASE_URL at your server URL. Never ship the
-real key in public browser code - call Odin from your backend.
-
-## 4. Python
-Offline library, no server (same PC):
-    pip install git+https://github.com/srijeetcoder/odin.build.git
-    from odin import OdinAI
-    ai = OdinAI("{topic}")
-    print(ai.ask("What is physics?"))
-    print(ai.ask("aur example do", history=[{{"question": "What is gravity?",
-          "answer": "..."}}]))   # follow-ups keep context
-This folder also has client.py for calling a running/deployed API:
-    python client.py
-
-## 5. Online server (Docker / Render / Railway / Fly / VPS)
-This folder is ready: Dockerfile, docker-compose.yml, render.yaml,
-fly.toml, .env.example and {topic}.odin (your AI: knowledge + adapter,
-no API keys, no base weights).
-    docker build -t odin-{topic} .
-    docker run -d -p 8765:8765 -e ODIN_ENV=production -e ODIN_API_KEY=<your key> -v odin-data:/root/.odin odin-{topic}
-Then load your AI on the server once: copy {topic}.odin there and run
-`odin import {topic}.odin` (import fetches the base model if missing),
-then serve with `odin serve --topic {topic} --host 0.0.0.0 --require-key`.
-Render: push this folder to GitHub -> Render -> New -> Blueprint -> pick
-the repo (render.yaml is read automatically; copy the generated
-ODIN_API_KEY from the Environment tab).
-Railway: New Project -> Deploy from GitHub repo; add ODIN_ENV=production
-and ODIN_API_KEY; PORT is set for you.
-Fly.io: `fly launch --no-deploy`, `fly secrets set ODIN_API_KEY=<your key>`,
-`fly deploy`.
-Test it:
-    curl https://your-odin.example.com/health
-Production refuses to start without ODIN_API_KEY - never expose it open.
-"""
+    from .deploy_online import deploy_files
+    import sys as _sys
+    return deploy_files(_sys.modules[__name__], "Odin", "general", "")
 
 def cmd_deploy(args):
-    """One command deploys one AI: `odin deploy THOR` writes a ready
-    folder (Docker/Render/Railway/Fly files, JS + Python clients, the
-    .odin export, and a guide with exact share/API/online commands)."""
-    files = _deploy_files()
-    wanted = str(getattr(args, "ai", "") or "").strip()
-    if wanted or getattr(args, "write", False):
-        cfg = load_config()
-        topic = resolve_ai_topic(wanted) if wanted else cfg.get("topic", "")
-        if wanted and not topic:
-            ui_warn(f"No AI named '{wanted}' on this PC. Your AIs: "
-                    + (", ".join(ai_display_name(t) for t in list_ai_topics()) or "none yet"))
-            ui_note("Build one with menu option 1, or check My AIs (option 4).")
-            return
-        topic = topic or "general"
-        name = ai_display_name(topic)
-        proj = load_json(HOME / "topics" / topic / "project.json", {})
-        model = proj.get("model") or cfg.get("model", "")
-        out = Path(getattr(args, "out", "") or f"odin-deploy-{topic}")
-        out.mkdir(parents=True, exist_ok=True)
-        files = dict(files)
-        files["DEPLOY.md"] = _deploy_guide(name, topic, model)
-        for lang, fname in (("javascript", "client.js"), ("python", "client.py")):
-            snippet = SDK_SNIPPETS[lang][3].replace("__ODIN_BASE_URL__", "http://127.0.0.1:8765")
-            files[fname] = snippet
-        for fname, content in files.items():
-            target = out / fname
-            if target.exists() and not getattr(args, "force", False):
-                ui_warn(f"Kept existing {target} (use --force to overwrite)"); continue
-            target.write_text(content, encoding="utf-8"); ui_ok(f"Wrote {target}")
-        exported = export_ai(topic, str(out / f"{topic}.odin")) if topic != "general" else None
-        ui_heading(f"Deploy {name} - pick one")
-        ui_option(1, "Share link now (demo/judges)", f"odin share {name} --public")
-        ui_option(2, "API on this PC", f"odin api-key create my-app  then  odin serve --topic {topic} --require-key")
-        ui_option(3, "JavaScript", f"node {out / 'client.js'}  (set ODIN_API_KEY first)")
-        ui_option(4, "Python library (offline)", f'from odin import OdinAI; OdinAI("{topic}").ask("...")')
-        ui_option(5, "Online server", f"push {out} to GitHub -> Render Blueprint, or docker build in that folder")
-        ui_note(f"Full exact steps: {out / 'DEPLOY.md'}"
-                + (f" | Your AI file: {exported}" if exported else ""))
-        return
-    ui_heading("Deploy your AI")
-    ui_note("One command for a trained AI (share link, API, JS, Python, online):")
-    print("    odin deploy THOR\n")
-    print(files["DEPLOY.md"])
+    """Guided: odin deploy online THOR (Render/Railway/Fly/VPS)."""
+    from .deploy_online import cmd_deploy as _cmd
+    import sys as _sys
+    return _cmd(_sys.modules[__name__], args)
 
 # --- SDK snippets for every language: one local AI, called from any stack.
 # Snippets talk to `odin serve` (POST /ask). The API key is read from the
@@ -8208,7 +7999,7 @@ def integration_guide():
      (or mysql-connector-python). Password stays in the environment.
 
   5. DEPLOY YOUR AI (one command, e.g. THOR)
-       odin deploy THOR                    # ready folder: share/API/JS/Python/online
+       odin deploy online THOR             # guided online deploy (Render/Railway/Fly/VPS)
        odin share THOR --public            # demo link right now (this PC stays on)
        odin serve --topic offline-exam-doubt-solver --require-key   # API on this PC
      Production refuses to start without ODIN_API_KEY. For a quick demo
@@ -9001,7 +8792,7 @@ def menu_connect():
     ui_option(4, "Create an API key", "(protect your Odin API)")
     ui_option(5, "Connect a database", "(SQLite / Postgres / MySQL, read-only)")
     ui_option(6, "SDK snippets for every language", "(JS, TS, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL)")
-    ui_option(7, "Deploy my AI", "(one command: share/API/JS/Python/online folder)")
+    ui_option(7, "Deploy my AI online", "(guided: Render / Railway / Fly / VPS, ready folder)")
     ui_option(8, "Back to main menu")
     choice = ask_input("Select 1-8 [Enter = 1]: ").strip()
     if choice in ("", "1"):
@@ -9027,7 +8818,7 @@ def menu_connect():
     elif choice == "7":
         topic = choose_ai_topic("deploy")
         if topic:
-            cmd_deploy(argparse.Namespace(ai=topic, write=True, out="", force=False))
+            cmd_deploy(argparse.Namespace(ai=["online", topic], provider="", online=True, yes=False, open=False, write=True, out="", force=False))
 
 def main():
     p = argparse.ArgumentParser(prog="odin", description="Build your own local AI from the terminal")
@@ -9078,7 +8869,7 @@ def main():
     sdk.add_argument("--out", default="", help="folder for --write")
     sdk.add_argument("--base-url", default="", help="API base URL baked into snippets (default http://127.0.0.1:8765)")
     mc = sub.add_parser("mcp", help="MCP server for Claude Desktop / Cursor (stdio)"); mc.add_argument("--config", action="store_true", help="print the config JSON to paste into the app")
-    dp = sub.add_parser("deploy", help="deploy one AI: odin deploy THOR (share/API/JS/Python/online, ready folder)"); dp.add_argument("ai", nargs="?", default="", help="AI name or topic, e.g. THOR"); dp.add_argument("--write", action="store_true", help="write deployment files"); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true")
+    dp = sub.add_parser("deploy", help="deploy your AI online, guided: odin deploy online THOR (Render/Railway/Fly/VPS)"); dp.add_argument("ai", nargs="*", default=[], help="online + AI name, e.g. odin deploy online THOR"); dp.add_argument("--provider", choices=["render","railway","fly","vps"], default="", help="skip the guided pick"); dp.add_argument("--online", action="store_true", help="online deployment (same as the word online)"); dp.add_argument("--yes", "-y", action="store_true", help="no questions, Render default"); dp.add_argument("--open", action="store_true", help="open the provider page in your browser"); dp.add_argument("--write", action="store_true", help=argparse.SUPPRESS); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true")
     db = sub.add_parser("db", help="connect a database (SQLite built in, Postgres/MySQL via ODIN_DATABASE_URL)"); db.add_argument("action", choices=["add", "list", "tables", "query", "learn", "remove"], nargs="?", default="list"); db.add_argument("rest", nargs="*"); db.add_argument("--name", default=""); db.add_argument("--topic"); db.add_argument("--limit", type=int, default=100)
     sh = sub.add_parser("share", help="share a try-link: friends chat with your AI in a phone/PC browser, no install (this PC stays on)")
     sh.add_argument("topic", nargs="?", default="", help="which AI to share (topic or AI name); omit to pick from your AIs")
@@ -11036,10 +10827,9 @@ def show_help():
         c("odin db add app.db --name NAME", "connect a database with a name you choose"),
         c("odin db learn TABLE --topic NAME", "teach a specific AI from database rows"),
         c("odin db learn TABLE --limit 200", "how many database rows to learn from"),
-        c("odin deploy", "online deployment guide (Docker/Render/Railway/Fly/VPS)"),
-        c("odin deploy --write", "write deployment files + guide"),
-        c("odin deploy --write --out DIR", "write deployment files into a folder you choose"),
-        c("odin deploy --write --force", "overwrite existing deployment files"),
+        c("odin deploy online THOR", "guided online deploy: pick Render/Railway/Fly/VPS, ready folder"),
+        c("odin deploy online THOR --provider railway", "skip the pick, go straight to that host"),
+        c("odin deploy online THOR --open", "also open the provider page in your browser"),
         "",
         h("Account, keys & repair"),
         c("odin forget-keys", "forget all saved API keys for this account"),

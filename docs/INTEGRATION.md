@@ -86,21 +86,20 @@ SQLite file is opened read-only. Postgres/MySQL: set
 Odin's files) and install the driver once: `pip install psycopg` or
 `pip install mysql-connector-python`.
 
-## 5. Deploy online
+## 5. Deploy online - one command
 
 ```bash
-odin deploy --write   # Dockerfile, docker-compose.yml, render.yaml,
-                      # fly.toml, .env.example, DEPLOY.md
-odin deploy           # read the guide in the terminal
+odin deploy online THOR   # guided: Render / Railway / Fly / VPS
 ```
 
-Docker, Render, Railway, Fly.io and plain-VPS steps are in the
-generated `DEPLOY.md`. Production mode (`ODIN_ENV=production`) refuses
-to start without `ODIN_API_KEY`, and the server binds `0.0.0.0:$PORT`
-automatically. Honest sizing: the smallest model needs ~2 GB RAM, so
-tiny free tiers will struggle; for a quick demo from your own PC,
-`odin share --public` is simpler. Move your AI's knowledge to the
-server with `odin export` / `odin import`.
+Odin asks where, writes a ready `odin-online-<topic>/` folder with
+your AI inside, and prints only the 2-3 clicks left. The server
+imports the AI and downloads llama.cpp + the model itself, serves on
+`$PORT` with an API key required, and answers `/health`. Connect
+your frontend (Vercel) with two env values: `ODIN_API_URL` and
+`ODIN_API_KEY`. Honest sizing: a 4B model wants ~8 GB RAM online;
+free 512 MB tiers cannot run it - demo from your PC with
+`odin share THOR --public` instead.
 
 ## 6. SDK snippets (every language)
 
