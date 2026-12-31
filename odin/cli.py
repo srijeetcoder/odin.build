@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "higher-model-1"  # visible stamp: proves which build served a page
+BUILD = "model-download-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -28,14 +28,14 @@ def key_path(name):
         new.write_text(old.read_text(encoding="utf-8", errors="ignore"), encoding="utf-8")
     return new
 MODELS = [
-    {"key": "1", "name": "Qwen3 0.6B", "file": "Qwen3-0.6B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "ram_gb": 2, "size": "~640 MB", "params_b": 0.6, "train_base": "Qwen/Qwen3-0.6B", "train_vram_gb": 6, "note": "Weakest laptop, fastest"},
-    {"key": "2", "name": "Llama 3.2 1B Instruct", "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "params_b": 1.0, "train_base": "meta-llama/Llama-3.2-1B-Instruct", "train_vram_gb": 8, "train_note": "HF gated model: accept the licence first", "note": "Best for 4 GB RAM, no GPU"},
-    {"key": "3", "name": "Qwen3 1.7B", "file": "Qwen3-1.7B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf", "ram_gb": 6, "size": "~1.8 GB", "params_b": 1.7, "train_base": "Qwen/Qwen3-1.7B", "train_vram_gb": 10, "note": "Sweet spot: better answers, needs 6 GB+ RAM"},
-    {"key": "4", "name": "Qwen3 4B", "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "ram_gb": 8, "size": "~2.5 GB", "params_b": 4.0, "train_base": "Qwen/Qwen3-4B-Instruct-2507", "train_vram_gb": 14, "note": "Strong answers, needs 8 GB+ RAM; slower on CPU"},
-    {"key": "5", "name": "Gemma 3 1B", "file": "gemma-3-1b-it-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "params_b": 1.0, "train_base": "google/gemma-3-1b-it", "train_vram_gb": 8, "train_note": "HF gated model: accept the licence first", "note": "Google small model"},
-    {"key": "6", "name": "Phi-4 Mini 3.8B", "file": "Phi-4-mini-instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf", "ram_gb": 8, "size": "~2.5 GB", "params_b": 3.8, "train_base": "microsoft/Phi-4-mini-instruct", "train_vram_gb": 14, "note": "Microsoft, strong reasoning"},
-    {"key": "7", "name": "Llama 3.2 3B Instruct", "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf", "ram_gb": 6, "size": "~2 GB", "params_b": 3.0, "train_base": "meta-llama/Llama-3.2-3B-Instruct", "train_vram_gb": 12, "train_note": "HF gated model: accept the licence first", "note": "Meta, balanced"},
-    {"key": "8", "name": "Qwen3 8B", "file": "Qwen3-8B-Q4_K_M.gguf", "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf", "ram_gb": 16, "size": "~5 GB", "params_b": 8.0, "train_base": "Qwen/Qwen3-8B", "train_vram_gb": 20, "train_note": "Free T4 (16 GB) is tight for 8B QLoRA; Kaggle/stronger GPU preferred", "note": "Strongest, 16 GB+ RAM; slow on CPU"},
+    {"key": "1", "name": "Qwen3 0.6B", "bytes": 639446688, "file": "Qwen3-0.6B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "ram_gb": 2, "size": "~640 MB", "params_b": 0.6, "train_base": "Qwen/Qwen3-0.6B", "train_vram_gb": 6, "note": "Weakest laptop, fastest"},
+    {"key": "2", "name": "Llama 3.2 1B Instruct", "bytes": 807694464, "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "params_b": 1.0, "train_base": "meta-llama/Llama-3.2-1B-Instruct", "train_vram_gb": 8, "train_note": "HF gated model: accept the licence first", "note": "Best for 4 GB RAM, no GPU"},
+    {"key": "3", "name": "Qwen3 1.7B", "bytes": 1834426016, "file": "Qwen3-1.7B-Q8_0.gguf", "url": "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf", "ram_gb": 6, "size": "~1.8 GB", "params_b": 1.7, "train_base": "Qwen/Qwen3-1.7B", "train_vram_gb": 10, "note": "Sweet spot: better answers, needs 6 GB+ RAM"},
+    {"key": "4", "name": "Qwen3 4B", "bytes": 2497280736, "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "mirrors": ["https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"], "ram_gb": 8, "size": "~2.5 GB", "params_b": 4.0, "train_base": "Qwen/Qwen3-4B-Instruct-2507", "train_vram_gb": 14, "note": "Strong answers, needs 8 GB+ RAM; slower on CPU"},
+    {"key": "5", "name": "Gemma 3 1B", "bytes": 806058496, "file": "gemma-3-1b-it-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf", "ram_gb": 4, "size": "~800 MB", "params_b": 1.0, "train_base": "google/gemma-3-1b-it", "train_vram_gb": 8, "train_note": "HF gated model: accept the licence first", "note": "Google small model"},
+    {"key": "6", "name": "Phi-4 Mini 3.8B", "bytes": 2491874688, "file": "Phi-4-mini-instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf", "ram_gb": 8, "size": "~2.5 GB", "params_b": 3.8, "train_base": "microsoft/Phi-4-mini-instruct", "train_vram_gb": 14, "note": "Microsoft, strong reasoning"},
+    {"key": "7", "name": "Llama 3.2 3B Instruct", "bytes": 2019377696, "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf", "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf", "ram_gb": 6, "size": "~2 GB", "params_b": 3.0, "train_base": "meta-llama/Llama-3.2-3B-Instruct", "train_vram_gb": 12, "train_note": "HF gated model: accept the licence first", "note": "Meta, balanced"},
+    {"key": "8", "name": "Qwen3 8B", "bytes": 5027783488, "file": "Qwen3-8B-Q4_K_M.gguf", "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf", "ram_gb": 16, "size": "~5 GB", "params_b": 8.0, "train_base": "Qwen/Qwen3-8B", "train_vram_gb": 20, "train_note": "Free T4 (16 GB) is tight for 8B QLoRA; Kaggle/stronger GPU preferred", "note": "Strongest, 16 GB+ RAM; slow on CPU"},
 ]
 C = {"b": "\033[1m", "cyan": "\033[93m", "green": "\033[33m", "dim": "\033[2m", "reset": "\033[0m"}
 
@@ -245,24 +245,145 @@ def save_config(cfg):
     HOME.mkdir(parents=True, exist_ok=True)
     config_path().write_text(json.dumps(cfg, indent=2))
 
-def download(model):
+class ModelDownloadError(RuntimeError):
+    """Friendly model-download failure (never a raw traceback for users)."""
+
+def _fmt_bytes(n):
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.1f} {unit}" if unit != "B" else f"{int(n)} B"
+        n /= 1024
+
+def _download_once(url, part, expected, label):
+    """One resumable attempt: Range-resume from the .part file, stream with
+    progress (bar, %, downloaded/total, speed, ETA). Returns total bytes."""
+    have = part.stat().st_size if part.exists() else 0
+    if expected and have > expected:
+        part.unlink(); have = 0
+    headers = {"User-Agent": "OdinCLI/0.2"}
+    if have:
+        headers["Range"] = f"bytes={have}-"
+        print(f"  Resuming {label} from {_fmt_bytes(have)}...")
+    req = urllib.request.Request(url, headers=headers)
+    started = time.time(); start_have = have; last_draw = 0.0
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        status = getattr(resp, "status", 200)
+        if have and status == 200:
+            have = 0  # server ignored Range: restart cleanly, never append
+        total = expected or 0
+        crange = resp.headers.get("Content-Range", "")
+        if "/" in crange and crange.rsplit("/", 1)[-1].isdigit():
+            total = int(crange.rsplit("/", 1)[-1])
+        elif resp.headers.get("Content-Length", "").isdigit():
+            total = have + int(resp.headers["Content-Length"]) if status == 206 else int(resp.headers["Content-Length"])
+        mode = "ab" if have else "wb"
+        with open(part, mode) as fh:
+            while True:
+                chunk = resp.read(1024 * 256)
+                if not chunk:
+                    break
+                fh.write(chunk); have += len(chunk)
+                now = time.time()
+                if now - last_draw >= 0.25 or (total and have >= total):
+                    last_draw = now
+                    elapsed = max(now - started, 0.001)
+                    speed = (have - start_have) / elapsed
+                    if total:
+                        pct = min(100, have * 100 // total)
+                        filled = pct * 30 // 100
+                        bar = "#" * filled + "-" * (30 - filled)
+                        bubble = ("·", "○", "◯", "◎", "✦", "*")[pct % 6]
+                        eta = f" ETA {int((total - have) / speed)}s" if speed > 0 and have < total else ""
+                        sys.stdout.write(f"\r  [{bar}] {pct}% {bubble} {_fmt_bytes(have)}/{_fmt_bytes(total)} {_fmt_bytes(speed)}/s{eta}   ")
+                    else:
+                        sys.stdout.write(f"\r  {_fmt_bytes(have)} downloaded {_fmt_bytes(speed)}/s   ")
+                    sys.stdout.flush()
+    sys.stdout.write("\n"); sys.stdout.flush()
+    return total or have
+
+def download(model, retries=3):
+    """Download a catalogue model: resumable (.part + Range), retries with
+    backoff, mirror fallback, exact-size verification, atomic finish.
+    Raises ModelDownloadError with a friendly message on failure."""
     dest = HOME / "models" / model["file"]
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists() and dest.stat().st_size > 10_000_000:
-        print(f"{C['green']}Requirement already satisfied:{C['reset']} {model['name']} already downloaded")
+    expected = int(model.get("bytes") or 0)
+    if dest.exists():
+        size = dest.stat().st_size
+        if (expected and size == expected) or (not expected and size > 10_000_000):
+            print(f"{C['green']}Requirement already satisfied:{C['reset']} {model['name']} already downloaded")
+            return dest
+        # Truncated file from an older Odin: keep it as the resume base.
+        part = dest.with_name(dest.name + ".part")
+        if not part.exists() and 0 < size < (expected or size + 1):
+            dest.replace(part)
+    part = dest.with_name(dest.name + ".part")
+    if expected and part.exists() and part.stat().st_size == expected:
+        part.replace(dest)
+        print(f"{C['green']}Done:{C['reset']} {dest}")
         return dest
     print(f"Downloading {model['name']} ({model['size']})...")
-    def hook(block, size, total):
-        if total > 0:
-            pct = min(100, block * size * 100 // total)
-            filled = pct * 30 // 100
-            bar = "#" * filled + "-" * (30 - filled)
-            bubble = ("·", "○", "◯", "◎", "✦", "*")[pct % 6]  # bubble grows, then pops
-            sys.stdout.write(f"\r  [{bar}] {pct}% {bubble}   "); sys.stdout.flush()
-    urllib.request.urlretrieve(model["url"], dest, hook)
-    print(f"\n{C['green']}Done:{C['reset']} {dest}")
-    return dest
+    urls = [model["url"]] + list(model.get("mirrors") or [])
+    last_error = None
+    for index, url in enumerate(urls):
+        if index and part.exists():
+            part.unlink()  # mirror file may differ by a few bytes: restart clean
+        for attempt in range(1, retries + 1):
+            try:
+                total = _download_once(url, part, expected if index == 0 else 0, model["name"])
+                size = part.stat().st_size if part.exists() else 0
+                want = (expected if index == 0 else 0) or total
+                if want and size != want:
+                    raise ModelDownloadError(
+                        f"download stopped at {_fmt_bytes(size)} of {_fmt_bytes(want)}")
+                part.replace(dest)
+                print(f"{C['green']}Done:{C['reset']} {dest}")
+                return dest
+            except urllib.error.HTTPError as e:
+                last_error = e
+                if e.code == 416 and expected and part.exists() and part.stat().st_size == expected:
+                    part.replace(dest)
+                    print(f"{C['green']}Done:{C['reset']} {dest}")
+                    return dest
+                if e.code in (401, 403, 404):
+                    break  # this URL is wrong/gated: try the mirror, no retry
+                print(f"  Download hiccup (HTTP {e.code}), retrying ({attempt}/{retries})...")
+            except Exception as e:  # network drop, timeout, short read: resume
+                last_error = e
+                if attempt < retries:
+                    print(f"  Connection dropped ({str(e)[:80]}), resuming ({attempt}/{retries})...")
+            if attempt < retries:
+                time.sleep(min(2 ** attempt, 8))
+    kept = _fmt_bytes(part.stat().st_size) if part.exists() else "0 B"
+    raise ModelDownloadError(
+        f"Could not download {model['name']} ({model['size']}). "
+        f"Progress kept ({kept}) - run Odin again and it resumes where it stopped. "
+        f"Check your internet connection. Last error: {str(last_error)[:120]}")
 
+def download_or_fallback(model):
+    """Download the chosen model; on failure fall back to the next smaller
+    catalogue model (already-downloaded ones first) so AI creation never
+    dies on one bad link. Returns (actual_model, path)."""
+    try:
+        return model, download(model)
+    except ModelDownloadError as e:
+        print(f"\n{C['cyan']}{e}{C['reset']}")
+    smaller = sorted((m for m in MODELS if m is not model and m.get("params_b", 99) < model.get("params_b", 99)),
+                     key=lambda m: -m.get("params_b", 0))
+    smaller.sort(key=lambda m: 0 if (HOME / "models" / m["file"]).exists() else 1)
+    for fallback in smaller:
+        print(f"Trying fallback model instead: {fallback['name']} ({fallback['size']})...")
+        try:
+            path = download(fallback)
+            print(f"{C['green']}Using {fallback['name']} for now.{C['reset']} "
+                  f"You can retry {model['name']} later from Make your own AI.")
+            return fallback, path
+        except ModelDownloadError as e:
+            print(f"{C['cyan']}{e}{C['reset']}")
+    raise ModelDownloadError(
+        "No model could be downloaded right now. Check your internet connection "
+        "and run Odin again - partial downloads resume automatically.")
 def _clean_doc_text(text):
     """Prose-clean a document before chunking, generally for any topic:
     fenced code blocks, HTML, images and markdown scaffolding are not
@@ -975,7 +1096,7 @@ GENERAL_KNOWLEDGE = [
     (("freezing point",), "Pure water freezes at 0 degrees Celsius (32 degrees Fahrenheit) at standard pressure."),
     (("quantum entanglement", "quantum mechanics", "quantum physics"), "Quantum mechanics describes nature at the smallest scales, where particles behave like both waves and particles and outcomes are probabilistic. Quantum entanglement links two particles so measuring one instantly tells you about the other, however far apart they are - Einstein called it 'spooky action at a distance'."),
     (("quantum computing", "quantum computer"), "Quantum computing uses qubits, which can exist in a superposition of 0 and 1, instead of ordinary bits that are only 0 or 1. For a few special problems - such as factoring large numbers or simulating molecules - a quantum computer could be far faster than a normal computer, though practical large-scale machines are still experimental."),
-    (("rag", "retrieval augmented generation", "retrieval-augmented generation"), "RAG stands for Retrieval-Augmented Generation: before answering, the AI retrieves relevant chunks from its documents and uses them as cited context. Odin uses an advanced local pipeline: multi-query expansion, hybrid BM25 + semantic search, reranking, graph/multi-hop entity links, and a self/corrective retry when coverage is weak. Example: it searches your topic documents first, so answers stay grounded instead of being guessed."),
+    (("rag", "retrieval augmented generation", "retrieval-augmented generation"), "RAG stands for Retrieval-Augmented Generation: before answering, the AI retrieves relevant chunks from its documents and uses them as cited context. Odin uses an advanced local pipeline: multi-query expansion, hybrid BM25 + semantic search, reranking, graph/multi-hop entity links, and a self/corrective retry when coverage is weak. Common RAG architecture types are: naive RAG (one search, then answer), multi-query RAG (several search angles), hybrid RAG (keyword BM25 + semantic vectors), Self-RAG (the AI checks its own retrieval), corrective RAG / CRAG (rewrite and search again when coverage is weak), GraphRAG (entity-linked chunks), multi-hop RAG (chained facts across chunks) and agentic RAG (a retrieval loop that decides its own next search). Example: it searches your topic documents first, so answers stay grounded instead of being guessed."),
     (("fine tuning", "fine-tuning", "finetuning", "fine tune"), "Fine-tuning means taking an already-trained model and training it a little more on focused examples so it specialises in one topic or style. Example: Odin fine-tunes a small local model on quality topic examples, so the base model's general knowledge stays while topic answers get sharper."),
     (("natural human voice", "human-like voice", "natural voice", "human voice", "which voices", "what voices", "change your voice", "change voice", "voice options", "female voice", "male voice"), "I have multiple natural human-like voices - Neerja and Prabhat (Indian English), Aria, Jenny, Emma, Guy and Christopher (US), Sonia and Ryan (UK), Natasha and William (Australian), plus Swara and Madhur (Hindi) - and offline voices built into this PC. Run 'odin voice --overview' to hear every voice say 'Hello, I am <name>' and then pick one by number, or say 'change voice' during voice chat. Natural voices need internet for the speech only; my brain stays local on this PC. Offline voices work with no internet at all."),
     (("voice chat", "talk to you", "speak to you", "can you speak", "can you talk"), "Yes - I can talk. Run 'odin voice' or choose Test your AI, then Voice chat: speak your question and I answer out loud. Hear every voice introduce itself with 'odin voice --overview', then pick one by number (Neerja, Prabhat, Aria, Jenny, Guy and more), or keep a fully offline voice built into this PC. No API key is needed either way."),
@@ -1115,6 +1236,12 @@ def _finish_sentence(text):
 
 def _clean_answer(text, prompt=""):
     text = text.replace("> EOF by user", "")
+    # llama.cpp perf/system log lines are diagnostics, never answer text.
+    text = "\n".join(
+        line for line in text.splitlines()
+        if not re.search(r"common_perf_print|llama_model_load|llama_context|ggml_|"
+                         r"print_info|system_info:|sampler_|load_tensors|graphs reused|graph reallocs|unaccounted time|"
+                         r"^\s*\d+\.\d+\.\d+\s+[IWE]\s", line))
     for tok in ("<|im_end|>", "<|endoftext|>", "<end_of_turn>", "</s>"):
         text = text.split(tok)[0]
     thought = ""
@@ -2321,7 +2448,8 @@ def scrape_page(url, timeout=8):
 def _relevant_sentences(blocks, query, limit=3):
     stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where",
             "which","who","please","tell","me","about","kya","hai","kaise","kyun","batao","samjhao",
-            "search","web","internet","online","latest","recent","current","today","news"}
+            "search","web","internet","online","latest","recent","current","today","news",
+            "don","dont","know","can","you","brief","briefly","simply","types","type","available"}
     qwords = {w for w in re.findall(r"[a-z0-9]+", str(query).lower()) if w not in stop and len(w) > 2}
     scored = []
     for order, block in enumerate(blocks):
@@ -2334,11 +2462,24 @@ def _relevant_sentences(blocks, query, limit=3):
                 continue
             if sent.endswith("?") or re.search(r"(?i)jump to content|skip to main|disambiguation|from wikipedia, the free", sent):
                 continue
+            if re.search(r"(?i)\[\[|\]\]|\{\{|\"wt\":|youtube|terms privacy|bookies|odds for|"
+                         r"subscribe|sign in to|cookie|advertisement|all rights reserved", sent):
+                continue  # boilerplate / wiki-JSON / betting junk, never a fact
             words = set(re.findall(r"[a-z0-9]+", sent.lower()))
-            score = len(qwords & words)
+            covered = {w for w in qwords if _term_present(w, words)}
+            score = len(covered)
             if qwords and score == 0:
                 continue
-            scored.append((score * 100 - order, -len(sent), sent))
+            phrase = " ".join(sorted(qwords))
+            bonus = 0
+            if len(qwords) >= 2 and re.search(
+                    r"\b" + r"\W+(?:\w+\W+){0,2}?".join(
+                        re.escape(w) for w in str(query).lower().split()
+                        if w in qwords) + r"\b", sent.lower()):
+                bonus += 3  # the core phrase itself appears in the sentence
+            if re.search(r"\b(is|are|means|refers to)\b", sent.lower()[:120]):
+                bonus += 1  # definition-style opener
+            scored.append(((score + bonus) * 100 - order, -len(sent), sent))
     out, seen = [], set()
     for _score, _neg, sent in sorted(scored, reverse=True):
         key = sent.lower()[:80]
@@ -2394,6 +2535,16 @@ def web_search(query, limit=5):
             snippet = ""
         if title and url.startswith("http"):
             cleaned.append((title, url, snippet))
+    _terms = _meaningful_terms(query)
+    def _rank(item):
+        title, url, snippet = item
+        host = _domain_of(url).lower()
+        quality = 0.35 if host.endswith((".gov", ".gov.in", ".edu", ".ac.in")) else \
+            0.25 if "wikipedia.org" in host else 0.1 if host.endswith(".org") else \
+            -0.6 if any(x in host for x in ("youtube.", "facebook.", "instagram.", "x.com", "twitter.")) else 0.0
+        return (2.0 * _term_coverage(_terms, title)
+                + 1.2 * _term_coverage(_terms, snippet) + quality)
+    cleaned.sort(key=_rank, reverse=True)
     _WEB_CACHE[("search", query.lower())] = (time.time(), cleaned)
     return cleaned
 
@@ -2401,7 +2552,7 @@ def _clean_search_query(q):
     query = re.sub(r"(?i)\b(search( the)? (web|internet|online)( for)?|web search|internet (pe|par|mein|me) (dekho|search karo|dhoondho)|online (dekho|check karo|search karo)|google (karo|par dekho)|source(s)? ke saath|with sources?|cite sources?)\b", " ", str(q or ""))
     # Hinglish question filler carries no search meaning; keeping the
     # entity/topic words makes results far more relevant, generally.
-    query = re.sub(r"(?i)\b(mujhe|muje|batao|bata|samjhao|samjha do|kya|kaun|kab|kahan|kaise|kyun|kyu|kitna|kitne|hai|hain|tha|thi|the|hota|hoti|matlab|please|pls|zara|thoda|ke baare me|ke bare me|about)\b", " ", query)
+    query = re.sub(r"(?i)\b(mujhe|muje|batao|bata|samjhao|samjha do|kya|kaun|kab|kahan|kaise|kyun|kyu|kitna|kitne|hai|hain|tha|thi|the|hota|hoti|matlab|please|pls|zara|thoda|ke baare me|ke bare me|about|aur|bhi|ke|ki|ka)\b", " ", query)
     _hinglish_search_words = {
         "bharat": "India", "pehle": "first", "pehla": "first", "dusra": "second",
         "uparashtrapati": "Vice President", "rashtrapati": "President",
@@ -2419,7 +2570,7 @@ def _clean_search_query(q):
         "daam": "price", "kimat": "price", "khabar": "news", "mausam": "weather",
         "bane": "", "bana": "", "bani": "", "hue": "", "hua": "",
     }
-    query = " ".join(_hinglish_search_words.get(w.lower(), w) for w in query.split())
+    query = " ".join(_hinglish_search_words.get(w.lower().strip("?!.,"), w) for w in query.split())
     return re.sub(r"\s+", " ", query).strip(" ?!.") or str(q or "").strip()
 
 _QUERY_STOP = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when",
@@ -2427,7 +2578,9 @@ _QUERY_STOP = {"what","is","the","a","an","of","to","in","on","for","and","or","
                "does","do","did","was","were","are","be","been","it","its","this","that","there",
                "kya","hai","hain","kaise","kyun","kyu","batao","samjhao","kaun","kab","kahan",
                "kitna","kitne","mujhe","mera","meri","tum","aap","matlab","hota","hoti","tha","thi",
-               "search","web","internet","online","latest","recent","current","today","news","explain"}
+               "search","web","internet","online","latest","recent","current","today","news","explain",
+               "don","dont","know","can","you","your","brief","briefly","simply","simple","example",
+               "examples","types","type","kinds","kind","list","available","market","please","tell"}
 def _meaningful_terms(text):
     return [w for w in re.findall(r"[a-z0-9]+", str(text or "").lower())
             if w not in _QUERY_STOP and len(w) > 2]
@@ -2448,76 +2601,227 @@ def _distinctive_terms(question, terms):
             out.add(w.lower())
     return out
 
+def _search_intent(question):
+    """Extract the searchable core of a question, generally.
+
+    Voice/chat questions arrive wrapped in framing ("so I am a college
+    student and I don't know what are X, can you explain me X in brief").
+    Sending that whole sentence to a search engine matches the framing
+    words, not the topic - so strip first-person framing, instruction
+    verbs and style words, keep the topic/entity phrase (Hinglish topic
+    words are translated by _clean_search_query first)."""
+    t = _clean_search_query(question)
+    t = re.sub(r"https?://\S+", " ", t)
+    low = t.lower()
+    core = ""
+    m = (re.search(r"\b(?:explain|describe|define|teach me|tell me about)\s+"
+                   r"(?:me\s+|about\s+)?(.+)$", low)
+         or re.search(r"\b(?:what (?:is|are|was|were)|meaning of|definition of)\s+"
+                      r"(?:me\s+|about\s+)?(.+)$", low)
+         or re.search(r"^who won\s+(.+)$", low)
+         or re.search(r"\bhow (?:does|do|is)\s+(.+?)\s+(?:work|works|made|formed)\b", low)
+         or re.search(r"\b(?:types|kinds|list) of\s+(.+)$", low)
+         or re.search(r"^(.+?)\s+(?:kya hai|kya hota hai|kya hoti hai|samjhao|batao)\b", low))
+    if m:
+        core = m.group(1)
+        if re.search(r"\b(?:types|kinds) of\b", low) and "types of" not in core:
+            core = "types of " + core
+        if low.startswith("who won") and "winner" not in core:
+            core = core + " winner"
+    else:
+        # Drop first-person / framing clauses, keep topic clauses.
+        clauses = re.split(r"\bso\b|\bbut\b|[,;]", low)
+        kept = []
+        for clause in clauses:
+            clause = clause.strip()
+            if not clause:
+                continue
+            if re.match(r"^(i am|i'm|im|my name|i live|i study|i don't|i dont|"
+                        r"i do not|i want|i need|can you|could you|please|"
+                        r"mujhe|mera|meri|main|mein)\b", clause):
+                # "i don't know what are X" still carries X after the frame
+                inner = re.search(r"\b(?:what (?:is|are)|about)\s+(.+)$", clause)
+                if inner:
+                    kept.append(inner.group(1))
+                continue
+            kept.append(clause)
+        core = " ".join(kept) if kept else low
+    core = re.sub(r"\b(in brief|briefly|in short|simply|simple words|with examples?|"
+                  r"available in (?:the )?market|in the market|please|pls|"
+                  r"step by step|detail me|detail mein)\b", " ", core)
+    core = re.sub(r"\b(can you|could you|explain me|tell me|i don't know|i dont know|"
+                  r"i do not know|don't know|dont know)\b", " ", core)
+    core = re.sub(r"\s+", " ", core).strip(" ?!.,-")
+    clauses = [c.strip() for c in re.split(r"\bso\b|\band then\b", core) if c.strip()]
+    if len(clauses) > 1 and len(set(clauses)) == 1:
+        core = clauses[0]
+    # A repeated topic phrase (asked twice in one breath) searches once.
+    words = core.split()
+    if len(words) >= 4:
+        half = len(words) // 2
+        if words[:half] == words[half:half * 2]:
+            core = " ".join(words[:half])
+    terms = _meaningful_terms(core)
+    if not terms:
+        core = " ".join(dict.fromkeys(_meaningful_terms(t)))
+    return core[:180] or t[:180]
+
+def _search_queries(question):
+    """Several rewritten queries for one question: core topic first,
+    then definition/types/recent variants. Deduplicated, bounded."""
+    core = _search_intent(question)
+    ql = str(question or "").lower()
+    variants = [core]
+    bare = re.sub(r"^types of\s+", "", core)
+    if re.search(r"\b(types|kinds|architectures|list)\b", ql):
+        variants.append(bare + " types list")
+        variants.append('"' + bare + '" types')
+    elif re.search(r"\b(explain|define|what is|what are|meaning|samjhao|kya hai)\b", ql):
+        variants.append(bare + " definition examples")
+        if len(bare.split()) >= 2:
+            variants.append('"' + bare + '"')
+    if _wants_web(ql) and re.search(r"\b(latest|recent|today|news|aaj|taaza|khabar)\b", ql):
+        variants.append(bare + " latest news")
+    out, seen = [], set()
+    for v in variants:
+        v = re.sub(r"\s+", " ", v).strip()
+        if v and v.lower() not in seen:
+            seen.add(v.lower()); out.append(v[:180])
+    return out[:4]
+
 def _web_answer(question, hinglish=False, status=None):
-    """Search + scrape top public pages, answer with citations.
-    Relevance-gated: sources that do not actually cover the question's
-    distinctive terms are rejected, so an unknown/fictional topic gets an
-    honest local fallback instead of irrelevant cited garbage.
-    Returns '' when offline/blocked/irrelevant."""
-    query = _clean_search_query(question)
-    terms = _meaningful_terms(query)
-    distinctive = _distinctive_terms(question, terms)
-    attempts = [query]
-    simple = " ".join(dict.fromkeys(terms))
-    if simple and simple.lower() != query.lower():
-        attempts.append(simple)
-    for attempt in attempts:
+    """Search + scrape, answer with citations - relevance-gated hard.
+
+    The question is rewritten to its core intent, several query variants
+    run across multiple engines, results are reranked by core-term
+    coverage, top pages are scraped, and a source is cited only when it
+    actually covers the core topic (distinctive entity present, at
+    least half the core terms covered). Irrelevant pages are rejected,
+    so an unknown/fictional topic gets an honest local fallback instead
+    of cited garbage. Returns '' when offline/blocked/irrelevant."""
+    core = _search_intent(question)
+    terms = _meaningful_terms(core)
+    distinctive = _distinctive_terms(core, terms)
+    if len(set(terms)) <= 5:
+        # Short core: every non-generic term is part of the asked entity
+        # (Bhutan in "capital of Bhutan"), so sentences about other
+        # entities on a list page are rejected, generally.
+        _generic = {"capital", "population", "price", "rate", "first", "second",
+                    "third", "news", "latest", "winner", "types", "list", "history"}
+        distinctive |= {t for t in set(terms) if t not in _generic and len(t) >= 4}
+    candidates, seen_urls = [], set()
+    for attempt in _search_queries(question):
         _emit_status(status, "searching",
                      ("Internet par search kar raha hu: " if hinglish else "Searching the web: ") + attempt,
                      query=attempt)
-        results = web_search(attempt, limit=5)
-        if not results:
-            _emit_status(status, "info",
-                         "Search se kuch nahi mila, dusra tareeka try kar raha hu..." if hinglish
-                         else "No search results yet - trying another way...")
-            continue
+        for title, url, snippet in web_search(attempt, limit=6):
+            if url.lower() in seen_urls:
+                continue
+            seen_urls.add(url.lower())
+            score = (2.0 * _term_coverage(terms, title)
+                     + 1.2 * _term_coverage(terms, snippet))
+            candidates.append((score, title, url, snippet))
+        strong = [c for c in candidates if c[0] >= 1.6]
+        if len(strong) >= 3:
+            break  # enough on-topic results; do not burn more searches
+    if not candidates:
         _emit_status(status, "info",
-                     (f"{len(results)} sources mile, sabse kaam ke pages padh raha hu..." if hinglish
-                      else f"Found {len(results)} sources - reading the most relevant pages..."),
-                     sources=[{"title": t, "url": u} for t, u, _sn in results[:5]])
-        sources, facts = [], []
-        for title, url, snippet in results[:5]:
-            if len(sources) < 3:
-                _emit_status(status, "reading",
-                             ("Padh raha hu: " if hinglish else "Reading: ")
-                             + (title[:90] or _domain_of(url)) + f" ({_domain_of(url)})",
-                             title=title, url=url)
-            page = scrape_page(url) if len(sources) < 3 else None
-            sentences = _relevant_sentences(page["blocks"], attempt, limit=2) if page else []
-            if not sentences and snippet:
-                sentences = _relevant_sentences([snippet], attempt, limit=1)
-            if not sentences:
-                continue
-            haystack = title + " " + snippet + " " + " ".join(sentences)
-            coverage = _term_coverage(terms, haystack)
-            words = set(re.findall(r"[a-z0-9]+", haystack.lower()))
-            # A relevant source covers a good share of the question, and
-            # must mention its distinctive entity when there is one.
-            if distinctive and not any(_term_present(t, words) for t in distinctive):
-                continue
-            if terms and coverage < 0.34:
-                continue
-            sources.append((title, url))
-            n = len(sources)
-            for sent in sentences[:2]:
-                if sent.lower()[:80] not in {f.lower()[:80] for f in facts}:
-                    facts.append(f"{sent} [{n}]")
-            if len(facts) >= 4:
-                break
-        if facts and sources:
-            _emit_status(status, "writing",
-                         "Sources mil gaye, citations ke saath jawab likh raha hu..." if hinglish
-                         else "Sources read - writing the answer with citations...",
-                         sources=[{"title": t, "url": u} for t, u in sources])
-            intro = ("Internet par search karke jo mila, sources ke saath:\n" if hinglish
-                     else "Here is what I found on the web, with sources:\n")
-            src_label = "Sources:" if not hinglish else "Sources (yahi pages padhe hain):"
-            src_lines = "\n".join(f"[{i}] {title} - {url}" for i, (title, url) in enumerate(sources, 1))
-            return intro + "\n".join(f"- {f}" for f in facts[:4]) + f"\n\n{src_label}\n{src_lines}"
+                     "Internet par bharosemand source nahi mila." if hinglish
+                     else "No reliable source found on the web.")
+        return ""
+    candidates.sort(key=lambda c: -c[0])
     _emit_status(status, "info",
-                 "Internet par bharosemand source nahi mila." if hinglish
-                 else "No reliable source found on the web.")
-    return ""
+                 (f"{len(candidates)} sources mile, sabse kaam ke pages padh raha hu..." if hinglish
+                  else f"Found {len(candidates)} sources - reading the most relevant pages..."),
+                 sources=[{"title": t, "url": u} for _s, t, u, _sn in candidates[:5]])
+    pages = {}
+    def _fetch(item):
+        try:
+            pages[item[2]] = scrape_page(item[2])
+        except Exception:
+            pages[item[2]] = None
+    _threads = [threading.Thread(target=_fetch, args=(c,), daemon=True)
+                for c in candidates[:7]]
+    for _th in _threads:
+        _th.start()
+    for _th in _threads:
+        _th.join(timeout=12)
+    sources, facts = [], []  # facts: (score, sentence, source_index)
+    for _score, title, url, snippet in candidates[:7]:
+        if len(sources) >= 3:
+            break
+        _emit_status(status, "reading",
+                     ("Padh raha hu: " if hinglish else "Reading: ")
+                     + (title[:90] or _domain_of(url)) + f" ({_domain_of(url)})",
+                     title=title, url=url)
+        page = pages.get(url)
+        sentences = _relevant_sentences(page["blocks"], core, limit=3) if page else []
+        if not sentences and snippet:
+            sentences = _relevant_sentences([snippet], core, limit=2)
+        if not sentences:
+            continue
+        haystack = title + " " + snippet + " " + " ".join(sentences)
+        words = set(re.findall(r"[a-z0-9]+", haystack.lower()))
+        present = {t for t in set(terms) if _term_present(t, words)}
+        coverage = len(present) / len(set(terms)) if terms else 0.0
+        if distinctive and not (distinctive & present):
+            continue  # the asked entity is not even mentioned: irrelevant
+        if len(set(terms)) >= 2 and len(present) < 2:
+            continue  # one stray common word is not coverage
+        if terms and coverage < (0.5 if len(set(terms)) <= 4 else 0.4):
+            continue
+        title_words = set(re.findall(r"[a-z0-9]+", title.lower()))
+        title_has_distinctive = bool(distinctive) and any(
+            _term_present(t, title_words) for t in distinctive)
+        kept = []
+        for sent in sentences:
+            swords = set(re.findall(r"[a-z0-9]+", sent.lower()))
+            covered = {t for t in set(terms) if _term_present(t, swords)}
+            if terms and not covered:
+                continue  # every cited sentence must touch the core topic
+            if distinctive and not (distinctive & covered) and not (
+                    title_has_distinctive and len(covered) >= 2):
+                continue  # sentence about some other entity on the page
+            bonus = 0
+            if core.lower() in sent.lower():
+                bonus += 3  # exact core phrase, e.g. "first vice president of india"
+            if re.search(r"\b(19|20)\d{2}\b", sent):
+                bonus += 1  # dated fact
+            if re.search(r"\b[A-Z][a-z]+ [A-Z][a-z]+\b", sent):
+                bonus += 1  # named person/place, answer-bearing
+            if re.search(r"\b(is|are|was|were|awarded to|won by)\b", sent.lower()):
+                bonus += 1  # direct statement, not a passing mention
+            kept.append((len(covered) + bonus, sent))
+        if not kept:
+            continue
+        sources.append((title, url))
+        idx = len(sources) - 1
+        for cov_n, sent in kept[:2]:
+            if sent.lower()[:80] not in {f[1].lower()[:80] for f in facts}:
+                facts.append((cov_n * 10 + coverage, sent, idx))
+    if not facts or not sources:
+        _emit_status(status, "info",
+                     "Internet par bharosemand source nahi mila." if hinglish
+                     else "No reliable source found on the web.")
+        return ""
+    facts.sort(key=lambda f: -f[0])
+    facts = facts[:4]
+    # Renumber citations in the order facts are shown; cite only used sources.
+    order, renumber = [], {}
+    for _sc, _sent, idx in facts:
+        if idx not in renumber:
+            renumber[idx] = len(order) + 1
+            order.append(idx)
+    _emit_status(status, "writing",
+                 "Sources mil gaye, citations ke saath jawab likh raha hu..." if hinglish
+                 else "Sources read - writing the answer with citations...",
+                 sources=[{"title": sources[i][0], "url": sources[i][1]} for i in order])
+    intro = ("Internet par search karke jo mila, sources ke saath:\n" if hinglish
+             else "Here is what I found on the web, with sources:\n")
+    src_label = "Sources:" if not hinglish else "Sources (yahi pages padhe hain):"
+    src_lines = "\n".join(f"[{renumber[i]}] {sources[i][0]} - {sources[i][1]}" for i in order)
+    body = "\n".join(f"- {sent} [{renumber[idx]}]" for _sc, sent, idx in facts)
+    return intro + body + f"\n\n{src_label}\n{src_lines}"
 
 def _scrape_answer(question, hinglish=False, status=None):
     m = re.search(r"https?://[^\s)>\]]+", str(question or ""))
@@ -2681,6 +2985,127 @@ def _ai_models_answer(q):
                 "Gemini is Google's family of large cloud AI models for search, writing, coding and multimodal tasks. "
                 "In Odin, Gemini can only help as a teacher making training data; the core answers come from the local model.")
     return None
+
+def _identity_answer(topic, q):
+    """Name/model/capability answers from the AI's own manifest
+    (project.json + config), English and Hinglish - never the small
+    model's guess. Returns None when the question is not about itself."""
+    hing = _looks_hinglish(q) or bool(re.search(
+        r"\b(tumhara|aapka|tera|kaun sa|kaun ho|naam kya|kis model|kya kar sakte)\b", q))
+    model_q = bool(re.search(
+        r"\b(which|what) model\b|\bmodel (name|kaun|kya|hai)\b|"
+        r"\b(tumhara|aapka|tera|your) (base )?model\b|\bkis model\b|"
+        r"\bkaun sa model\b|\brunning on which\b|\bbase model\b", q))
+    name_q = bool(re.search(
+        r"\b(who are you|your name|what are you|about yourself|introduce yourself|"
+        r"who (created|made) you|tumhara naam|aapka naam|naam kya hai|kaun ho tum|"
+        r"tum kaun|apna parichay|parichay do)\b", q))
+    cap_q = bool(re.search(
+        r"\b(what can you do|your features|tum kya kar sakte|aap kya kar sakte|"
+        r"kya kya kar sakte|help me)\b", q))
+    if not (model_q or name_q or cap_q):
+        return None
+    proj = load_json(HOME / "topics" / topic / "project.json", {}) if topic else {}
+    cfg = load_config()
+    model_name = proj.get("model") or cfg.get("model") or ""
+    if not model_name and cfg.get("model_path"):
+        match = next((m for m in MODELS
+                      if m["file"] == Path(str(cfg["model_path"])).name), None)
+        model_name = match["name"] if match else Path(str(cfg["model_path"])).stem
+    finetuned = bool(proj.get("finetuned")) or (
+        bool(topic) and (HOME / "topics" / topic / "adapter" / "adapter_config.json").exists())
+    name = ai_display_name(topic) if topic not in {"general", "default", ""} else "Odin"
+    if name == topic:
+        name = topic.replace("-", " ")
+    topic_text = topic.replace("-", " ")
+    if cap_q and not (model_q or name_q):
+        return (f"Main {topic_text} par sawalon ke jawab de sakta hu, concepts example ke saath "
+                "samjha sakta hu, study plan aur PYQ-style questions bana sakta hu, jawab na aaye to "
+                "web search karke sources ke saath jawab deta hu, aur bina internet ke bhi local "
+                "model se chalta hu. Voice me bhi baat kar sakte ho."
+                if hing else
+                f"I can answer questions about {topic_text}, explain concepts with examples, make "
+                "study plans and PYQ-style questions, search the web and cite sources when I do not "
+                "know something, and keep working offline from my local model. You can also talk "
+                "to me by voice.")
+    if model_q:
+        if not model_name:
+            return ("Mera base model abhi manifest me recorded nahi hai - main Odin ka local AI hu, "
+                    "aur model select hote hi yahi naam yahan dikhega. Menu option 4 (My AIs) me "
+                    "model ki detail milti hai."
+                    if hing else
+                    "My base model is not recorded in my manifest yet - I am a local Odin AI, and "
+                    "once a model is selected its name will show here. Menu option 4 (My AIs) "
+                    "shows the model details.")
+        ft = ("fine-tuned adapter ke saath" if finetuned else
+              "base model + RAG ke saath, fine-tune abhi nahi hua")
+        return (f"Mera model {model_name} hai - ye is PC par locally chalta hai, {ft}. "
+                f"Main {name} hu, {topic_text} par specialized, aur jawab ke liye koi API key "
+                "nahi chahiye."
+                if hing else
+                f"My model is {model_name}, running locally on this PC "
+                f"({'with a fine-tuned adapter' if finetuned else 'base model + RAG, not fine-tuned yet'}). "
+                f"I am {name}, specialized on {topic_text}, and no API key is needed for me to answer.")
+    return (f"Mera naam {name} hai. Main Odin se bana tumhara apna local AI hu, is PC par chalta hu, "
+            f"aur {topic_text} par specialized hu. Bina internet ke bhi jawab de sakta hu, aur jawab "
+            "na aaye to web search karke sources bhi deta hu."
+            if hing else
+            f"My name is {name}. I am your own AI, built with Odin and running locally on this PC, "
+            f"specialized on {topic_text}. No API key is needed for me to answer; my knowledge "
+            "comes from my local model and the documents trained into me, and when I do not know "
+            "something I search the web and cite sources.")
+
+def _concept_answer(q):
+    """Common concepts answered locally from built-in knowledge, generally:
+    plural/stem-insensitive phrase matching over GENERAL_KNOWLEDGE, and
+    multi-concept questions ("data structures and algorithms") combine the
+    matching concept explanations instead of falling to RAG/web noise."""
+    if re.search(r"\b(write|likho|code|program|function|implement)\b", q):
+        return None
+    intent = bool(re.search(
+        r"\b(explain|define|what is|what are|meaning|types|kinds|brief|samjhao|"
+        r"kya hai|kya hota|kya hoti|batao|difference|fark|vs)\b", q)) or len(q.split()) <= 5
+    if not intent:
+        return None
+    def norm(text):
+        words = []
+        for w in re.findall(r"[a-z0-9]+", str(text).lower()):
+            if len(w) > 4 and w.endswith("ies"):
+                w = w[:-3] + "y"
+            elif len(w) > 5 and w.endswith(("sses", "xes", "zes", "ches", "shes")):
+                w = w[:-2]
+            elif len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+                w = w[:-1]
+            words.append(w)
+        return " ".join(words)
+    nq = " " + norm(q) + " "
+    matches = []  # (position, key_length, answer)
+    for keys, answer in GENERAL_KNOWLEDGE:
+        best = None
+        for key in keys:
+            nk = norm(key)
+            if len(nk) < 3:
+                continue
+            pos = nq.find(" " + nk + " ")
+            if pos >= 0 and (best is None or len(nk) > best[1]):
+                best = (pos, len(nk))
+        if best:
+            matches.append((best[0], best[1], answer))
+    if not matches:
+        return None
+    # Longest keys win overlaps; keep question order for combined answers.
+    matches.sort(key=lambda m: -m[1])
+    picked = []
+    for pos, klen, answer in matches:
+        if any(abs(pos - p) < max(klen, kl) and answer == a for p, kl, a in picked):
+            continue
+        if answer in {a for _p, _k, a in picked}:
+            continue
+        picked.append((pos, klen, answer))
+        if len(picked) >= 3:
+            break
+    picked.sort(key=lambda m: m[0])
+    return "\n\n".join(a for _p, _k, a in picked)
 
 # --- QnA log file on the user's PC -------------------------------------------
 # Every share/API question and answer is appended to ~/.odin/logs/qna.log,
@@ -3938,6 +4363,9 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     _models = _ai_models_answer(q)
     if _models:
         return _models
+    _identity = _identity_answer(topic, q)
+    if _identity:
+        return _identity
     if _web_enabled(web) and re.search(r"https?://", question):
         return _scrape_answer(question, hinglish=_looks_hinglish(q), status=status)
     if web is True or (_web_enabled(web) and _wants_web(q)):
@@ -3971,17 +4399,13 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     _gen = _general_answer(q)
     if _gen:
         return _gen
+    _concept = _concept_answer(q)
+    if _concept:
+        return _concept
     if q in {"bye", "goodbye", "see you"}:
         return "Bye! Your AI stays on this PC, ready whenever you are."
     if q in {"thanks", "thank you", "thankyou", "great", "nice", "good", "ok", "okay"}:
         return "Anytime. Ask me another question whenever you are ready."
-    if any(p in q for p in ("who are you", "your name", "what are you", "about yourself", "who created you", "who made you", "introduce yourself")):
-        _nm = ai_display_name(topic) if topic not in {"general","default",""} else "Odin"
-        if _nm == topic: _nm = topic.replace("-", " ")
-        return (f"My name is {_nm}. I am your own AI, built with Odin and running locally on this PC. "
-                "No API key is needed for me to answer; my knowledge comes from my local model and the documents trained into me.")
-    if any(p in q for p in ("what can you do", "help me", "your features")):
-        return f"I can answer questions about {topic}, explain concepts with examples, search the web and scrape public pages with cited sources for recent facts, and still work offline when there is no internet. Add documents with: odin rag add <file>, or connect me to your app with: odin serve."
     if fast and (topic, q) in _ASK_CACHE and _answer_confidence(_ASK_CACHE[(topic, q)], q) >= 0.55:
         return _ASK_CACHE[(topic, q)]
     m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:%|percent)\s+of\s+([0-9]+(?:\.[0-9]+)?)", q)
@@ -4097,9 +4521,9 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
             # fall through to one-shot llama below with fast flags
         prompt = _core_prompt(topic, question, context, history, voice=voice, brief=brief)
         _ctx = "1536" if fast else "4096"
-        _tries = ([["-c", _ctx, "--temp", "0.5", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.5"]]
+        _tries = ([["-c", _ctx, "--temp", "0.5", "--log-disable", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.5"]]
                   if fast else
-                  [["-c", _ctx, "--temp", "0.7", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.7"], []])
+                  [["-c", _ctx, "--temp", "0.7", "--log-disable", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.7"], []])
         _reason = ""
         for _attempt in range(2):  # second pass = corrective retry
             if _attempt:
@@ -4123,8 +4547,13 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
                             return text
                         _reason = "said it does not know"
                         break
-                    if out.stderr and extra == []:
-                        print(f"\033[38;5;214mLocal model note: {out.stderr.strip()[-300:]}\033[0m")
+                    if out.stderr and extra == [] and os.environ.get("ODIN_DEBUG"):
+                        # Perf/log noise stays hidden unless debugging.
+                        note = "\n".join(
+                            line for line in out.stderr.splitlines()
+                            if not re.search(r"common_perf_print|llama_|ggml_|print_info", line))
+                        if note.strip():
+                            print(f"\033[38;5;214mLocal model note: {note.strip()[-300:]}\033[0m")
                 except Exception:
                     pass
             if not _reason:
@@ -6202,7 +6631,10 @@ def cmd_run(args):
     model = next((m for m in MODELS if m["key"] == choice), rec)
     topic = ask_input("What topic should your AI know? (e.g. physics, my-notes): ").strip().lower().replace(" ", "-") or "general"
     ensure_llama()
-    path = download(model)
+    try:
+        model, path = download_or_fallback(model)
+    except ModelDownloadError as e:
+        print(f"\n{e}"); return
     cfg = {"model": model["name"], "model_path": str(path), "topic": topic, "system": info}
     save_config(cfg)
     (HOME / "topics" / topic).mkdir(parents=True, exist_ok=True)
@@ -8442,6 +8874,12 @@ def cmd_benchmark(args):
         ("Give me a revision timetable for semester 3 DSA 7 days", ("dsa", "dynamic programming")),
         ("mujhe kal exam hai Class 10 Social Science revise karna hai plan do", ("social science", "nationalism")),
         ("What is RAG and how does Odin retrieval work?", ("bm25", "semantic", "reranking", "multi-hop")),
+        ("so I am a college student and I don't know what are data structures and algorithms so can you explain me data structures and algorithms in brief", ("data structure", "algorithm", "step-by-step")),
+        ("so what are the types of Rag available in market", ("naive rag", "graphrag", "agentic rag")),
+        ("Tumhara model kaun sa hai", ("model",)),
+        ("which model are you running on", ("model",)),
+        ("explain recursion and binary search in brief", ("recursion", "binary search")),
+        ("operating system kya hai samjhao", ("operating system",)),
     ]
     results = []
     for q, keys in tests:
@@ -8576,53 +9014,101 @@ def chunk_plan(model_name=None):
         return {"chunks": 110, "examples": 90, "words": "260-380", "dataset": 280, "label": "big model"}
     return {"chunks": 140, "examples": 110, "words": "300-450", "dataset": 330, "label": "biggest model"}
 
-def _web_search(query, limit=4, timeout=25):
-    """Free web search, no API key: DuckDuckGo first, Brave as fallback.
-    Returns [(title, url, snippet)] for articles, official and government
-    pages. Any engine being blocked just yields fewer sources, never a crash."""
+def _engine_ddg(query, limit, timeout):
     out = []
-    try:
-        url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
-        req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 Odin/1.0"})
-        page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
-        for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
-            href = html.unescape(m.group(1))
-            title = re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
-            real = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
-            snippet_m = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', page[m.end():m.end() + 2000], re.S)
-            snippet = re.sub(r"<[^>]+>", "", html.unescape(snippet_m.group(1))).strip() if snippet_m else ""
-            if title and real.startswith("http"):
-                out.append((title, real, snippet))
-            if len(out) >= limit:
-                return out
-    except Exception:
-        pass
-    if out:
-        return out
-    try:
-        time.sleep(1)  # be polite; search engines rate-limit bursts
-        url = "https://search.brave.com/search?q=" + urllib.parse.quote(query)
-        req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Odin/1.0"})
-        page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
-        seen = set()
-        for m in re.finditer(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', page, re.S):
-            href, title = html.unescape(m.group(1)), re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
-            host = urllib.parse.urlparse(href).netloc.lower()
-            if (not title or len(title) < 15 or host in seen
-                    or any(x in host for x in ("brave.com", "duckduckgo", "bing.com", "google."))):
-                continue
-            seen.add(host)
-            tail = html.unescape(re.sub(r"(?is)<(script|style|svg)[^>]*>.*?</\1>", " ", page[m.end():m.end() + 2500]))
-            tail = re.sub(r"<[^>]+>", " ", tail)
-            snippet = re.sub(r"\s+", " ", tail).strip()[:400]
-            if re.search(r"xmlns|class=|src=|viewBox", snippet):
-                snippet = ""
-            out.append((title[:160], href, snippet))
-            if len(out) >= limit:
-                break
-    except Exception:
-        pass
+    url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
+    req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 Odin/1.0"})
+    page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
+    for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
+        href = html.unescape(m.group(1))
+        title = re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
+        real = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
+        snippet_m = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', page[m.end():m.end() + 2000], re.S)
+        snippet = re.sub(r"<[^>]+>", "", html.unescape(snippet_m.group(1))).strip() if snippet_m else ""
+        if title and real.startswith("http"):
+            out.append((title, real, snippet))
+        if len(out) >= limit:
+            break
     return out
+
+def _engine_brave(query, limit, timeout):
+    out = []
+    url = "https://search.brave.com/search?q=" + urllib.parse.quote(query)
+    req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Odin/1.0"})
+    page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
+    seen = set()
+    for m in re.finditer(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', page, re.S):
+        href, title = html.unescape(m.group(1)), re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
+        host = urllib.parse.urlparse(href).netloc.lower()
+        if (not title or len(title) < 15 or host in seen
+                or any(x in host for x in ("brave.com", "duckduckgo", "bing.com", "google."))):
+            continue
+        seen.add(host)
+        tail = html.unescape(re.sub(r"(?is)<(script|style|svg)[^>]*>.*?</\1>", " ", page[m.end():m.end() + 2500]))
+        tail = re.sub(r"<[^>]+>", " ", tail)
+        snippet = re.sub(r"\s+", " ", tail).strip()[:400]
+        if re.search(r"xmlns|class=|src=|viewBox", snippet):
+            snippet = ""
+        out.append((title[:160], href, snippet))
+        if len(out) >= limit:
+            break
+    return out
+
+def _engine_bing(query, limit, timeout):
+    out = []
+    url = "https://www.bing.com/search?q=" + urllib.parse.quote(query)
+    req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Odin/1.0"})
+    page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
+    for m in re.finditer(r'<li class="b_algo".*?<h2[^>]*><a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
+        href = html.unescape(m.group(1))
+        title = re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
+        tail = page[m.end():m.end() + 2500]
+        snippet_m = re.search(r"<p[^>]*>(.*?)</p>", tail, re.S)
+        snippet = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ",
+                       html.unescape(snippet_m.group(1)))).strip() if snippet_m else ""
+        if title and href.startswith("http") and "bing.com" not in href:
+            out.append((title, href, snippet[:400]))
+        if len(out) >= limit:
+            break
+    return out
+
+def _web_search(query, limit=4, timeout=25):
+    """Free web search, no API key: DuckDuckGo + Brave + Bing run in
+    parallel, results merged, deduplicated and reranked by query-term
+    coverage (official/government/education domains boosted). Any engine
+    being blocked just yields fewer sources, never a crash."""
+    engines = (_engine_ddg, _engine_brave, _engine_bing)
+    per_engine = max(limit, 6)
+    results, lock = [], threading.Lock()
+    def run(engine):
+        try:
+            found = engine(query, per_engine, min(timeout, 8))
+        except Exception:
+            found = []
+        with lock:
+            results.extend(found)
+    threads = [threading.Thread(target=run, args=(e,), daemon=True) for e in engines]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(timeout=min(timeout, 10))
+    terms = _meaningful_terms(query)
+    merged, seen = [], set()
+    for rank, (title, url, snippet) in enumerate(results):
+        key = url.lower().rstrip("/")
+        if key in seen or not title or not url.startswith("http"):
+            continue
+        seen.add(key)
+        host = _domain_of(url).lower()
+        quality = 0.35 if host.endswith((".gov", ".gov.in", ".edu", ".ac.in")) else \
+            0.25 if "wikipedia.org" in host else 0.1 if host.endswith(".org") else \
+            -0.6 if any(x in host for x in ("youtube.", "facebook.", "instagram.", "x.com", "twitter.")) else 0.0
+        score = (2.0 * _term_coverage(terms, title)
+                 + 1.2 * _term_coverage(terms, snippet) + quality
+                 - 0.01 * (rank % per_engine))
+        merged.append((score, title, url, snippet))
+    merged.sort(key=lambda item: -item[0])
+    return [(t, u, sn) for _sc, t, u, sn in merged[:limit + 4]]
 
 def _is_exam_topic(topic):
     t = str(topic or "").lower()
@@ -9533,7 +10019,13 @@ def menu_train():
         try: result["v"] = auto_build(topic, ai_name=ai_name, model_name=model["name"])
         except Exception as e: print(f"Automated training fallback: {e}"); result["v"] = auto_build_fallback(topic, ai_name=ai_name, model_name=model["name"])
     th = Thread(target=build_bg, daemon=True); th.start()
-    path = spinner(f"Downloading {model['name']}", lambda: download(model))
+    try:
+        model, path = download_or_fallback(model)
+    except ModelDownloadError as e:
+        th.join()
+        print(f"\n{e}")
+        print("Your topic knowledge is saved - run Make your own AI again when your internet is back.")
+        return
     th.join()
     n_chunks, n_rows = result.get("v", (0, 0))
     save_config({"model": model["name"], "model_path": str(path), "topic": topic, "ai_name": ai_name, "system": info})
@@ -11705,7 +12197,7 @@ def cmd_force(auto=False):
     check(f"Topic folder ({topic})", (HOME / "topics" / topic).exists(), lambda: (HOME / "topics" / topic).mkdir(parents=True, exist_ok=True))
     mp = cfg.get("model_path", "")
     def fix_model():
-        m = recommend(system_info()); path = download(m)
+        m = recommend(system_info()); m, path = download_or_fallback(m)
         c = load_config(); c.update({"model": m["name"], "model_path": str(path)}); save_config(c)
     check("Model file present", bool(mp) and Path(mp).exists() and Path(mp).stat().st_size > 10_000_000, fix_model if auto else None)
     check("RAG index present", rag_file(topic).exists(), lambda: auto_build(topic))
