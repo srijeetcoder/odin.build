@@ -166,15 +166,20 @@ explain X in brief" searches for X, not for the framing words - then
 several query variants run, results are reranked by core-term coverage
 (official/government/education sources boosted, video/social pages
 demoted), pages are scraped in parallel, and every cited sentence must
-actually cover the asked entity. Common concepts (data structures,
-algorithms, operating systems, RAG types...) and identity questions
-("tumhara model kaun sa hai" - answered from the AI's own manifest)
-are answered locally first, with no search at all.
-If Odin does not know an answer - the local model refuses, hedges,
-answers generically, or barely covers the question (a general
-confidence check, not per-question patches) - it automatically
-searches the web, scrapes public pages and answers cleanly
-before refusing (sources only when toggled on). Sources that do not actually cover the question are
+actually cover the asked entity. Answer quality is model-first for open questions: the local model
+(with RAG context) answers first, and deterministic built-in answers
+lead only for exact/structured tasks (computation, conversion, code,
+writing deliverables, plans/lists, identity from the AI's own manifest).
+Every answer passes a general relevance + quality gate - it must cover
+every named entity and every concept in a multi-concept question, give
+the requested aspect (the actual equation, mechanism steps, comparison,
+value with units), be substantive rather than a title fragment, and
+never repeat the previous answer. A partial canned/RAG answer to a
+complex question never overrides the model/web; it is only a fallback.
+If the model answer fails the gate, Odin retries once with a corrective
+prompt naming what was missed, then automatically searches the web,
+scrapes public pages and answers cleanly before refusing (sources only
+when toggled on). Sources that do not actually cover the question are
 rejected, so unknown or fictional topics get an honest "I searched
 and found no reliable source" instead of irrelevant cited text.
 Creative and personal requests are never sent to a search engine. Safety: only public http/https pages - localhost, LAN/private IPs

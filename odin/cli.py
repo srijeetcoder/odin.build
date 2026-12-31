@@ -2658,7 +2658,8 @@ def _relevant_sentences(blocks, query, limit=3):
             if re.search(r"(?i)\[\[|\]\]|\{\{|\"wt\":|youtube|terms privacy|bookies|odds for|"
                          r"subscribe|sign in to|cookie|advertisement|all rights reserved|"
                          r"retrieved from|categories:|references|calculator|remember .* by the rule|"
-                         r"related reading|further reading|see also", sent):
+                         r"related reading|further reading|see also|learn how and when|"
+                         r"mirror setup|fundament of", sent):
                 continue  # boilerplate / wiki-JSON / betting junk, never a fact
             if not re.search(r"[.!?;]$", sent) and not _is_real_equation(sent):
                 continue  # truncated fragment, not a complete fact
@@ -3075,9 +3076,9 @@ def _web_answer(question, hinglish=False, status=None, show_sources=None):
             new = {t for t in _core_terms if t not in _covered_terms
                    and any(_term_present(syn, words)
                            for syn in _TERM_SYNONYMS.get(t, (t,)))}
-            eq = 6 if ("equation" in _question_aspects(question)
+            eq = 12 if ("equation" in _question_aspects(question)
                        and _is_real_equation(f[1])) else 0
-            diversity = 8 if f[2] not in {x[2] for x in _picked} else 0
+            diversity = 4 if f[2] not in {x[2] for x in _picked} else 0
             return (len(new) * 10 + eq + diversity, f[0])
         _best = max(_pool, key=_gain)
         _words_so_far = sum(len(f[1].split()) for f in _picked)
@@ -3287,6 +3288,9 @@ def _is_complex_question(question, q=None):
         return True
     if len(terms) >= 3 and re.search(r"\b(and|aur|vs|versus|in|between)\b", ql):
         return True
+    if len(terms) >= 3 and _is_factual_question(ql) and re.search(
+            r"\b(explain|define|what|how|why|samjhao)\b", ql):
+        return True
     if _distinctive_terms(question, terms) and len(terms) >= 2 and _is_factual_question(ql):
         return True
     return False
@@ -3389,7 +3393,8 @@ def _best_fallback(candidates, question, q, history=None):
 def _clean_equation_text(text):
     t = str(text or "")
     t = re.sub(r"\\frac\{([^{}]+)\}\{([^{}]+)\}", r"(\1)/(\2)", t)
-    t = re.sub(r"\\(?:small|displaystyle|text|mathrm|mathbf)\b", " ", t)
+    t = re.sub(r"\\(?:small|displaystyle|text|mathrm|mathbf|begin\{array\}\{l\}|end\{array\})\b", " ", t)
+    t = t.replace("\\(", " ").replace("\\)", " ")
     t = t.replace("\\Delta", "Δ").replace("\\gamma", "γ").replace("\\sqrt", "√")
     t = re.sub(r"\s+", " ", t).strip()
     return t
@@ -3402,10 +3407,10 @@ def _answer_quality(text, question, q=None):
     ql = str(q if q is not None else question or "").lower()
     if not t:
         return False, "empty answer", 0.0
+    rel, missing, aspects_ok = _answer_relevance(t, question, ql)
     ok, reason = _validate_answer(t, ql)
     if not ok:
-        return False, reason, 0.0
-    rel, missing, aspects_ok = _answer_relevance(t, question, ql)
+        return False, reason, rel
     if _is_complex_question(question, ql):
         if missing:
             return False, "missed part of the question: " + ", ".join(missing), rel
@@ -5047,9 +5052,12 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     _canned = [c for c in (_complex_answer(q), _hinglish_answer(topic, q),
                            _general_answer(q), _concept_answer(q)) if c]
     _canned_fallback = _best_fallback(_canned, question, q, history)
-    if _canned_fallback and _answer_quality(_canned_fallback, question, q)[0] and (
-            _is_exact_task(question, q, _canned_fallback)
-            or (not _model_available() and not _is_complex_question(question, q))):
+    if _canned_fallback and (
+            (_is_exact_task(question, q, _canned_fallback)
+             and not _REFUSAL_RE.search(_canned_fallback)
+             and bool(re.search(r"\d|def |function|class |select |git |day \d|din \d", _canned_fallback.lower())))
+            or (_answer_quality(_canned_fallback, question, q)[0]
+                and not _model_available() and not _is_complex_question(question, q))):
         return _canned_fallback
     if q in {"bye", "goodbye", "see you"}:
         return "Bye! Your AI stays on this PC, ready whenever you are."
