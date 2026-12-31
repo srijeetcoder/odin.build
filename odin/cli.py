@@ -239,7 +239,7 @@ def teacher(prompt):
             models = ["gemini-flash-latest"]
         for model_name in models[:3]:
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
-                data=json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"thinkingConfig": {"thinkingBudget": 0}, "maxOutputTokens": 8192}}).encode(),
+                data=json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"thinkingConfig": {"thinkingBudget": 0}, "maxOutputTokens": 16384}}).encode(),
                 headers={"content-type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
             try:
                 d = json.load(urllib.request.urlopen(req, timeout=90))
@@ -262,7 +262,7 @@ def teacher(prompt):
             pass
         for model_name in models[:4]:
             req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
-                data=json.dumps({"model": model_name, "messages": [{"role": "user", "content": prompt}]}).encode(), headers=headers)
+                data=json.dumps({"model": model_name, "messages": [{"role": "user", "content": prompt}], "max_tokens": 8192}).encode(), headers=headers)
             try:
                 d = json.load(urllib.request.urlopen(req, timeout=90))
                 return d["choices"][0]["message"]["content"]
@@ -4200,6 +4200,162 @@ def wiki_topic(topic):
     except Exception:
         return ""
 
+def _model_billions(model_name):
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*B\b", str(model_name or ""), re.I)
+    return float(m.group(1)) if m else 1.0
+
+def chunk_plan(model_name=None):
+    """Knowledge size scales with the selected model: small models get fewer,
+    tighter chunks (fast retrieval on weak laptops); bigger models get more,
+    deeper chunks and more examples because they can use them."""
+    b = _model_billions(model_name)
+    if b <= 0.8:
+        return {"chunks": 60, "examples": 50, "words": "180-260", "dataset": 180, "label": "small model"}
+    if b <= 1.2:
+        return {"chunks": 75, "examples": 60, "words": "200-300", "dataset": 210, "label": "small model"}
+    if b <= 2.0:
+        return {"chunks": 90, "examples": 75, "words": "230-340", "dataset": 240, "label": "medium model"}
+    if b <= 4.5:
+        return {"chunks": 110, "examples": 90, "words": "260-380", "dataset": 280, "label": "big model"}
+    return {"chunks": 140, "examples": 110, "words": "300-450", "dataset": 330, "label": "biggest model"}
+
+def _web_search(query, limit=4):
+    """Free web search, no API key: DuckDuckGo first, Brave as fallback.
+    Returns [(title, url, snippet)] for articles, official and government
+    pages. Any engine being blocked just yields fewer sources, never a crash."""
+    out = []
+    try:
+        url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
+        req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 Odin/1.0"})
+        page = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "ignore")
+        for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
+            href = html.unescape(m.group(1))
+            title = re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
+            real = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
+            snippet_m = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', page[m.end():m.end() + 2000], re.S)
+            snippet = re.sub(r"<[^>]+>", "", html.unescape(snippet_m.group(1))).strip() if snippet_m else ""
+            if title and real.startswith("http"):
+                out.append((title, real, snippet))
+            if len(out) >= limit:
+                return out
+    except Exception:
+        pass
+    if out:
+        return out
+    try:
+        time.sleep(1)  # be polite; search engines rate-limit bursts
+        url = "https://search.brave.com/search?q=" + urllib.parse.quote(query)
+        req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Odin/1.0"})
+        page = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "ignore")
+        seen = set()
+        for m in re.finditer(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', page, re.S):
+            href, title = html.unescape(m.group(1)), re.sub(r"<[^>]+>", "", html.unescape(m.group(2))).strip()
+            host = urllib.parse.urlparse(href).netloc.lower()
+            if (not title or len(title) < 15 or host in seen
+                    or any(x in host for x in ("brave.com", "duckduckgo", "bing.com", "google."))):
+                continue
+            seen.add(host)
+            tail = re.sub(r"<[^>]+>", " ", html.unescape(page[m.end():m.end() + 900]))
+            snippet = re.sub(r"\s+", " ", tail).strip()[:400]
+            out.append((title[:160], href, snippet))
+            if len(out) >= limit:
+                break
+    except Exception:
+        pass
+    return out
+
+def _is_exam_topic(topic):
+    t = str(topic or "").lower()
+    return any(w in t for w in ("pyq", "board", "exam", "syllabus", "class-", "class ",
+                                "cbse", "icse", "jee", "neet", "upsc", "education", "study"))
+
+def research_topic(topic, max_sources=12):
+    """Free internet research for ANY topic, no API limit used:
+    Wikipedia + web articles + official/government websites + recent data.
+    Syllabus/previous-year patterns are researched too, but only as one
+    angle among many - a topic like urban development gets ministry,
+    government-scheme and latest-data sources, not just exam material.
+    Returns (research_text, source_labels)."""
+    base = topic.replace("-", " ")
+    year = time.strftime("%Y")
+    queries = [base, f"{base} official website", f"{base} government ministry scheme",
+               f"{base} latest data {year}", f"{base} research article",
+               f"{base} syllabus previous year questions"]
+    titles, seen = [], set()
+    for q in queries[:4]:
+        try:
+            url = ("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json"
+                   f"&srlimit=3&srsearch={urllib.parse.quote(q)}")
+            req = urllib.request.Request(url, headers={"user-agent": "OdinCLI/1.0"})
+            d = json.load(urllib.request.urlopen(req, timeout=20))
+            for hit in d.get("query", {}).get("search", []):
+                t = hit.get("title", "")
+                if t and t.lower() not in seen:
+                    seen.add(t.lower()); titles.append(t)
+        except Exception:
+            continue
+    texts, labels = [], []
+    for t in titles[:6]:
+        try:
+            req = urllib.request.Request(
+                f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(t.replace(' ', '_'))}",
+                headers={"user-agent": "OdinCLI/1.0"})
+            d = json.load(urllib.request.urlopen(req, timeout=20))
+            extract = (d.get("extract") or "").strip()
+            if len(extract) > 200:
+                texts.append(f"[Wikipedia: {t}] {extract}")
+                labels.append(f"Wikipedia: {t}")
+        except Exception:
+            continue
+    # Articles, official/government sites and recent data from the open web.
+    for q in queries[1:]:
+        for title, url, snippet in _web_search(q, limit=3):
+            if url.lower() in seen or len(labels) >= max_sources:
+                continue
+            seen.add(url.lower())
+            kind = ("government/official" if re.search(r"\.(gov|nic|gov\.in|org)(/|$)", url)
+                    else "recent" if year in (title + snippet) else "article")
+            texts.append(f"[{kind}: {title} - {url}] {snippet}")
+            labels.append(f"{title} ({url})")
+    if not texts:
+        one = wiki_topic(topic)
+        if one:
+            texts = [one]; labels = [f"Wikipedia: {base}"]
+    return "\n\n".join(texts), labels[:max_sources]
+
+def _parse_knowledge_chunks(text):
+    out = []
+    for part in re.split(r"CHUNK:\s*", str(text or "")):
+        part = part.strip()
+        part = re.split(r"\nPART\s*2\b", part)[0].strip()
+        if len(part) > 200 and not part.upper().startswith("PART"):
+            out.append(part[:2600])
+    return out
+
+def _parse_qa_pairs(text):
+    rows = []
+    for block in re.split(r"\nQ:\s*", str(text or "")):
+        m = re.match(r"(.+?)\nA:\s*(.+)", block.strip(), re.S)
+        if m:
+            rows.append({"prompt": m.group(1).strip()[:400],
+                         "response": m.group(2).strip()[:1600]})
+    return rows
+
+def _dedupe_chunks(chunk_texts):
+    out, seen = [], []
+    for c in chunk_texts:
+        words = set(re.findall(r"[a-z0-9]+", c.lower()))
+        if len(words) < 25:
+            continue
+        dup = False
+        for prev in seen:
+            union = words | prev
+            if union and len(words & prev) / len(union) > 0.85:
+                dup = True; break
+        if not dup:
+            seen.append(words); out.append(c)
+    return out
+
 # --- Built-in training pipeline (every AI Odin makes) -----------------------
 # The answer-quality fixes are not runtime patches any more: they are baked
 # into how every AI is created and fine-tuned. One pipeline builds the
@@ -4704,12 +4860,14 @@ def prepare_finetune_dataset(topic, limit, progress=True):
     refresh knowledge, build the quality dataset, score the AI before
     training, and leave merge guidance ready for the adapter."""
     total = 4
-    ui_step(1, total, "Refreshing topic knowledge (chunks + RAG)...")
+    ui_step(1, total, "Refreshing topic knowledge (research + big chunks + RAG)...")
+    _proj = load_json(HOME / "topics" / topic / "project.json", {})
+    _model = _proj.get("model") or load_config().get("model")
     try:
-        auto_build(topic)
+        auto_build(topic, model_name=_model)
     except Exception as e:
         ui_warn(f"Knowledge refresh fell back ({str(e)[:100]}); continuing with saved data.")
-        auto_build_fallback(topic)
+        auto_build_fallback(topic, model_name=_model)
     folder = HOME / "topics" / topic
     chunk_texts = []
     if rag_file(topic).exists():
@@ -4744,67 +4902,155 @@ def prepare_finetune_dataset(topic, limit, progress=True):
     return train_rows + eval_rows, stats
 
 
-def auto_build(topic, ai_name=None):
-    """Clay is the pretrained base model. Gemini/Groq in ONE call fetches relevant
-    knowledge chunks + training Q&A, internet scrape adds more, RAG feeds the AI."""
-    def work():
-        # 1) internet scrape, no API limit used
-        scraped = wiki_topic(topic) or ""
-        # 2) ONE teacher call: lots of chunks + training data, limit-friendly
-        big = teacher(
-            f"You are training a small local AI on the topic '{topic}'. In ONE response give:\n"
-            "PART 1: 25 short factual knowledge chunks, each starting with 'CHUNK:' covering overview, "
-            "key concepts, examples, formulas/facts, common mistakes, exam-style points.\n"
-            "PART 2: 50 training pairs, each 'Q: ...' then 'A: ...' with clear answers.\n"
-            f"Use this scraped context if useful:\n{scraped[:3000]}")
-        chunk_texts, rows = [], []
-        if big:
-            for part in re.split(r"CHUNK:\s*", big):
-                part = part.strip()
-                if len(part) > 40 and not part.startswith("PART"):
-                    chunk_texts.append(part[:1200])
-            for block in re.split(r"\nQ:\s*", big):
-                m = re.match(r"(.+?)\nA:\s*(.+)", block, re.S)
-                if m: rows.append({"prompt": m.group(1).strip()[:300], "response": m.group(2).strip()[:1000]})
-        if scraped:
-            chunk_texts += chunks(scraped)
-        if not chunk_texts:
-            chunk_texts = [f"{topic}: add documents with odin rag add, or give a Gemini/Groq key for automatic training."]
-        folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
-        (folder / "knowledge.md").write_text("\n\n".join(chunk_texts), encoding="utf-8")
-        data = {"topic": topic, "chunks": [{"source": "auto-training", "text": c} for c in chunk_texts]}
-        rag_file(topic).write_text(json.dumps(data))
-        # Bake the behaviour curriculum + quality gate into every new AI.
-        # No extra teacher batches here (one call already used); fine-tuning
-        # expands the same dataset to its full size later.
-        train_rows, eval_rows, stats = build_training_dataset(
-            topic, limit=160, chunk_texts=chunk_texts, teacher_rows=rows,
-            use_teacher=False, ai_name=ai_name, progress=False)
-        _write_training_dataset(topic, train_rows, eval_rows, stats)
-        proj = load_json(folder / "project.json", {})
-        proj.update({"topic": topic, "chunks": len(chunk_texts)})
-        if ai_name: proj["name"] = ai_name
-        (folder / "project.json").write_text(json.dumps(proj, indent=2), encoding="utf-8")
-        ui_ok(f"Training data ready: {stats['unique_examples']} unique examples "
-              f"({stats['train_examples']} train + {stats['eval_examples']} held-out eval), "
-              f"{stats['duplicates_removed']} duplicates and "
-              f"{sum(stats['rejected'].values())} garbage examples removed.")
-        return len(chunk_texts), stats["unique_examples"]
-    ui_info(f"Automated training '{topic}': knowledge chunks + quality dataset + RAG...")
-    return work()
-
-def auto_build_fallback(topic, ai_name=None):
+def auto_build(topic, ai_name=None, model_name=None):
+    """Clay is the pretrained base model. The teacher (Gemini/Groq) researches
+    the topic properly - syllabus, concepts, previous-year/exam patterns -
+    and writes many BIG knowledge chunks plus quality training examples in
+    batches. Quality over speed: generation may take up to 15 minutes, with
+    progress shown. Chunk/example targets scale with the selected model
+    (small model = fewer, tighter chunks; big model = more, deeper chunks).
+    PYQ material is always fresh PYQ-STYLED questions modelled on previous-
+    year patterns, never copied previous-year questions."""
+    plan = chunk_plan(model_name)
+    started = time.time()
+    deadline = started + 15 * 60  # quality budget: up to 15 minutes
+    ui_info(f"Automated training '{topic}': researching articles, official/"
+            f"government sites and recent data, then writing ~{plan['chunks']} big knowledge chunks and "
+            f"~{plan['examples']} quality examples for your {plan['label']} "
+            f"({model_name or 'default model'}). This can take a few minutes "
+            "(up to 15) - quality first, progress below.")
+    scraped, sources = research_topic(topic)
+    if sources:
+        ui_info(f"Internet research done: {len(sources)} source(s) - {', '.join(sources[:4])}")
+    if _is_exam_topic(topic):
+        angles = [
+            "syllabus map: every unit/chapter of the topic, what each covers, weightage and order to study",
+            "core concepts and definitions, each with a worked example",
+            "formulas, facts, diagrams-in-words and step-by-step methods",
+            "real-life applications and everyday examples for every major idea",
+            "common mistakes, misconceptions and tricky points students lose marks on",
+            "previous-year pattern analysis: which topics repeat in board/exam PYQs, marks and difficulty, "
+            "plus FRESH PYQ-styled practice questions modelled on that pattern (never copy a real PYQ)",
+            "answer writing: marking scheme points, how to structure 2/3/5-mark answers, keywords examiners look for",
+            "revision system: routines, last-day revision, formula sheets and judge/examiner favourite questions",
+            "advanced and edge cases, comparisons (X vs Y) and why/how reasoning",
+            "mixed practice: case-based questions, MCQs with distractors explained, assertion-reason style",
+        ]
+    else:
+        angles = [
+            "overview and history: what it is, how it started, how it reached today",
+            "core concepts, definitions and how the whole system works, with examples",
+            "official and government angle: ministries, departments, schemes, policies, laws and official data",
+            "recent data and latest developments: current numbers, trends and what changed recently",
+            "key people, organisations, places and case studies with real examples",
+            "challenges, problems, criticism and common misconceptions",
+            "solutions, best practices and what experts recommend",
+            "comparisons: this vs alternatives, India vs world, old vs new where relevant",
+            "future scope, careers, opportunities and what is coming next",
+            "exam and interview angle: likely questions, syllabus points and fresh PYQ-styled practice "
+            "modelled on previous-year patterns if this topic is asked in exams (never copy a real PYQ)",
+        ]
+    chunk_texts, rows = [], []
+    batch = 0
+    while len(chunk_texts) < plan["chunks"] and time.time() < deadline and batch < len(angles) * 2:
+        angle = angles[batch % len(angles)]
+        want = min(20, plan["chunks"] - len(chunk_texts))
+        elapsed = int(time.time() - started)
+        ui_info(f"Knowledge batch {batch + 1}: {angle.split(':')[0]} - "
+                f"{len(chunk_texts)}/{plan['chunks']} chunks so far ({elapsed}s elapsed)")
+        excerpt = scraped[(batch * 2500) % max(1, len(scraped)):(batch * 2500) % max(1, len(scraped)) + 3500] if scraped else ""
+        try:
+            big = teacher(
+                f"You are the teacher building deep knowledge for a small local AI specialized ONLY on '{topic}'. "
+                f"Research from your own knowledge plus the internet research below: articles, official and "
+                "government websites, recent data, and - where the topic is exam-related - syllabus and "
+                "previous-year question (PYQ) patterns.\n"
+                f"Write exactly {want} BIG knowledge chunks on this angle: {angle}.\n"
+                f"Each chunk starts with 'CHUNK:' on its own line, is {plan['words']} words, self-contained, "
+                "factual and dense: definition, explanation, example, formula/fact, common mistake or exam point. "
+                "No two chunks may repeat the same content. If you write practice questions, they must be FRESH "
+                "PYQ-styled questions modelled on previous-year patterns - never reproduce a real previous-year "
+                "question word for word - and include the marking points.\n"
+                f"Internet research (use and extend it, do not just copy):\n{excerpt}")
+        except Exception:
+            big = None
+        batch += 1
+        if not big:
+            ui_warn("Teacher unavailable or rate-limited; continuing with research + saved data.")
+            break
+        before = len(chunk_texts)
+        chunk_texts = _dedupe_chunks(chunk_texts + _parse_knowledge_chunks(big))
+        if len(chunk_texts) == before:
+            break  # teacher repeating itself; stop burning quota
+    # Quality training examples, at least 25-50, scaled with the model.
+    ex_batch = 0
+    while len(rows) < plan["examples"] and time.time() < deadline and ex_batch < 6:
+        want = min(25, plan["examples"] - len(rows))
+        ui_info(f"Example batch {ex_batch + 1}: {len(rows)}/{plan['examples']} quality examples so far")
+        try:
+            big = teacher(
+                f"Create {want} training pairs for a small local AI specialized ONLY on '{topic}'. "
+                "Mix: concept questions, explain-simply (some in Hinglish Roman), fresh PYQ-styled board "
+                "questions with marking scheme (modelled on previous-year patterns, never copied PYQs), "
+                "case-based questions, MCQs with the correct option explained, common-mistake questions and "
+                "study-routine requests answered with a full routine. "
+                f"{_TRAIN_RULES}\n"
+                "Format exactly: each pair is 'Q: ...' on one line, then 'A: ...' with a complete answer.")
+        except Exception:
+            big = None
+        ex_batch += 1
+        if not big:
+            break
+        before = len(rows)
+        rows.extend(_parse_qa_pairs(big))
+        if len(rows) == before:
+            break
+    if scraped:
+        chunk_texts = _dedupe_chunks(chunk_texts + chunks(scraped, words=300))
+    chunk_texts = chunk_texts[:plan["chunks"] + 20]
+    if not chunk_texts:
+        chunk_texts = [f"{topic}: add documents with odin rag add, or give a Gemini/Groq key for automatic training."]
     folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
-    text = wiki_topic(topic) or f"{topic}: knowledge will grow as you add documents with odin rag add."
-    chunk_texts = chunks(text) or [text]
+    (folder / "knowledge.md").write_text(
+        f"# {topic} - knowledge base\n\nSpecialized only on {topic}. "
+        f"Research sources: {', '.join(sources) or 'teacher knowledge'}. "
+        "Practice questions are fresh PYQ-styled, modelled on previous-year patterns, not copied PYQs.\n\n"
+        + "\n\n".join(chunk_texts), encoding="utf-8")
+    data = {"topic": topic, "chunks": [{"source": "auto-training", "text": c} for c in chunk_texts]}
+    rag_file(topic).write_text(json.dumps(data))
+    # Bake the behaviour curriculum + quality gate into every new AI.
+    train_rows, eval_rows, stats = build_training_dataset(
+        topic, limit=plan["dataset"], chunk_texts=chunk_texts, teacher_rows=rows,
+        use_teacher=False, ai_name=ai_name, progress=False)
+    _write_training_dataset(topic, train_rows, eval_rows, stats)
+    proj = load_json(folder / "project.json", {})
+    proj.update({"topic": topic, "chunks": len(chunk_texts),
+                 "chunk_target": plan["chunks"], "example_target": plan["examples"],
+                 "research_sources": sources})
+    if model_name: proj["model"] = model_name
+    if ai_name: proj["name"] = ai_name
+    (folder / "project.json").write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    ui_ok(f"Knowledge ready in {int(time.time() - started)}s: {len(chunk_texts)} big chunks "
+          f"(target ~{plan['chunks']}), {stats['unique_examples']} unique training examples "
+          f"({stats['train_examples']} train + {stats['eval_examples']} held-out eval), "
+          f"{stats['duplicates_removed']} duplicates and "
+          f"{sum(stats['rejected'].values())} garbage examples removed.")
+    return len(chunk_texts), stats["unique_examples"]
+
+def auto_build_fallback(topic, ai_name=None, model_name=None):
+    folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
+    plan = chunk_plan(model_name)
+    text, sources = research_topic(topic)
+    text = text or f"{topic}: knowledge will grow as you add documents with odin rag add."
+    chunk_texts = _dedupe_chunks(chunks(text, words=300)) or [text]
     (folder / "knowledge.md").write_text(text, encoding="utf-8")
     rag_file(topic).write_text(json.dumps({"topic": topic, "chunks": [{"source": "fallback", "text": c} for c in chunk_texts]}))
     train_rows, eval_rows, stats = build_training_dataset(
-        topic, limit=120, chunk_texts=chunk_texts, use_teacher=False,
+        topic, limit=plan["dataset"], chunk_texts=chunk_texts, use_teacher=False,
         ai_name=ai_name, progress=False)
     _write_training_dataset(topic, train_rows, eval_rows, stats)
     proj = load_json(folder / "project.json", {})
-    proj.update({"topic": topic, "chunks": len(chunk_texts)})
+    proj.update({"topic": topic, "chunks": len(chunk_texts), "chunk_target": plan["chunks"]})
     if ai_name: proj["name"] = ai_name
     (folder / "project.json").write_text(json.dumps(proj, indent=2), encoding="utf-8")
     return len(chunk_texts), stats["unique_examples"]
@@ -4880,8 +5126,8 @@ def menu_train():
     from threading import Thread
     result = {}
     def build_bg():
-        try: result["v"] = auto_build(topic, ai_name=ai_name)
-        except Exception as e: print(f"Automated training fallback: {e}"); result["v"] = auto_build_fallback(topic, ai_name=ai_name)
+        try: result["v"] = auto_build(topic, ai_name=ai_name, model_name=model["name"])
+        except Exception as e: print(f"Automated training fallback: {e}"); result["v"] = auto_build_fallback(topic, ai_name=ai_name, model_name=model["name"])
     th = Thread(target=build_bg, daemon=True); th.start()
     path = spinner(f"Downloading {model['name']}", lambda: download(model))
     th.join()
@@ -5987,7 +6233,7 @@ def how_ai_made():
     print("\n\033[38;5;220m\033[1mHow Odin trains your AI\033[0m\n")
     steps = [
         ("1. CLAY", "Odin downloads a pretrained base model", "Qwen / Llama / Gemma, already knows basics"),
-        ("2. SHAPE", "Gemini reads your topic, writes knowledge chunks", "automated training, one call"),
+        ("2. SHAPE", "Teacher researches syllabus + PYQ patterns, writes ~100 big chunks", "automated training, quality first"),
         ("3. MEMORY", "Chunks go into a local RAG index on your PC", "offline and private"),
         ("4. TRAIN", "LoRA fine-tuning on a free Colab T4 GPU", "automatic, adapter downloaded"),
         ("5. TEST", "Gemini asks questions and scores the answers", "judge report"),
