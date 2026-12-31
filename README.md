@@ -51,8 +51,9 @@ odin import file.odin   # load an exported AI on any PC
 odin serve              # local API on http://127.0.0.1:8765
 odin voice              # voice chat: speak to your AI, it speaks back
 odin voice --check      # check voice + microphone engines on this PC
-odin voice --list-voices  # list female/male voices installed on this PC
-odin voice --choose-voice # pick Odin's voice (most natural first)
+odin voice --list-voices  # list natural human-like + offline voices
+odin voice --choose-voice # pick Odin's voice (natural options first)
+odin voice --voice Neerja # speak as Neerja (or Aria, Guy, Sonia...)
 odin voice --gender female  # prefer a female voice (or male)
 odin say "hello"        # speak text aloud
 ```
@@ -62,24 +63,36 @@ odin say "hello"        # speak text aloud
 Talk to your AI hands-free: **Test your AI → 3. Voice chat**, or `odin voice`.
 Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
 
-- **Odin speaks** with the voice already built into your OS — Windows
-  System.Speech, macOS `say`, Linux `espeak-ng` — so nothing extra to
-  install on Windows/Mac (`sudo apt install espeak-ng` on Linux).
+- **Natural human-like voices, multiple options** — like the voice
+  modes in ChatGPT/Claude, Odin offers named personas: **Neerja** and
+  **Prabhat** (Indian English, recommended), **Aria**, **Jenny**,
+  **Emma**, **Guy** and **Christopher** (US), **Sonia** and **Ryan**
+  (UK), **Natasha** and **William** (Australian), plus **Swara** and
+  **Madhur** (Hindi). Pick one with `odin voice --choose-voice` (it
+  previews the voice) or `odin voice --voice Aria`. Natural voices use
+  Microsoft's neural speech service through the free `edge-tts` tool
+  (one-time install: `odin voice --install-natural`), so they need
+  internet for the speech only — Odin's brain and your data stay local,
+  no API key. No internet? Odin automatically falls back to the
+  offline voice for that answer.
+- **Offline voices** — the voice already built into your OS (Windows
+  System.Speech, macOS `say`, Linux `espeak-ng`) stays the default and
+  needs no internet at all; nothing extra to install on Windows/Mac
+  (`sudo apt install espeak-ng` on Linux).
 - **Odin listens** with Windows' built-in dictation, or a local
   whisper/vosk install on Mac/Linux. No recogniser? Voice chat falls
   back to typing while Odin still speaks the answers.
 - **Thinking is never spoken.** The dim Thinking block stays on screen;
   Odin speaks only the final answer, in short plain sentences made for
   listening (no markdown, bullets or code read aloud).
-- **Choose the voice:** `odin voice --list-voices` shows every voice on
-  your PC with gender and language, most natural first (Indian English
-  preferred). Pick with `--choose-voice`, `--voice "<name>"` or
-  `--gender female|male`, set speed with `--rate slow|normal|fast` —
-  or just say "female voice", "speak slower", "short answers",
-  "repeat that" or "change voice" during voice chat. Your choice is
-  saved on this PC.
-- Audio never leaves your PC. No cloud voice API, no API key — the
-  core AI and the voice are both local.
+- **Choose the voice:** `odin voice --list-voices` shows the natural
+  personas and every offline voice on your PC. Pick with
+  `--choose-voice`, `--voice Neerja` or `--gender female|male` (with a
+  natural voice on, this switches Neerja/Prabhat), set speed with
+  `--rate slow|normal|fast` — or just say "change voice", "natural
+  voice", "offline voice", "female voice", "speak slower", "short
+  answers" or "repeat that" during voice chat. Your choice is saved
+  on this PC.
 - Power users can plug in any engine:
   `ODIN_TTS_CMD='my-tts {text}'` and `ODIN_STT_CMD='my-stt'` (prints
   the recognised text).

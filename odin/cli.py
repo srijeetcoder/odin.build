@@ -352,7 +352,8 @@ GENERAL_KNOWLEDGE = [
     (("quantum computing", "quantum computer"), "Quantum computing uses qubits, which can exist in a superposition of 0 and 1, instead of ordinary bits that are only 0 or 1. For a few special problems - such as factoring large numbers or simulating molecules - a quantum computer could be far faster than a normal computer, though practical large-scale machines are still experimental."),
     (("rag", "retrieval augmented generation", "retrieval-augmented generation"), "RAG stands for Retrieval-Augmented Generation: before answering, the AI first retrieves the most relevant chunks from its own documents, then uses them as context to generate the answer. Example: Odin searches your topic documents first, so answers stay grounded in your material instead of being guessed."),
     (("fine tuning", "fine-tuning", "finetuning", "fine tune"), "Fine-tuning means taking an already-trained model and training it a little more on focused examples so it specialises in one topic or style. Example: Odin fine-tunes a small local model on quality topic examples, so the base model's general knowledge stays while topic answers get sharper."),
-    (("voice chat", "talk to you", "speak to you", "can you speak", "can you talk"), "Yes - I can talk. Run 'odin voice' or choose Test your AI, then Voice chat: speak your question and I answer out loud using the voice built into this PC. It is fully local, so no audio leaves the machine and no API key is needed."),
+    (("natural human voice", "human-like voice", "natural voice", "human voice", "which voices", "what voices", "change your voice", "change voice", "voice options", "female voice", "male voice"), "I have multiple natural human-like voices - Neerja and Prabhat (Indian English), Aria, Jenny, Emma, Guy and Christopher (US), Sonia and Ryan (UK), Natasha and William (Australian), plus Swara and Madhur (Hindi) - and offline voices built into this PC. Run 'odin voice --choose-voice' to hear and pick one, or say 'change voice' during voice chat. Natural voices need internet for the speech only; my brain stays local on this PC. Offline voices work with no internet at all."),
+    (("voice chat", "talk to you", "speak to you", "can you speak", "can you talk"), "Yes - I can talk. Run 'odin voice' or choose Test your AI, then Voice chat: speak your question and I answer out loud. Pick a natural human-like voice with 'odin voice --choose-voice' (Neerja, Prabhat, Aria, Jenny, Guy and more), or keep a fully offline voice built into this PC. No API key is needed either way."),
     (("local vs cloud", "local versus cloud", "local ai", "why local", "cloud api", "offline ai"), "A local AI runs on your own PC: it works offline, needs no API key or per-call cost, and your data never leaves the machine. A cloud API is usually more powerful but needs internet, costs money per use, and sends your data to someone else's server. Odin is built local-first for exactly those reasons."),
     (("kaise ho", "kaisa hai", "kaisi ho"), "Main badhiya hoon - main Odin hoon, is PC par locally chal raha hoon. Aap kuch bhi poochhiye: science, maths, ya apne topic ke baare mein."),
     (("speed of light",), "The speed of light in vacuum is about 3 x 10^8 metres per second (299,792 km/s) - nothing with mass can reach it. Light from the Sun takes about 8 minutes 20 seconds to reach Earth."),
@@ -656,7 +657,9 @@ def ask(topic, question, voice=False, brief=False):
             "You can also teach me by adding documents: odin rag add <file>. "
             "Once my local model is downloaded I can use its general knowledge too.")
 
-# --- Voice chat: talk to your AI, it talks back. Fully local. ---
+# --- Voice chat: talk to your AI, it talks back. ---
+# Two voice families: natural human-like personas (opt-in, internet for
+# speech only) and fully offline OS voices (default + fallback).
 # Speech out uses the voice already built into the OS (Windows
 # System.Speech, macOS `say`, Linux espeak-ng/espeak/spd-say), so there
 # is nothing to install and no cloud API in the core. Speech in uses
@@ -724,6 +727,140 @@ def _voice_gender(name, reported=""):
         return "male"
     return "unknown"
 
+# Natural human-like voices, like the voice modes in ChatGPT/Claude:
+# several named personas (female/male, Indian/US/UK/Australian/Hindi),
+# spoken by Microsoft's neural speech service through the free edge-tts
+# tool. This is opt-in only: the user picks a natural voice knowing the
+# answer text is sent to that speech service (internet needed). Odin's
+# brain stays local, and the offline OS voices below remain the default
+# and the automatic fallback when there is no internet.
+NATURAL_VOICES = [
+    {"name": "Neerja", "voice_id": "en-IN-NeerjaNeural", "gender": "female", "language": "en-IN", "style": "warm and friendly, Indian English", "pitch": 0, "recommended": True},
+    {"name": "Prabhat", "voice_id": "en-IN-PrabhatNeural", "gender": "male", "language": "en-IN", "style": "calm and clear, Indian English", "pitch": 0, "recommended": True},
+    {"name": "Aria", "voice_id": "en-US-AriaNeural", "gender": "female", "language": "en-US", "style": "bright and expressive, US English", "pitch": 0},
+    {"name": "Jenny", "voice_id": "en-US-JennyNeural", "gender": "female", "language": "en-US", "style": "warm and conversational, US English", "pitch": 0},
+    {"name": "Emma", "voice_id": "en-US-EmmaNeural", "gender": "female", "language": "en-US", "style": "cheerful and youthful, US English", "pitch": 2},
+    {"name": "Guy", "voice_id": "en-US-GuyNeural", "gender": "male", "language": "en-US", "style": "energetic and friendly, US English", "pitch": 0},
+    {"name": "Christopher", "voice_id": "en-US-ChristopherNeural", "gender": "male", "language": "en-US", "style": "deep and calm, US English", "pitch": -2},
+    {"name": "Sonia", "voice_id": "en-GB-SoniaNeural", "gender": "female", "language": "en-GB", "style": "polished and clear, UK English", "pitch": 0},
+    {"name": "Ryan", "voice_id": "en-GB-RyanNeural", "gender": "male", "language": "en-GB", "style": "friendly and relaxed, UK English", "pitch": 0},
+    {"name": "Natasha", "voice_id": "en-AU-NatashaNeural", "gender": "female", "language": "en-AU", "style": "relaxed and natural, Australian English", "pitch": 0},
+    {"name": "William", "voice_id": "en-AU-WilliamNeural", "gender": "male", "language": "en-AU", "style": "easy-going, Australian English", "pitch": 0},
+    {"name": "Swara", "voice_id": "hi-IN-SwaraNeural", "gender": "female", "language": "hi-IN", "style": "natural Hindi", "pitch": 0},
+    {"name": "Madhur", "voice_id": "hi-IN-MadhurNeural", "gender": "male", "language": "hi-IN", "style": "natural Hindi", "pitch": 0},
+]
+
+def natural_voices():
+    return [dict(v, engine="natural", natural=True) for v in NATURAL_VOICES]
+
+def find_natural_voice(query):
+    """Match 'neerja', 'Aria', 'en-IN-NeerjaNeural', 'warm indian' etc."""
+    q = (query or "").strip().lower()
+    if not q:
+        return None
+    for v in natural_voices():
+        if q in (v["name"].lower(), v["voice_id"].lower()):
+            return v
+    for v in natural_voices():
+        if q in v["name"].lower() or v["name"].lower() in q:
+            return v
+    words = [w for w in re.split(r"[^a-z]+", q) if len(w) > 2]
+    best, best_hits = None, 0
+    for v in natural_voices():
+        hay = (v["name"] + " " + v["style"] + " " + v["gender"] + " " + v["language"]).lower()
+        hits = sum(1 for w in words if w in hay)
+        if hits > best_hits:
+            best, best_hits = v, hits
+    return best if best_hits else None
+
+def _edge_tts_cmd():
+    exe = shutil.which("edge-tts")
+    if exe:
+        return [exe]
+    try:
+        import importlib.util
+        if importlib.util.find_spec("edge_tts"):
+            return [sys.executable, "-m", "edge_tts"]
+    except Exception:
+        pass
+    return None
+
+def install_natural_voices():
+    """One-time free install of edge-tts (the natural-voice engine)."""
+    if _edge_tts_cmd():
+        return True
+    print("Installing the natural-voice engine (edge-tts, free, one time)...")
+    try:
+        out = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "edge-tts"],
+                             timeout=600)
+        ok = out.returncode == 0 and bool(_edge_tts_cmd())
+    except Exception:
+        ok = False
+    print("Natural voices are ready." if ok else
+          "Could not install edge-tts. Try manually: pip install edge-tts")
+    return ok
+
+def _play_audio(path):
+    """Play an mp3/wav with whatever player this PC has."""
+    override = os.getenv("ODIN_AUDIO_PLAYER_CMD")
+    try:
+        if override:
+            cmd = [a.replace("{file}", str(path)) for a in shlex.split(override)]
+            if not any("{file}" in a for a in shlex.split(override)):
+                cmd.append(str(path))
+            return subprocess.run(cmd, timeout=300).returncode == 0
+        system = platform.system()
+        if system == "Windows" and shutil.which("powershell"):
+            env = dict(os.environ, ODIN_AUDIO_FILE=str(path))
+            script = ("Add-Type -AssemblyName PresentationCore; "
+                      "$p = New-Object System.Windows.Media.MediaPlayer; "
+                      "$p.Open([Uri]$env:ODIN_AUDIO_FILE); $p.Play(); "
+                      "Start-Sleep -Milliseconds 400; "
+                      "while (-not $p.NaturalDuration.HasTimeSpan) { Start-Sleep -Milliseconds 100 }; "
+                      "Start-Sleep -Seconds ([Math]::Ceiling($p.NaturalDuration.TimeSpan.TotalSeconds)); "
+                      "$p.Stop(); $p.Close()")
+            return subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                                  env=env, timeout=300, capture_output=True).returncode == 0
+        if system == "Darwin" and shutil.which("afplay"):
+            return subprocess.run(["afplay", str(path)], timeout=300).returncode == 0
+        for player, extra in (("ffplay", ["-nodisp", "-autoexit", "-loglevel", "quiet"]),
+                              ("mpg123", ["-q"]), ("mpv", ["--no-video", "--really-quiet"]),
+                              ("cvlc", ["--play-and-exit", "--quiet"])):
+            if shutil.which(player):
+                return subprocess.run([player] + extra + [str(path)], timeout=300,
+                                      capture_output=True).returncode == 0
+    except KeyboardInterrupt:
+        raise
+    except Exception:
+        return False
+    return False
+
+def _speak_natural(chunk, voice, rate):
+    """Speak one chunk in a natural neural voice. False = use fallback."""
+    cmd = _edge_tts_cmd()
+    if not cmd or not voice:
+        return False
+    rate_pct = {"slow": -15, "normal": -2, "fast": 12}[rate]
+    pitch = int(voice.get("pitch", 0))
+    fd, path = tempfile.mkstemp(suffix=".mp3", prefix="odin-natural-")
+    os.close(fd)
+    try:
+        out = subprocess.run(cmd + ["--voice", voice["voice_id"],
+                                    f"--rate={rate_pct:+d}%",
+                                    f"--pitch={pitch:+d}Hz",
+                                    "--text", chunk, "--write-media", path],
+                             capture_output=True, text=True, timeout=90)
+        if out.returncode != 0 or Path(path).stat().st_size < 200:
+            return False
+        return _play_audio(path)
+    except KeyboardInterrupt:
+        raise
+    except Exception:
+        return False
+    finally:
+        try: Path(path).unlink()
+        except Exception: pass
+
 def list_voices():
     """Voices installed on this PC: [{name, gender, language, natural}]."""
     voices = []
@@ -775,26 +912,67 @@ def list_voices():
 def _voice_settings():
     cfg = load_config()
     return {"name": cfg.get("voice_name", ""), "gender": cfg.get("voice_gender", "any"),
-            "rate": cfg.get("voice_rate", "normal")}
+            "rate": cfg.get("voice_rate", "normal"),
+            "engine": cfg.get("voice_engine", "os"),
+            "voice_id": cfg.get("voice_id", "")}
 
-def save_voice_choice(name="", gender=None, rate=None):
+def save_voice_choice(name="", gender=None, rate=None, engine=None, voice_id=None):
     cfg = load_config()
+    if engine in ("natural", "os"):
+        cfg["voice_engine"] = engine
+        if engine == "os":
+            cfg.pop("voice_id", None)
+    if voice_id:
+        cfg["voice_id"] = voice_id
+        cfg["voice_engine"] = "natural"
     if name:
         cfg["voice_name"] = name
         cfg["voice_gender"] = _voice_gender(name)
     if gender in ("female", "male", "any"):
         cfg["voice_gender"] = gender
-        if gender != "any" and _voice_gender(cfg.get("voice_name", "")) not in (gender,):
+        if gender != "any" and cfg.get("voice_engine") == "natural":
+            # switch to the recommended natural voice of that gender
+            pick = next((v for v in natural_voices()
+                         if v["gender"] == gender and v.get("recommended")), None)
+            if pick:
+                cfg["voice_name"], cfg["voice_id"] = pick["name"], pick["voice_id"]
+        elif gender != "any" and _voice_gender(cfg.get("voice_name", "")) not in (gender,):
             cfg.pop("voice_name", None)  # old voice is the other gender - re-pick
     if rate in ("slow", "normal", "fast"):
         cfg["voice_rate"] = rate
     save_config(cfg)
     return _voice_settings()
 
+def save_voice_by_name(query):
+    """Pick a voice by name: natural personas first, then offline voices."""
+    natural = find_natural_voice(query)
+    if natural:
+        save_voice_choice(name=natural["name"], engine="natural",
+                          voice_id=natural["voice_id"])
+        return natural
+    match = next((v for v in list_voices()
+                  if v["name"].lower() == (query or "").strip().lower()), None)
+    if match:
+        save_voice_choice(name=match["name"], engine="os")
+        return match
+    save_voice_choice(name=query, engine="os")
+    return None
+
 def pick_voice():
     """The voice Odin will actually use: saved choice, else most natural
     installed voice matching the saved gender (female/male/any)."""
     st = _voice_settings()
+    if st["engine"] == "natural":
+        for v in natural_voices():
+            if st["voice_id"] and v["voice_id"].lower() == st["voice_id"].lower():
+                return v
+            if st["name"] and v["name"].lower() == st["name"].lower():
+                return v
+        if st["gender"] in ("female", "male"):
+            return next((v for v in natural_voices()
+                         if v["gender"] == st["gender"] and v.get("recommended")),
+                        natural_voices()[0])
+        return natural_voices()[0]
     voices = list_voices()
     if not voices:
         return None
@@ -816,27 +994,60 @@ def describe_voice(v):
         bits.append(v["gender"])
     if v.get("language"):
         bits.append(v["language"])
-    if v.get("natural"):
+    if v.get("engine") == "natural":
+        bits.append("natural human-like")
+        if v.get("style"):
+            bits.append(v["style"])
+    elif v.get("natural"):
         bits.append("natural")
     return ", ".join(bits)
 
 def choose_voice_interactive():
-    """Numbered picker: every installed voice, gender + language shown."""
-    voices = list_voices()
-    if not voices:
-        print("No voices found on this PC yet.")
-        return None
-    print(f"\n{C['cyan']}{C['b']}Choose Odin's voice{C['reset']} {C['dim']}(most natural first){C['reset']}")
-    for i, v in enumerate(voices, 1):
-        print(f"  {i}. {describe_voice(v)}")
+    """Numbered picker: natural human-like voices first (multiple
+    options, like ChatGPT/Claude voice mode), then offline OS voices."""
+    natural = natural_voices()
+    offline = list_voices()
+    current = pick_voice()
+    print(f"\n{C['cyan']}{C['b']}Choose Odin's voice{C['reset']}")
+    print(f"  {C['b']}Natural human-like voices{C['reset']} {C['dim']}(needs internet for speech only; Odin's brain stays local){C['reset']}")
+    for i, v in enumerate(natural, 1):
+        mark = "  <- current" if current and current.get("voice_id") == v["voice_id"] else ""
+        rec = "  (recommended)" if v.get("recommended") else ""
+        print(f"  {i}. {v['name']} - {v['gender']}, {v['style']}{rec}{mark}")
+    if offline:
+        print(f"  {C['b']}Offline voices on this PC{C['reset']} {C['dim']}(no internet needed){C['reset']}")
+        for j, v in enumerate(offline, 1):
+            mark = "  <- current" if current and not current.get("voice_id") and current["name"] == v["name"] else ""
+            print(f"  {len(natural) + j}. {describe_voice(v)}{mark}")
     print("  exit. Keep current voice")
     try:
         raw = ask_input("Enter number: ").strip()
     except MenuExit:
         return pick_voice()
-    if raw.isdigit() and 1 <= int(raw) <= len(voices):
-        v = voices[int(raw) - 1]
-        save_voice_choice(name=v["name"])
+    if raw.isdigit() and 1 <= int(raw) <= len(natural) + len(offline):
+        idx = int(raw) - 1
+        if idx < len(natural):
+            v = natural[idx]
+            save_voice_choice(name=v["name"], engine="natural", voice_id=v["voice_id"])
+            print(f"Odin will speak as: {describe_voice(v)}")
+            if not _edge_tts_cmd():
+                try:
+                    ans = ask_input("Natural voices need a one-time free install (edge-tts). Install now? [Enter = yes, n = later]: ").strip().lower()
+                except MenuExit:
+                    ans = "n"
+                if ans not in ("n", "no"):
+                    install_natural_voices()
+            if _edge_tts_cmd():
+                try:
+                    speak(f"Hello! I am {v['name']}. This is my natural voice. Ask me anything.")
+                except KeyboardInterrupt:
+                    pass
+            else:
+                print("Saved. Odin will use an offline voice until edge-tts is installed")
+                print("(run: odin voice --install-natural).")
+            return v
+        v = offline[idx - len(natural)]
+        save_voice_choice(name=v["name"], engine="os")
         print(f"Odin will speak as: {describe_voice(v)}")
         try:
             speak("Hello! This is my new voice. Ask me anything.")
@@ -849,6 +1060,10 @@ def choose_voice_interactive():
 def _tts_engine():
     if os.getenv("ODIN_TTS_CMD"):
         return "custom (ODIN_TTS_CMD)"
+    if _voice_settings()["engine"] == "natural":
+        return ("natural human-like voice (internet for speech only)"
+                if _edge_tts_cmd() else
+                "natural voice selected, engine not installed yet (offline fallback)")
     system = platform.system()
     if system == "Windows" and shutil.which("powershell"):
         return "Windows built-in voice (offline)"
@@ -882,7 +1097,20 @@ def speak(text):
         return False
     voice = None if os.getenv("ODIN_TTS_CMD") else pick_voice()
     rate = _voice_settings()["rate"]
+    natural_failed = globals().get("_natural_voice_warned", False)
     for chunk in chunks:
+        if voice and voice.get("engine") == "natural":
+            if not natural_failed and _speak_natural(chunk, voice, rate):
+                continue
+            if not globals().get("_natural_voice_warned"):
+                print(f"{C['dim']}(natural voice unavailable right now - using the offline voice){C['reset']}")
+            natural_failed = True  # no internet/engine: offline voice below
+            globals()["_natural_voice_warned"] = True
+            voice = next((v for v in list_voices()
+                          if v["gender"] == voice["gender"]), None) or \
+                    (list_voices() or [None])[0]
+            if not voice and platform.system() not in ("Windows", "Darwin"):
+                return False
         env = dict(os.environ, ODIN_VOICE_TEXT=chunk)
         try:
             if os.getenv("ODIN_TTS_CMD"):
@@ -1037,7 +1265,7 @@ def voice_chat(topic, speak_answers=True, typed=False):
     print(f"  Odin listens with: {stt or 'no microphone recogniser found - you type, Odin speaks'}")
     if platform.system() == "Linux" and not tts:
         print(f"  {C['dim']}Tip: install a voice with: sudo apt install espeak-ng{C['reset']}")
-    print(f"  {C['dim']}Say 'change voice', 'female voice', 'male voice', 'speak slower',")
+    print(f"  {C['dim']}Say 'change voice' (natural human-like options), 'female voice', 'male voice', 'speak slower',")
     print(f"  'short answers', 'repeat that', or 'exit'. Thinking shows on screen, never spoken.{C['reset']}\n")
     use_typed = typed or not stt
     misses = 0
@@ -1094,6 +1322,15 @@ def voice_chat(topic, speak_answers=True, typed=False):
             continue
         if cmd in {"change voice", "choose voice", "voice choice", "list voices", "show voices", "/voices"}:
             choose_voice_interactive(); continue
+        if cmd in {"natural voice", "human voice", "natural human voice"}:
+            save_voice_choice(engine="natural",
+                              gender=_voice_settings()["gender"] if _voice_settings()["gender"] in ("female", "male") else "female")
+            say_line(f"Done. Natural human-like voice on: {describe_voice(pick_voice())}. Say 'change voice' to hear all the options.")
+            continue
+        if cmd in {"offline voice", "local voice"}:
+            save_voice_choice(engine="os")
+            say_line(f"Done. Offline voice on: {describe_voice(pick_voice())}. No internet needed.")
+            continue
         gender = ("female" if any(w in cmd for w in ("female voice", "woman voice", "girl voice", "female"))
                   else "male" if any(w in cmd for w in ("male voice", "man voice", "boy voice", "male")) else "")
         if gender and "voice" in cmd:
@@ -1124,23 +1361,39 @@ def voice_chat(topic, speak_answers=True, typed=False):
 
 def cmd_voice(args):
     cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
-    if args.list_voices:
-        voices = list_voices()
-        if not voices:
-            print("No voices found on this PC. On Linux: sudo apt install espeak-ng")
+    if getattr(args, "install_natural", False):
+        install_natural_voices()
+        if not (args.voice or args.gender or args.rate or getattr(args, "natural", False)):
             return
-        print("Voices on this PC (most natural first):")
-        for i, v in enumerate(voices, 1):
-            print(f"  {i}. {describe_voice(v)}")
-        print(f"Current: {describe_voice(pick_voice())}  (rate: {_voice_settings()['rate']})")
-        print('Choose one: odin voice --voice "<name>"   or   odin voice --gender female|male')
+    if args.list_voices:
+        print("Natural human-like voices (internet for speech only, brain stays local):")
+        for i, v in enumerate(natural_voices(), 1):
+            rec = "  (recommended)" if v.get("recommended") else ""
+            print(f"  {i}. {v['name']} - {v['gender']}, {v['style']}{rec}")
+        print("  Engine: " + ("ready (edge-tts installed)" if _edge_tts_cmd()
+                                else "not installed yet - run: odin voice --install-natural"))
+        voices = list_voices()
+        print("\nOffline voices on this PC (no internet needed):")
+        if voices:
+            for i, v in enumerate(voices, 1):
+                print(f"  {i}. {describe_voice(v)}")
+        else:
+            print("  none found (on Linux: sudo apt install espeak-ng)")
+        print(f"\nCurrent: {describe_voice(pick_voice())}  (rate: {_voice_settings()['rate']})")
+        print('Choose one: odin voice --choose-voice   or   odin voice --voice Neerja')
         return
     if args.choose_voice:
         choose_voice_interactive(); return
-    if args.voice or args.gender or args.rate:
+    if getattr(args, "natural", False) and not args.voice:
+        gender = args.gender if args.gender in ("female", "male") else "female"
+        save_voice_choice(engine="natural", gender=gender)
+        if not _edge_tts_cmd():
+            install_natural_voices()
+    if args.voice or args.gender or args.rate or getattr(args, "natural", False):
         if args.voice:
-            match = next((v for v in list_voices() if v["name"].lower() == args.voice.lower()), None)
-            save_voice_choice(name=match["name"] if match else args.voice)
+            save_voice_by_name(args.voice)
+            if _voice_settings()["engine"] == "natural" and not _edge_tts_cmd():
+                install_natural_voices()
         if args.gender:
             save_voice_choice(gender=args.gender)
         if args.rate:
@@ -1153,13 +1406,21 @@ def cmd_voice(args):
     if args.check:
         tts, stt = voice_status()
         print(f"Odin speaks with:  {describe_voice(pick_voice()) if tts else 'NOT FOUND'}")
+        print(f"Voice engine:      {tts or 'NOT FOUND'}")
         print(f"Voice rate:        {_voice_settings()['rate']}  (change: odin voice --rate slow|normal|fast)")
         print(f"Odin listens with: {stt or 'NOT FOUND (voice chat will use typing + spoken answers)'}")
         if platform.system() == "Linux" and not tts:
             print("Install a voice: sudo apt install espeak-ng")
         if platform.system() != "Windows" and not stt:
             print("For microphone input on Mac/Linux, install whisper: pip install openai-whisper")
-        print("Audio never leaves this PC - no cloud voice API is used.")
+        if _voice_settings()["engine"] == "natural":
+            print("Natural voice: answer text goes to Microsoft's speech service")
+            print("(internet needed for speech only). Odin's brain stays local,")
+            print("and it falls back to the offline voice with no internet.")
+            print("Switch back any time: odin voice --choose-voice (offline section).")
+        else:
+            print("Offline voice: audio never leaves this PC, no cloud voice API.")
+            print("Want a natural human-like voice? odin voice --choose-voice")
         return
     if args.once:
         ans = ask(topic, normalize_voice_question(args.once), voice=True)
@@ -1171,7 +1432,7 @@ def cmd_voice(args):
 
 def cmd_say(args):
     if getattr(args, "voice", ""):
-        save_voice_choice(name=args.voice)
+        save_voice_by_name(args.voice)
     if getattr(args, "gender", ""):
         save_voice_choice(gender=args.gender)
     text = " ".join(args.text)
@@ -1288,18 +1549,20 @@ def main():
     im = sub.add_parser("import", help="import an AI from a .odin file")
     im.add_argument("file"); im.add_argument("--force", action="store_true", help="overwrite an existing AI with the same topic")
     s = sub.add_parser("serve", help="local HTTP API for frontend integration"); s.add_argument("--port", type=int, default=8765); s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to allow other devices on same Wi-Fi")
-    v = sub.add_parser("voice", help="voice chat: speak to your AI, it speaks back (fully local)")
+    v = sub.add_parser("voice", help="voice chat: speak to your AI, it speaks back (natural or offline voices)")
     v.add_argument("--topic"); v.add_argument("--typed", action="store_true", help="type your questions, Odin still speaks")
     v.add_argument("--no-speak", action="store_true", help="do not speak answers aloud")
     v.add_argument("--check", action="store_true", help="show which local voice/mic engines were found")
     v.add_argument("--once", default="", help="ask one question and speak the answer")
-    v.add_argument("--list-voices", action="store_true", help="list voices on this PC (female/male, natural first)")
-    v.add_argument("--choose-voice", action="store_true", help="pick Odin's voice from a numbered list")
-    v.add_argument("--voice", default="", help="speak with this installed voice name")
+    v.add_argument("--list-voices", action="store_true", help="list natural human-like + offline voices")
+    v.add_argument("--choose-voice", action="store_true", help="pick Odin's voice from a numbered list (natural first)")
+    v.add_argument("--natural", action="store_true", help="use a natural human-like voice (Neerja/Prabhat)")
+    v.add_argument("--install-natural", action="store_true", help="install the free natural-voice engine (edge-tts)")
+    v.add_argument("--voice", default="", help="speak with this voice, e.g. Neerja, Aria, Guy, Sonia")
     v.add_argument("--gender", choices=["female", "male", "any"], default="", help="prefer a female/male voice")
     v.add_argument("--rate", choices=["slow", "normal", "fast"], default="", help="speaking speed")
     sy = sub.add_parser("say", help="speak text aloud with the local OS voice"); sy.add_argument("text", nargs="+")
-    sy.add_argument("--voice", default="", help="speak with this installed voice name")
+    sy.add_argument("--voice", default="", help="speak with this voice, e.g. Neerja, Aria, Guy")
     sy.add_argument("--gender", choices=["female", "male", "any"], default="", help="prefer a female/male voice")
     if "--help" in sys.argv or "-h" in sys.argv:
         show_help(); return
@@ -1616,8 +1879,9 @@ def show_help():
         "odin ask \"question\"     ask directly",
         "odin voice              voice chat: speak, Odin speaks back (local)",
         "odin voice --check      check voice + microphone engines",
-        "odin voice --list-voices  list female/male voices on this PC",
-        "odin voice --choose-voice pick Odin's voice (natural first)",
+        "odin voice --list-voices  list natural human-like + offline voices",
+        "odin voice --choose-voice pick Odin's voice (natural options first)",
+        "odin voice --voice Neerja speak as Neerja (or Aria, Guy, Sonia...)",
         "odin voice --gender female  prefer a female (or male) voice",
         "odin say \"hello\"        speak text aloud",
         "odin rag add file.pdf   add documents",
