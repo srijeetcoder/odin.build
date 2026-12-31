@@ -177,7 +177,11 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
   needs no internet at all; nothing extra to install on Windows/Mac
   (`sudo apt install espeak-ng` on Linux).
 - **Live dictation, like Google voice typing** — your words appear on
-  screen *while you speak*, in Hinglish, Hindi or English. Odin streams
+  screen *immediately as you speak* (a fresh partial every ~250 ms,
+  starting after a fraction of a second of speech), in Hinglish, Hindi
+  or English. Words that have settled are shown solid; the newest tail
+  that may still change is shown dim, so you see exactly what Odin has
+  heard so far. Odin streams
   the microphone through a voice-activity detector with a pre-roll
   buffer, so the start of a sentence is never cut, natural pauses do
   not end your turn early, and long sentences are accumulated segment

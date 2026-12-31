@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "voice-dictation-1"  # visible stamp: proves which build served a page
+BUILD = "voice-live-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -4818,6 +4818,77 @@ _STT_BIAS = ("Indian English and Hinglish. Board exam, upcoming board exam, "
 _DICTATION_RATE = 16000
 _DICTATION_FRAME_MS = 30
 _DICTATION_FRAME_BYTES = _DICTATION_RATE * 2 * _DICTATION_FRAME_MS // 1000
+# Immediate live words: a fresh partial is requested every ~250 ms (not
+# once a second), starting after only ~0.35 s of speech. Partials only
+# transcribe the newest window so a long sentence never slows them down;
+# the final transcript always uses the complete audio.
+_PARTIAL_INTERVAL_S = 0.25
+_PARTIAL_MIN_AUDIO_S = 0.35
+_PARTIAL_WINDOW_S = 10.0
+
+class _StableTranscript:
+    """Split a stream of partial transcripts into stable + unstable words.
+    Words that survive unchanged into the next partial are stable (shown
+    solid); the newest tail may still change (shown dim), exactly like
+    Google voice typing. Stable words never shrink or flicker."""
+    def __init__(self):
+        self.prev, self.stable = [], []
+    def update(self, text):
+        words = str(text or "").split()
+        if not words:
+            return " ".join(self.stable), "", " ".join(self.stable)
+        common = 0
+        for a, b in zip(self.prev, words):
+            if a.lower().strip(".,!?") != b.lower().strip(".,!?"):
+                break
+            common += 1
+        # keep at least the already-stable prefix when it still matches
+        if words[:len(self.stable)] == self.stable:
+            common = max(common, len(self.stable))
+        self.stable = words[:common]
+        self.prev = words
+        return " ".join(self.stable), " ".join(words[common:]), " ".join(words)
+
+def _emit_partial(on_partial, tracker, text, level=None):
+    if not on_partial or not str(text or "").strip():
+        return
+    stable, _unstable, full = tracker.update(text)
+    try:
+        on_partial(full, level, stable)
+    except TypeError:
+        on_partial(full, level)
+
+def _render_live_transcript(text, stable=""):
+    """One-line live transcript: stable words solid, unstable tail dim.
+    Always shows the newest words (tail-truncated to the terminal)."""
+    try:
+        width = max(40, shutil.get_terminal_size().columns - 8)
+    except Exception:
+        width = 112
+    full = str(text or "")
+    stable = str(stable or "")
+    if len(full) > width:
+        cut = len(full) - width
+        full = "..." + full[cut + 3:]
+        stable = stable[cut + 3:] if len(stable) > cut + 3 else ""
+    unstable = full[len(stable):] if stable and full.startswith(stable) else ("" if stable == full else full)
+    shown_stable = stable if unstable or stable == full else ""
+    sys.stdout.write("\r\033[K  You: " + shown_stable
+                     + (f"{C['dim']}{unstable}{C['reset']}" if unstable else ""))
+    sys.stdout.flush()
+
+_warm_started = False
+def _warm_dictation():
+    """Preload the local speech model in the background so the first
+    spoken word is not delayed by model loading."""
+    global _warm_started
+    if _warm_started or not _module_available("faster_whisper"):
+        return
+    _warm_started = True
+    def _load():
+        try: _faster_whisper_model()
+        except Exception: pass
+    threading.Thread(target=_load, daemon=True).start()
 
 def _dictation_settings():
     cfg = load_config()
@@ -4996,7 +5067,7 @@ class _VoiceActivity:
         self.started = False
         self.level_db = -90.0
         self.peak_db = -90.0
-        self.calibrate_frames = 12  # first ~0.4 s: learn the room
+        self.calibrate_frames = 6  # first ~0.2 s: learn the room, words stay immediate
         self.frames_seen = 0
 
     def _is_speech(self, db):
@@ -5168,6 +5239,7 @@ def _transcribe_faster_whisper(pcm, lang="auto", partial=False):
     segments, info = _faster_whisper_model().transcribe(
         buf, language=language, beam_size=1 if partial else 5,
         initial_prompt=_STT_PROMPT, condition_on_previous_text=False,
+        without_timestamps=True,
         temperature=0.0, vad_filter=False,
         no_speech_threshold=0.6, log_prob_threshold=-1.0)
     texts, logprobs = [], []
@@ -5181,14 +5253,16 @@ def _transcribe_faster_whisper(pcm, lang="auto", partial=False):
     conf = math.exp(sum(logprobs) / len(logprobs)) if logprobs else None
     return devanagari_to_hinglish(text), conf, getattr(info, "language", "") or ""
 
-def _transcribe_google(pcm, lang="auto"):
+def _transcribe_google(pcm, lang="auto", partial=False):
     """Google speech recognition with alternatives + confidence.
     Tries en-IN and hi-IN for auto/Hinglish and keeps the better one."""
     import speech_recognition as sr
     recognizer = sr.Recognizer()
     audio = sr.AudioData(pcm, _DICTATION_RATE, 2)
+    # Partials must be immediate: one fast request (en-IN hears Hinglish
+    # well); the final transcript still tries both languages.
     langs = (["hi-IN"] if lang.startswith("hi") else
-             ["en-IN"] if lang.startswith("en") else ["en-IN", "hi-IN"])
+             ["en-IN"] if lang.startswith("en") or partial else ["en-IN", "hi-IN"])
     candidates = []
     for code in langs:
         try:
@@ -5233,7 +5307,7 @@ def _transcribe_pcm(pcm, lang="auto", partial=False):
                     return {"text": text, "confidence": conf, "alternates": [text],
                             "culture": detected, "engine": "local faster-whisper"}
             elif engine == "google" and _module_available("speech_recognition"):
-                text, conf, alts, culture = _transcribe_google(pcm, lang)
+                text, conf, alts, culture = _transcribe_google(pcm, lang, partial)
                 if text:
                     return {"text": text, "confidence": conf, "alternates": alts,
                             "culture": culture, "engine": "Google"}
@@ -5329,6 +5403,7 @@ def listen_streaming(max_seconds=55, on_partial=None, on_level=None,
     if source is None:
         return empty
     lang = _dictation_settings()["lang"]
+    _warm_dictation()
     vad = _VoiceActivity()
     segments_pcm, partial_text = [], ""
     started_at = time.time()
@@ -5336,31 +5411,41 @@ def listen_streaming(max_seconds=55, on_partial=None, on_level=None,
     last_partial_at = 0.0
     partial_busy = threading.Lock()
     stop_partials = threading.Event()
+    tracker = _StableTranscript()
+    pending = {"audio": None}  # newest snapshot waiting for the worker
 
     def maybe_partial():
         nonlocal partial_text, last_partial_at
         now = time.time()
-        if now - last_partial_at < 0.9 or not vad.started:
+        if now - last_partial_at < _PARTIAL_INTERVAL_S or not vad.started:
             return
         audio = vad.audio_so_far()
-        if len(audio) < _DICTATION_RATE:  # under 0.5 s: nothing useful yet
+        if len(audio) < _DICTATION_RATE * 2 * _PARTIAL_MIN_AUDIO_S:
             return
-        if not partial_busy.acquire(blocking=False):
-            return
+        # newest window only: partial latency stays flat on long speech
+        window = int(_DICTATION_RATE * 2 * _PARTIAL_WINDOW_S)
+        if len(audio) > window:
+            audio = audio[-window:]
         last_partial_at = now
-        def work():
+        if not partial_busy.acquire(blocking=False):
+            pending["audio"] = audio  # never drop the newest words
+            return
+        def work(first_audio):
             nonlocal partial_text
+            audio = first_audio
             try:
-                result = _transcribe_pcm(audio, lang, partial=True)
-                if result["text"] and not stop_partials.is_set():
-                    partial_text = result["text"]
-                    if on_partial:
-                        on_partial(partial_text, vad.level_db)
+                while audio and not stop_partials.is_set():
+                    result = _transcribe_pcm(audio, lang, partial=True)
+                    if result["text"] and not stop_partials.is_set():
+                        partial_text = result["text"]
+                        _emit_partial(on_partial, tracker, partial_text,
+                                      vad.level_db)
+                    audio, pending["audio"] = pending["audio"], None
             except Exception:
                 pass
             finally:
                 partial_busy.release()
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work, args=(audio,), daemon=True).start()
 
     try:
         for frame in source:
@@ -5509,6 +5594,7 @@ $r.Dispose()
                             text=True, env=env)
     segments, confidences, alternates, culture = [], [], [], ""
     partial_so_far = ""
+    tracker = _StableTranscript()
     try:
         for line in proc.stdout:
             line = line.strip()
@@ -5522,7 +5608,7 @@ $r.Dispose()
                 partial_so_far = devanagari_to_hinglish(data.get("text", ""))
                 if on_partial and partial_so_far:
                     shown = (" ".join(segments + [partial_so_far])).strip()
-                    on_partial(shown, None)
+                    _emit_partial(on_partial, tracker, shown, None)
             elif data.get("type") == "final":
                 cands = [(devanagari_to_hinglish(data.get("text", "")),
                           data.get("confidence", 0))]
@@ -5587,12 +5673,11 @@ def test_microphone(seconds=5):
         for i, d in enumerate(devices, 1):
             print(f"  {i}. {d['name']}" + ("  (system default)" if d["default"] else ""))
     print(f"\nSpeak now for up to {seconds} seconds - say anything, Hinglish is fine.")
-    print("Watch the live transcript appear as you speak.\n")
+    print("Watch your words appear immediately as you speak (dim words may still change).\n")
     last = {"text": ""}
-    def show_partial(text, _level):
+    def show_partial(text, _level=None, stable=""):
         last["text"] = text
-        sys.stdout.write("\r  You: " + text[:110] + " " * 10)
-        sys.stdout.flush()
+        _render_live_transcript(text, stable)
     heard = listen_once_detailed(max_seconds=seconds + 8, on_partial=show_partial)
     sys.stdout.write("\r" + " " * 120 + "\r")
     if heard["text"]:
@@ -5732,9 +5817,8 @@ def voice_chat(topic, speak_answers=True, typed=False):
                 q = ask_input("You (type): ").strip()
             else:
                 print(f"{C['cyan']}Listening... speak now{C['reset']} {C['dim']}(Hinglish / Hindi / English, say 'exit' to stop){C['reset']}")
-                def _show_partial(text, _level=None):
-                    sys.stdout.write("\r  You: " + text[:110] + " " * 12)
-                    sys.stdout.flush()
+                def _show_partial(text, _level=None, stable=""):
+                    _render_live_transcript(text, stable)
                 heard = listen_once_detailed(on_partial=_show_partial)
                 sys.stdout.write("\r" + " " * 125 + "\r"); sys.stdout.flush()
                 q = heard["text"]
@@ -5890,9 +5974,9 @@ def cmd_voice(args):
     if getattr(args, "retry_last", False):
         retry_last_utterance(); return
     if getattr(args, "dictate", False):
-        print("Speak now - live transcript below. Say a full sentence, then pause.")
-        def _show(text, _level=None):
-            sys.stdout.write("\r  You: " + text[:110] + " " * 12); sys.stdout.flush()
+        print("Speak now - your words appear immediately below (dim words may still change).")
+        def _show(text, _level=None, stable=""):
+            _render_live_transcript(text, stable)
         heard = listen_once_detailed(on_partial=_show)
         sys.stdout.write("\r" + " " * 125 + "\r")
         print(heard["raw"] or "(heard nothing - run: odin voice --test-mic)")
