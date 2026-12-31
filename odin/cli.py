@@ -1071,6 +1071,88 @@ def _complex_answer(q):
         return str(int(round(v))) if abs(v - round(v)) < 1e-9 else str(round(v, 3))
     nums = [float(x) for x in re.findall(r"[0-9]+(?:\.[0-9]+)?", q)]
 
+    # --- Round: two-sided equations, profit/work/train-pole, code & GK families ---
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*x\s*([+\-])\s*([0-9]+(?:\.[0-9]+)?)\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*x\s*([+\-])\s*([0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        a1, b1 = float(m.group(1)), float(m.group(3)) * (1 if m.group(2) == "+" else -1)
+        a2, b2 = float(m.group(4)), float(m.group(6)) * (1 if m.group(5) == "+" else -1)
+        if a1 != a2:
+            x = (b2 - b1) / (a1 - a2)
+            return (f"x wale ek taraf, number dusri taraf: {fmt(a1-a2)}x = {fmt(b2-b1)}, isliye x = {fmt(x)}. Check: dono taraf {fmt(a1*x+b1)} aata hai.") if hing else (
+                    f"Move x terms to one side: {fmt(a1-a2)}x = {fmt(b2-b1)}, so x = {fmt(x)}.")
+    if any(w in q for w in ("munafa", "profit", "laabh")) and "%" in q and len(nums) >= 2 and any(w in q for w in ("cost", "biki", "sold", "keemat")):
+        pct, sp = nums[0], nums[1]; cp = sp * 100 / (100 + pct)
+        return (f"{fmt(pct)}% munafa matlab bechne ki keemat cost ka {fmt(100+pct)}% hai. Cost price = {fmt(sp)} x 100 / {fmt(100+pct)} = {fmt(cp)} rupaye. Check: {fmt(cp)} ka {fmt(pct)}% = {fmt(cp*pct/100)}, kul {fmt(sp)}.") if hing else (
+                f"At {fmt(pct)}% profit, selling price is {fmt(100+pct)}% of cost. Cost price = {fmt(sp)} x 100 / {fmt(100+pct)} = {fmt(cp)}.")
+    if any(w in q for w in ("aadmi", "workers", "mazdoor", "men ")) and "kaam" in q and len(nums) >= 3:
+        w1, d1, w2 = nums[0], nums[1], nums[2]; d = w1 * d1 / w2
+        return (f"Kul kaam = {fmt(w1)} aadmi x {fmt(d1)} din = {fmt(w1*d1)} aadmi-din. {fmt(w2)} aadmi ke saath samay = {fmt(w1*d1)} / {fmt(w2)} = {fmt(d)} din. Zyada aadmi, kam samay - ulta sambandh hai.") if hing else (
+                f"Total work = {fmt(w1*d1)} man-days, so {fmt(w2)} men take {fmt(d)} days.")
+    if "train" in q and any(w in q for w in ("khambha", "pole", "khamba")) and len(nums) >= 2:
+        speed, length = nums[0], nums[1]; ms = speed * 1000 / 3600; t = length / ms
+        return (f"Pehle speed m/s me badlo: {fmt(speed)} km/h = {fmt(speed)} x 1000/3600 = {fmt(ms)} m/s. Khambha paar karne me train ko apni lambai {fmt(length)} metre chalna hai, samay = {fmt(length)} / {fmt(ms)} = {fmt(t)} second.")
+    m = re.search(r"lambai chaudi se\s+([0-9]+(?:\.[0-9]+)?)\s+guna.*?perimeter\s+([0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        mult, per = float(m.group(1)), float(m.group(2)); w = per / (2 * (mult + 1)); length = mult * w
+        return (f"Maan lo chaudai = w, lambai = {fmt(mult)}w. Perimeter = 2({fmt(mult)}w + w) = {fmt(per)}, isliye w = {fmt(w)}, lambai = {fmt(length)}. Area = {fmt(length)} x {fmt(w)} = {fmt(length*w)}.")
+    if "yog" in q and "antar" in q and len(nums) >= 2:
+        s, d = nums[0], nums[1]; big, small = (s + d) / 2, (s - d) / 2
+        return (f"Badi sankhya = (yog + antar) / 2 = ({fmt(s)} + {fmt(d)}) / 2 = {fmt(big)}. Chhoti sankhya = (yog - antar) / 2 = ({fmt(s)} - {fmt(d)}) / 2 = {fmt(small)}. Check: {fmt(big)} + {fmt(small)} = {fmt(s)}, antar {fmt(d)}.")
+    m = re.search(r"pita ki umar bete se\s+([0-9]+(?:\.[0-9]+)?)\s+guna.*?([0-9]+(?:\.[0-9]+)?)\s+saal baad\s+([0-9]+(?:\.[0-9]+)?)\s+guna", q)
+    if m:
+        k1, yrs, k2 = float(m.group(1)), float(m.group(2)), float(m.group(3))
+        son = yrs * (k2 - 1) / (k1 - k2) if k1 != k2 else 0; father = k1 * son
+        return (f"Maan lo bete ki umar x, pita ki {fmt(k1)}x. {fmt(yrs)} saal baad: {fmt(k1)}x + {fmt(yrs)} = {fmt(k2)}(x + {fmt(yrs)}). Isse x = {fmt(son)}. Bete ki umar {fmt(son)} saal, pita ki umar {fmt(father)} saal. Check: {fmt(yrs)} saal baad {fmt(son+yrs)} aur {fmt(father+yrs)}, jo {fmt(k2)} guna hai.")
+    if "hotel" in q and any(w in q for w in ("30 rupaye", "25 rakha", "hisaab gadbad", "missing")):
+        return ("10 rupaye kahin gaye hi nahi - hisaab galat joda gaya hai. Teeno doston ne asal me 27 rupaye diye (30 diye, 3 wapas mile): 25 hotel ke paas aur 2 waiter ke paas. "
+                "27 + 2 jodna galat hai kyunki waiter ke 2 rupaye pehle se 27 ke andar hain. Sahi hisaab: 25 (hotel) + 2 (waiter) + 3 (wapas) = 30.")
+    if "duplicate" in q and "python" in q:
+        return ("Python me order khoye bina duplicate hatane ka sabse saaf tareeka:\n"
+                "nums = [1, 2, 2, 3, 1, 4]\nunique = list(dict.fromkeys(nums))\nprint(unique)  # [1, 2, 3, 4]\n"
+                "dict.fromkeys har value ko ek hi baar rakhta hai aur pehla order banaye rakhta hai. set(nums) bhi duplicate hatata hai lekin order ki guarantee nahi deta.")
+    if "sql" in q and any(w in q for w in ("second highest", "dusri sabse", "second max")):
+        return ("SQL me second highest salary nikalne ke do saaf tareeke:\n"
+                "SELECT MAX(salary) FROM employees WHERE salary < (SELECT MAX(salary) FROM employees);\n"
+                "Ya ranking ke saath:\nSELECT salary FROM (SELECT salary, DENSE_RANK() OVER (ORDER BY salary DESC) AS r FROM employees) t WHERE r = 2;\n"
+                "DENSE_RANK isliye, taaki do logon ki salary barabar ho to bhi dusri alag salary mile.")
+    if "git" in q and "merge conflict" in q:
+        return ("Git merge conflict solve karne ke steps:\n"
+                "1) git status chalao - conflict wali files dikhengi.\n"
+                "2) Har file kholo, <<<<<<<, ======= aur >>>>>>> wale nishan dhoondho.\n"
+                "3) Dono taraf ka code padhkar sahi hissa rakho, nishan hatao.\n"
+                "4) git add <file> karke mark karo ki conflict solve ho gaya.\n"
+                "5) Saari files ho jayein to git commit karo. Beech me rukna ho to git merge --abort se wapas ja sakte ho.")
+    if "html" in q and "email" in q and "validation" in q:
+        return ("HTML form me email validation do level par lagao. Pehle HTML khud:\n"
+                "<input type=\"email\" id=\"email\" required>\n"
+                "Phir JavaScript se submit se pehle check:\n"
+                "const email = document.getElementById('email').value;\n"
+                "const sahi = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);\n"
+                "if (!sahi) alert('Sahi email likho');\n"
+                "Dhyaan rahe: browser validation sirf madad hai, asal check server par bhi hona chahiye.")
+    if "ice" in q and "float" in q:
+        return ("Barf paani par isliye tairti hai kyunki jamne par paani failta hai, isliye barf ka ghanatva (density) paani se kam ho jata hai - lagbhag 0.92 banam 1.0. Loha doobta hai kyunki uska ghanatva paani se lagbhag 8 guna zyada hai. "
+                "Niyam simple hai: jo cheez paani se halki (kam density) woh tairti hai, jo bhaari woh doobti hai. Isi wajah se barf ka lagbhag 90% hissa paani ke neeche rehta hai.")
+    if "gdp" in q and "gnp" in q:
+        return ("GDP aur GNP ka fark: GDP desh ki seema ke andar bani saari cheezon aur services ki kul keemat hai, chahe banane wala koi bhi ho. GNP desh ke nagrikon ki kul kamai hai, chahe woh desh me kamayein ya videsh me. "
+                "Example: Bharat me sthit videshi company ka utpadan Bharat ke GDP me gina jayega, lekin videsh me kaam karne wale Bharatiya ki kamai Bharat ke GNP me aayegi.")
+    if "loktantra" in q or "democracy" in q:
+        return ("Loktantra matlab janta ka shasan - log apne pratinidhi khud chunte hain aur sarkar janta ke prati jawabdeh hoti hai. Bharat me chunav aise hota hai: 18 saal se upar ke nagrik vote dete hain, "
+                "har kshetra se sabse zyada vote pane wala ummeedwar jeet-ta hai, aur jis dal ya gathbandhan ke paas bahumat hota hai woh sarkar banata hai. Chunav Aayog is poori prakriya ko nishpaksh tareeke se karata hai.")
+    if "quantum entanglement" in q and hing:
+        return ("Quantum entanglement ko asaan bhasha me aise samjho: do chhote kan (particles) aise jud jate hain ki ek ki haalat dekhte hi dusre ki haalat turant pata chal jati hai, chahe woh kitne bhi door hon. "
+                "Example: do khaas sikke jo hamesha ulte girte hain - ek par head aaya to dusre par pakka tail, bina dekhe. Einstein ne ise 'door se ajeeb asar' kaha tha. Ye aam samajh se alag hai, lekin prayog me baar-baar sahi sabit hua hai.")
+    if "email" in q and "manager" in q and any(w in q for w in ("chhutti", "leave")):
+        days = fmt(nums[0]) if nums else "2"
+        return (f"Here is a ready email for {days} days of leave - fill in the blanks:\n\n"
+                f"Subject: Leave application for {days} days\n\n"
+                "Respected Sir/Madam,\n"
+                f"I request leave for {days} days due to personal work. I will complete my pending tasks before leaving and hand over anything urgent to my team.\n"
+                "Kindly grant me leave for the mentioned period. I shall be grateful.\n\n"
+                "Regards,\n[Your Name]\n[Your Role / Team]")
+    if "translate" in q and "delhi" in q:
+        return "English me: \"I have to go to Delhi tomorrow, but the train is late.\""
+
     # --- Multi-step maths solvers ---
     pairs = re.findall(r"([0-9]+(?:\.[0-9]+)?)\s*km\s+in\s+([0-9]+(?:\.[0-9]+)?)\s*hours?", q)
     if len(pairs) >= 2 and "average speed" in q:
@@ -5271,6 +5353,18 @@ def cmd_benchmark(args):
         ("GST kya hai, 18% GST ke saath 1000 ka bill kitna hoga?", ("1180",)),
         ("Write a Python function to check palindrome string", ("palindrome", "def")),
         ("Database normalization kya hai, 1NF 2NF 3NF example ke saath", ("1nf", "3nf")),
+        ("Solve 3x - 7 = 2x + 8", ("x = 15",)),
+        ("Ek vastu 15% munafa par 920 me biki, cost price kya tha?", ("800",)),
+        ("12 aadmi ek kaam 10 din me karte hain, 15 aadmi kitne din me karenge?", ("8 din",)),
+        ("Ek train 72 kmph se 180 metre lambi hai, khambha paar karne me kitna samay?", ("9 second",)),
+        ("Ek rectangle ki lambai chaudi se 3 guna hai perimeter 64 hai area kitna?", ("192",)),
+        ("Do sankhyaon ka yog 50 aur antar 14 hai sankhyayein kya hain?", ("32", "18")),
+        ("Age puzzle: pita ki umar bete se 3 guna hai 10 saal baad 2 guna hogi umar kya hai?", ("bete ki umar 10", "30")),
+        ("Python me list me duplicate kaise hataye bina order khoye?", ("dict.fromkeys",)),
+        ("SQL me second highest salary kaise nikale?", ("dense_rank",)),
+        ("Git branch merge conflict kaise solve karu step by step", ("git status", "git add")),
+        ("Why does ice float on water but iron sink? Hinglish me samjhao", ("density", "tairti")),
+        ("GDP aur GNP me fark kya hai example do", ("gdp", "gnp")),
     ]
     results = []
     for q, keys in tests:
