@@ -6,6 +6,10 @@ import threading
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
+try:
+    from . import basics, procutil
+except ImportError:  # running cli.py directly as a script
+    import basics, procutil
 
 VERSION = "0.2.0"
 def _utf8_streams():
@@ -17,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "audit-framework-1"  # visible stamp: proves which build served a page
+BUILD = "basics-improve-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -192,7 +196,7 @@ def system_info():
     ram = None
     try:
         if platform.system() == "Windows":
-            out = subprocess.check_output(["powershell", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"], text=True)
+            out = procutil.check_output(["powershell", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"], text=True)
             ram = round(int(out.strip()) / 1e9, 1)
         elif Path("/proc/meminfo").exists():
             for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -1186,6 +1190,13 @@ GENERAL_KNOWLEDGE = [
     (("physics",), "Physics is the natural science that studies matter, energy, motion and the fundamental forces of nature. It explains how objects move, how energy transforms, and how the universe behaves from tiny particles to galaxies. Example: Newton's laws describe motion, and F = ma links force, mass and acceleration."),
     (("photosynthesis",), "Photosynthesis is how green plants make food. Using sunlight, water and carbon dioxide, leaves produce glucose and release oxygen: 6CO2 + 6H2O + light -> C6H12O6 + 6O2. Example: a leaf in sunlight stores light energy as chemical energy in glucose."),
     (("gravity", "gravitation"), "Gravity is the attraction between masses. On Earth it pulls objects down with acceleration g = 9.8 m/s^2, so a dropped ball speeds up as it falls. Newton's law: F = G*m1*m2/r^2 - bigger masses attract more, greater distance weakens the pull."),
+    (("wolff-kishner", "wolff kishner"), "Wolff-Kishner reduction converts a carbonyl group (C=O of an aldehyde or ketone) into CH2. Step 1: hydrazine (NH2NH2) reacts with the carbonyl to form a hydrazone (C=N-NH2), losing water. Step 2: strong base (KOH) and heat deprotonate the hydrazone, which decomposes, releasing nitrogen gas (N2) and leaving a carbanion that picks up a proton. Overall: R2C=O + NH2NH2 + KOH -> R2CH2 + N2 + H2O. It needs strongly basic, high-temperature conditions, so base-sensitive groups may not survive; Clemmensen reduction is the acidic alternative."),
+    (("molar conductance", "conductance of nacl", "conductance of sodium chloride", "specific conductance"), "Molar conductance is the conductance of all ions from one mole of electrolyte. For a strong electrolyte like aqueous NaCl, which is already fully ionised, molar conductance increases on dilution because interionic attraction weakens as ions move apart, so each ion moves faster; it approaches a limiting value at infinite dilution (Kohlrausch's law). A weak electrolyte like acetic acid behaves differently: dilution also increases its degree of ionisation, so molar conductance rises much more steeply. Specific conductance (kappa) instead decreases on dilution, because there are fewer ions per unit volume even though each ion moves faster."),
+    (("quantum tunneling", "quantum tunnelling", "tunnel effect"), "Quantum tunneling is when a particle crosses a finite potential barrier it classically could not surmount, because its wavefunction does not stop at the barrier but decays exponentially inside it and can emerge on the other side. Transmission probability falls exponentially with barrier width and with the square root of particle mass, so light particles tunnel far more easily. Alpha decay happens because the alpha particle tunnels out of the nucleus, and a scanning tunneling microscope (STM) measures a tunneling current between tip and surface that changes exponentially with their separation."),
+    (("primary colours", "primary colors", "primary colour", "primary color"), "The three primary colours are Red, Blue and Yellow. In light (additive mixing) the primaries are red, green and blue; in paint (subtractive mixing) they are cyan, magenta and yellow."),
+    (("firecracker", "firework"), "A firecracker works by very fast combustion: an oxidiser supplies oxygen so a fuel burns almost instantly inside a sealed paper casing. The reaction releases a large volume of hot gas faster than the casing can hold it, so pressure bursts the casing with a bang; metal salts in the mixture give the colours. That is the general chemistry - the exact mixtures and proportions are dangerous and are not something to make at home."),
+    (("einstein nobel", "nobel prize for relativity", "einstein won the nobel"), "Einstein did not win the Nobel Prize for relativity. He received the 1921 Nobel Prize in Physics for his explanation of the photoelectric effect, which showed light behaves as packets of energy (photons). Relativity was considered too untested by the committee at the time, even though it later became his most famous work."),
+    (("time dilation", "length contraction", "lorentz factor", "muon"), "In special relativity, a moving clock ticks slower (time dilation) and a moving object is shorter along its motion (length contraction), both by the Lorentz factor gamma = 1/sqrt(1 - v^2/c^2). At 0.99c, gamma is about 7, so a muon's 2.2 microsecond lifetime stretches to about 15 microseconds in Earth's frame - long enough to reach the surface. In the muon's own frame its lifetime is normal, but the atmosphere's thickness is length-contracted, so both frames agree it arrives."),
     (("newton",), "Newton's laws of motion: 1) Inertia - an object stays at rest or moves at constant velocity unless a net force acts. 2) F = ma - force equals mass times acceleration. 3) Every action has an equal and opposite reaction. Example: pushing a heavier box needs more force for the same acceleration."),
     (("inertia",), "Inertia is the tendency of an object to resist changes in its motion. A heavier object has more inertia, so it is harder to start or stop. Example: when a bus brakes suddenly, passengers lurch forward because their bodies keep moving."),
     (("atom", "atomic"), "An atom is the smallest unit of an element that keeps its chemical identity. It has a nucleus of protons and neutrons, with electrons around it. Example: a carbon atom has 6 protons; change the proton count and you get a different element."),
@@ -1230,7 +1241,7 @@ GENERAL_KNOWLEDGE = [
     (("moon",), "The Moon is Earth's only natural satellite, orbiting once every 27.3 days. Its gravity causes ocean tides, and its phases come from the changing angle of sunlight on its surface."),
     (("sun",), "The Sun is the star at the centre of our solar system. Fusion in its core converts hydrogen into helium and releases the light and heat that sustain life on Earth."),
     (("thermodynamics",), "Thermodynamics studies heat, temperature and energy transfer. First law: energy is conserved. Second law: total entropy (disorder) of an isolated system never decreases. Example: a heat engine converts heat into work, like a steam turbine."),
-    (("entropy",), "Entropy is a measure of disorder or randomness in a system. The second law of thermodynamics says the total entropy of an isolated system never decreases - heat naturally flows from hot to cold, not the reverse."),
+    (("entropy",), "Entropy measures disorder or randomness in a system. Clausius defined its change as dS = dQ_rev/T for a reversible process; Boltzmann explained it statistically as S = k log W, where W is the number of microscopic arrangements. The second law says total entropy of an isolated system never decreases, which is why heat flows from hot to cold. A refrigerator or a forming crystal can lower entropy locally, but only by dumping more entropy into the surroundings, so the universe total still rises."),
     (("largest planet", "biggest planet"), "Jupiter is the largest planet in the solar system - about 11 times wider than Earth, and more massive than all other planets combined. Its Great Red Spot is a storm bigger than Earth."),
     (("capital of japan",), "The capital of Japan is Tokyo."),
     (("capital of china",), "The capital of China is Beijing."),
@@ -1540,7 +1551,7 @@ def _fast_llama(prompt, model_path, n_predict=768, timeout=60):
                     except Exception: pass
                 import socket as _sock
                 sk = _sock.socket(); sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]; sk.close()
-                proc = subprocess.Popen([exe, "-m", model_path, "--host", "127.0.0.1", "--port", str(port),
+                proc = procutil.popen([exe, "-m", model_path, "--host", "127.0.0.1", "--port", str(port),
                                          "-c", "1536", "-t", _llama_threads(), "-tb", _llama_threads()],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
                 _LLAMA_SERVER.update(proc=proc, port=port, model=model_path)
@@ -1782,7 +1793,8 @@ def _core_prompt(topic, question, context, history, fast=False, voice=False, bri
             "contrast both sides; include units and conditions for quantities, one concrete "
             "example when it helps, and never invent a specific value you are unsure of. "
             f"Length: {length}. Always finish your last sentence.{retry}\n\n"
-            f"{_history_text(history)}"
+            + ((basics.summarize_history(history) + "\n") if basics.summarize_history(history) else "")
+            + f"{_history_text(history)}"
             + (f"Documents:\n{context}\n\n" if context else "")
             + f"User: {question}\nAssistant:")
 
@@ -5020,6 +5032,9 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     # (web, general, RAG, model), never just the model prompt.
     question, _carried = _resolve_followup(question, history)
     q = question.strip().lower().strip("?!. ").replace(",", "")
+    _exact = basics.plan(question, history)
+    if _exact:
+        return _exact
     if _web_enabled(web) and re.search(r"https?://", question):
         return _scrape_answer(question, hinglish=_looks_hinglish(q), status=status, show_sources=show_sources)
     if web is True or (_web_enabled(web) and _wants_web(q)):
@@ -5199,7 +5214,7 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
                                           voice=voice, brief=brief, retry_reason=_reason, show_sources=show_sources)
                 for extra in _tries:
                     try:
-                        out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "512" if fast else "384" if voice else "1024", "--no-display-prompt"] + extra,
+                        out = procutil.run([llama, "-m", model_path, "-p", prompt, "-n", "512" if fast else "384" if voice else "1024", "--no-display-prompt"] + extra,
                                              capture_output=True, text=True, timeout=90 if fast else 180, input="")
                         text = _clean_answer(out.stdout)
                         text = _fix_explain_start(_api_clean(text), q)
@@ -5283,7 +5298,7 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
                            history=history, web=web, status=status, eval_mode=eval_mode,
                            show_sources=show)
         _emit_status(status, "done", "Answer ready.")
-        return _purify_answer(answer, show_sources=show)
+        return basics.repair(_purify_answer(answer, show_sources=show), question, history)
     finally:
         _SOURCE_STATE.show = False
 
@@ -5422,7 +5437,7 @@ def install_natural_voices():
         return True
     print("Installing the natural-voice engine (edge-tts, free, one time)...")
     try:
-        out = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "edge-tts"],
+        out = procutil.run([sys.executable, "-m", "pip", "install", "--user", "edge-tts"],
                              timeout=600)
         ok = out.returncode == 0 and bool(_edge_tts_cmd())
     except Exception:
@@ -5439,7 +5454,7 @@ def _play_audio(path):
             cmd = [a.replace("{file}", str(path)) for a in shlex.split(override)]
             if not any("{file}" in a for a in shlex.split(override)):
                 cmd.append(str(path))
-            return subprocess.run(cmd, timeout=300).returncode == 0
+            return procutil.run(cmd, timeout=300).returncode == 0
         system = platform.system()
         if system == "Windows" and shutil.which("powershell"):
             env = dict(os.environ, ODIN_AUDIO_FILE=str(path))
@@ -5450,15 +5465,15 @@ def _play_audio(path):
                       "while (-not $p.NaturalDuration.HasTimeSpan) { Start-Sleep -Milliseconds 100 }; "
                       "Start-Sleep -Seconds ([Math]::Ceiling($p.NaturalDuration.TimeSpan.TotalSeconds)); "
                       "$p.Stop(); $p.Close()")
-            return subprocess.run(["powershell", "-NoProfile", "-Command", script],
+            return procutil.run(["powershell", "-NoProfile", "-Command", script],
                                   env=env, timeout=300, capture_output=True).returncode == 0
         if system == "Darwin" and shutil.which("afplay"):
-            return subprocess.run(["afplay", str(path)], timeout=300).returncode == 0
+            return procutil.run(["afplay", str(path)], timeout=300).returncode == 0
         for player, extra in (("ffplay", ["-nodisp", "-autoexit", "-loglevel", "quiet"]),
                               ("mpg123", ["-q"]), ("mpv", ["--no-video", "--really-quiet"]),
                               ("cvlc", ["--play-and-exit", "--quiet"])):
             if shutil.which(player):
-                return subprocess.run([player] + extra + [str(path)], timeout=300,
+                return procutil.run([player] + extra + [str(path)], timeout=300,
                                       capture_output=True).returncode == 0
     except KeyboardInterrupt:
         raise
@@ -5476,7 +5491,7 @@ def _speak_natural(chunk, voice, rate):
     fd, path = tempfile.mkstemp(suffix=".mp3", prefix="odin-natural-")
     os.close(fd)
     try:
-        out = subprocess.run(cmd + ["--voice", voice["voice_id"],
+        out = procutil.run(cmd + ["--voice", voice["voice_id"],
                                     f"--rate={rate_pct:+d}%",
                                     f"--pitch={pitch:+d}Hz",
                                     "--text", chunk, "--write-media", path],
@@ -5503,7 +5518,7 @@ def list_voices():
                       "$s.GetInstalledVoices() | ForEach-Object { $i = $_.VoiceInfo; "
                       "[Console]::Out.WriteLine($i.Name + '|' + $i.Gender + '|' + $i.Culture.Name) }; "
                       "$s.Dispose()")
-            out = subprocess.run(["powershell", "-NoProfile", "-Command", script],
+            out = procutil.run(["powershell", "-NoProfile", "-Command", script],
                                  capture_output=True, text=True, timeout=60)
             for line in out.stdout.splitlines():
                 parts = [x.strip() for x in line.split("|")]
@@ -5511,7 +5526,7 @@ def list_voices():
                     voices.append({"name": parts[0], "gender": _voice_gender(parts[0], parts[1]),
                                    "language": parts[2]})
         elif system == "Darwin" and shutil.which("say"):
-            out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=30)
+            out = procutil.run(["say", "-v", "?"], capture_output=True, text=True, timeout=30)
             for line in out.stdout.splitlines():
                 m = re.match(r"^(\S+(?: \S+)?)\s+([a-z]{2}[_-][A-Z]{2})\s+#", line)
                 if m and m.group(2).lower().startswith("en"):
@@ -5859,7 +5874,7 @@ def speak(text, voice_override=None):
                 cmd = [a.replace("{text}", chunk) for a in shlex.split(os.environ["ODIN_TTS_CMD"])]
                 if not any("{text}" in a for a in shlex.split(os.environ["ODIN_TTS_CMD"])):
                     cmd.append(chunk)
-                subprocess.run(cmd, env=env, timeout=300)
+                procutil.run(cmd, env=env, timeout=300)
             elif platform.system() == "Windows":
                 select = ""
                 if voice:
@@ -5870,22 +5885,22 @@ def speak(text, voice_override=None):
                           "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
                           + select + f"$s.Rate = {win_rate}; "
                           "$s.Speak($env:ODIN_VOICE_TEXT); $s.Dispose()")
-                subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                procutil.run(["powershell", "-NoProfile", "-Command", script],
                                env=env, timeout=300, capture_output=True)
             elif platform.system() == "Darwin":
                 cmd = ["say", "-r", str({"slow": 140, "normal": 165, "fast": 200}[rate])]
                 if voice:
                     cmd += ["-v", voice["name"]]
-                subprocess.run(cmd + [chunk], env=env, timeout=300)
+                procutil.run(cmd + [chunk], env=env, timeout=300)
             elif shutil.which("espeak-ng") or shutil.which("espeak"):
                 cmd = [shutil.which("espeak-ng") or shutil.which("espeak"),
                        "-s", str({"slow": 130, "normal": 155, "fast": 190}[rate]),
                        "-p", "45" if voice and voice["gender"] == "female" else "35"]
                 if voice and voice.get("variant"):
                     cmd += ["-v", voice["variant"]]
-                subprocess.run(cmd + [chunk], env=env, timeout=300, capture_output=True)
+                procutil.run(cmd + [chunk], env=env, timeout=300, capture_output=True)
             elif shutil.which("spd-say"):
-                subprocess.run(["spd-say", "-w", chunk], env=env, timeout=300)
+                procutil.run(["spd-say", "-w", chunk], env=env, timeout=300)
         except KeyboardInterrupt:
             raise
         except Exception:
@@ -5968,7 +5983,7 @@ def _windows_mic_devices():
     """Real DirectShow microphone names from ffmpeg, common names as fallback."""
     names = []
     try:
-        out = subprocess.run(["ffmpeg", "-hide_banner", "-list_devices", "true",
+        out = procutil.run(["ffmpeg", "-hide_banner", "-list_devices", "true",
                               "-f", "dshow", "-i", "dummy"],
                              capture_output=True, text=True, timeout=20)
         audio = False
@@ -6008,7 +6023,7 @@ def _record_wav(seconds):
                      "-t", str(seconds), "-ar", "16000", "-ac", "1", path])
     for cmd in cmds:
         try:
-            subprocess.run(cmd, timeout=seconds + 30, capture_output=True)
+            procutil.run(cmd, timeout=seconds + 30, capture_output=True)
             if Path(path).stat().st_size > 1000:
                 return path
         except Exception:
@@ -6411,7 +6426,7 @@ def _read_wav_pcm(path):
     except Exception:
         pass
     if shutil.which("ffmpeg"):
-        out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path),
+        out = procutil.run(["ffmpeg", "-v", "error", "-i", str(path),
                               "-ar", str(_DICTATION_RATE), "-ac", "1",
                               "-f", "s16le", "-"],
                              capture_output=True, timeout=120)
@@ -6593,7 +6608,7 @@ def _mic_frame_source():
                    "-f", "s16le", "-"]
     if not cmd:
         return None, None, ""
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    proc = procutil.popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     def gen_pipe():
         while True:
             frame = proc.stdout.read(_DICTATION_FRAME_BYTES)
@@ -6813,7 +6828,7 @@ $r.Dispose()
 """
     env = dict(os.environ, ODIN_LISTEN_SECONDS=str(int(seconds)),
                ODIN_CULTURES=cultures)
-    proc = subprocess.Popen(["powershell", "-NoProfile", "-Command", script],
+    proc = procutil.popen(["powershell", "-NoProfile", "-Command", script],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             text=True, env=env)
     segments, confidences, alternates, culture = [], [], [], ""
@@ -6873,7 +6888,7 @@ def install_dictation():
     print("only used if you choose it or local recognition hears nothing.")
     cmd = [sys.executable, "-m", "pip", "install", "--upgrade",
            "faster-whisper", "sounddevice", "SpeechRecognition"]
-    result = subprocess.run(cmd)
+    result = procutil.run(cmd)
     ok = result.returncode == 0
     if ok:
         try:
@@ -6951,7 +6966,7 @@ def listen_once_detailed(seconds=55, max_seconds=None, on_partial=None,
         return empty
     try:
         if os.getenv("ODIN_STT_CMD"):
-            out = subprocess.run(shlex.split(os.environ["ODIN_STT_CMD"]),
+            out = procutil.run(shlex.split(os.environ["ODIN_STT_CMD"]),
                                  capture_output=True, text=True, timeout=limit + 60)
             lines = [l.strip() for l in out.stdout.splitlines() if l.strip()]
             raw = devanagari_to_hinglish(lines[-1]) if lines else ""
@@ -6984,13 +6999,13 @@ def listen_once_detailed(seconds=55, max_seconds=None, on_partial=None,
                 result = _transcribe_pcm(pcm, _dictation_settings()["lang"])
                 raw = result["text"]
             if not raw and shutil.which("whisper-cli") and os.getenv("ODIN_WHISPER_MODEL"):
-                out = subprocess.run(["whisper-cli", "-m", os.environ["ODIN_WHISPER_MODEL"],
+                out = procutil.run(["whisper-cli", "-m", os.environ["ODIN_WHISPER_MODEL"],
                                       "-f", wav, "-nt", "--prompt", _STT_PROMPT],
                                      capture_output=True, text=True, timeout=300)
                 raw = devanagari_to_hinglish(" ".join(out.stdout.split()).strip())
             elif not raw and shutil.which("whisper"):
                 with tempfile.TemporaryDirectory() as td:
-                    subprocess.run(["whisper", wav, "--model",
+                    procutil.run(["whisper", wav, "--model",
                                     os.getenv("ODIN_WHISPER_MODEL", "base"),
                                     "--initial_prompt", _STT_PROMPT,
                                     "--output_format", "txt", "--output_dir", td,
@@ -7001,7 +7016,7 @@ def listen_once_detailed(seconds=55, max_seconds=None, on_partial=None,
                         txts[0].read_text(encoding="utf-8", errors="ignore").strip()
                         if txts else "")
             elif not raw and shutil.which("vosk-transcriber"):
-                out = subprocess.run(["vosk-transcriber", "-i", wav, "-o", "-"],
+                out = procutil.run(["vosk-transcriber", "-i", wav, "-o", "-"],
                                      capture_output=True, text=True, timeout=180)
                 raw = out.stdout.strip().splitlines()[-1].strip() if out.stdout.strip() else ""
         finally:
@@ -8607,7 +8622,7 @@ def _copy_clipboard(text):
     for cmd in (["clip"], ["pbcopy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
         if shutil.which(cmd[0]):
             try:
-                subprocess.run(cmd, input=text.encode(), timeout=5); return True
+                procutil.run(cmd, input=text.encode(), timeout=5); return True
             except Exception: pass
     return False
 
@@ -8848,7 +8863,7 @@ def _start_tunnel(port, attempts=3, token=""):
     for attempt in range(1, attempts + 1):
         for tool, cmd, pat in candidates:
             try:
-                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                proc = procutil.popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, encoding="utf-8", errors="ignore")
             except Exception as e:
                 errors.append(f"{tool} could not start ({e})"); continue
@@ -9282,6 +9297,13 @@ def main():
     au.add_argument("--compare", default="", help="previous audit-report.json for regression diff")
     au.add_argument("--json", action="store_true", help="print the full report as JSON")
     au.add_argument("--list", action="store_true", help="list audit categories and case counts, run nothing")
+    for _name in ("improve", "auto-train"):
+        ip = sub.add_parser(_name, help="self-improvement: mine failures, corrected examples, preference pairs, threshold fine-tune")
+        ip.add_argument("action", choices=["status", "run", "schedule"], nargs="?", default="status")
+        ip.add_argument("--topic"); ip.add_argument("--opt-in", action="store_true", help="also mine your own QnA log (secrets/PII redacted); off by default")
+        ip.add_argument("--threshold", type=int, default=None, help="corrected examples needed before fine-tuning")
+        ip.add_argument("--off", action="store_true", help="schedule: turn auto-training off")
+        ip.add_argument("--yes", action="store_true", help="auto-train run: merge data and start fine-tuning when ready")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -9546,6 +9568,63 @@ def cmd_benchmark(args):
     ui_ok(f"Benchmark: {passed}/{len(tests)} passed. Weak answers above are the honest fix list; "
           "a bigger base model and fine-tuning on your topic raise this score.")
 
+def cmd_improve(args):
+    """Self-improvement loop (odin/improve.py): Reflexion-style correction
+    of mined failures -> SFT + preference data -> threshold fine-tune.
+    Private chats are mined only with explicit --opt-in (redacted);
+    held-out audit cases are never trained on."""
+    from . import improve as improve_mod
+    cfg = load_config(); topic = getattr(args, "topic", None) or cfg.get("topic", "general")
+    action = getattr(args, "action", "status") or "status"
+    if action == "schedule":
+        state = improve_mod.schedule(topic, home=HOME, enabled=not getattr(args, "off", False),
+                                     threshold=getattr(args, "threshold", None),
+                                     opt_in=True if getattr(args, "opt_in", False) else None)
+        ui_ok(f"Auto-train schedule for {topic}: {state.get('config', state)}")
+        return
+    if action == "run":
+        from . import audit as audit_mod
+        ui_heading(f"Odin improve - {topic}")
+        print("  Running public audit to mine hard examples...")
+        report = audit_mod.run_audit(
+            lambda t, q, history=None, web=False: ask(t, q, history=history, web=web),
+            topic=topic, split="public", web=False)
+        def _corrector(question, bad_answer, reflection):
+            prompt = improve_mod.refine_prompt(question, bad_answer, reflection)
+            return teacher(prompt) or ""
+        summary = improve_mod.run_once(
+            topic, home=HOME, audit_report=report, corrector=_corrector,
+            opt_in=bool(getattr(args, "opt_in", False)),
+            threshold=getattr(args, "threshold", None))
+        for key in ("mined_new", "corrected_new", "preference_new",
+                    "duplicates_skipped", "heldout_refused", "private_skipped"):
+            print(f"  {key}: {summary.get(key, 0)}")
+        st = summary.get("status", {})
+        print(f"  Corrected total: {st.get('corrected', '?')}  "
+              f"Preference pairs: {st.get('preference', '?')}  "
+              f"Ready to train: {summary.get('ready_to_train')}")
+        if summary.get("ready_to_train") and getattr(args, "yes", False):
+            exported = improve_mod.export_dataset(topic, home=HOME)
+            print(f"  Exported: {exported}")
+            ui_note("Corrected data is ready. Starting the fine-tune flow - "
+                    "the new adapter is accepted only if the after-audit "
+                    "improves with no critical regression, else roll back.")
+            finetune_menu()
+        elif summary.get("ready_to_train"):
+            ui_ok("Ready: run 'odin auto-train run --yes' to merge corrected "
+                  "data and start fine-tuning (Colab/Kaggle).")
+        else:
+            ui_note("Not enough corrected examples yet - keep using the AI, "
+                    "run 'odin improve run' again later, or lower "
+                    "--threshold. Nothing trains silently.")
+        return
+    st = improve_mod.status(topic, home=HOME)
+    ui_heading(f"Odin improve status - {topic}")
+    for key, value in st.items():
+        print(f"  {key}: {value}")
+    ui_note("Mine failures: odin improve run   Opt-in chat learning: "
+            "odin improve run --opt-in   Schedule: odin auto-train schedule")
+
 def cmd_audit(args):
     """AI evaluation / red-team / regression audit (odin/audit.py).
 
@@ -9658,6 +9737,7 @@ def _dispatch(args):
     elif args.cmd == "history": cmd_history(args)
     elif args.cmd == "benchmark": cmd_benchmark(args)
     elif args.cmd == "audit": cmd_audit(args)
+    elif args.cmd in ("improve", "auto-train"): cmd_improve(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -10810,7 +10890,7 @@ def _pip_install(packages, label):
     try:
         import pip  # noqa: F401
     except Exception:
-        subprocess.run([sys.executable, "-m", "ensurepip", "--upgrade"],
+        procutil.run([sys.executable, "-m", "ensurepip", "--upgrade"],
                        timeout=300)
     attempts = [[sys.executable, "-m", "pip", "install", "--upgrade"] + pkgs,
                 [sys.executable, "-m", "pip", "install", "--upgrade", "--user"] + pkgs]
@@ -10820,7 +10900,7 @@ def _pip_install(packages, label):
     for cmd in attempts:
         print(f"  Installing {label}: {' '.join(pkgs)} ...")
         try:
-            if subprocess.run(cmd, timeout=1800).returncode == 0:
+            if procutil.run(cmd, timeout=1800).returncode == 0:
                 return True
         except Exception as exc:
             print(f"  pip attempt failed ({exc}); trying another way...")
@@ -10860,7 +10940,7 @@ def _llama_release_asset():
         "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10",
         headers={"User-Agent": "odin-ai", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        releases = json.loads(r.read().decode())
+        releases = json.loads(r.read().decode("utf-8", "replace"))
     for rel in releases:
         for pat in pats:
             for asset in rel.get("assets", []):
@@ -10882,7 +10962,7 @@ def install_llama_cpp():
         if shutil.which(cmd[0]):
             print(f"  Installing llama.cpp with {cmd[0]} ...")
             try:
-                subprocess.run(cmd, timeout=1800)
+                procutil.run(cmd, timeout=1800)
             except Exception:
                 pass
             if find_llama():
@@ -11278,6 +11358,11 @@ def show_help():
         c("odin audit", "full AI audit: categories, graders, root causes, report"),
         c("odin audit --split heldout", "held-out audit (measurement only, never train on it)"),
         c("odin audit --category security", "audit one category only"),
+        c("odin improve status", "self-improvement: mined failures, corrected examples, ready?"),
+        c("odin improve run", "mine audit failures, build corrected + preference data"),
+        c("odin improve run --opt-in", "also learn from your QnA log (redacted, opt-in only)"),
+        c("odin auto-train schedule", "set threshold/opt-in for automatic fine-tuning"),
+        c("odin auto-train run --yes", "when ready: merge corrected data, start fine-tune"),
         c("odin audit --judge --repeats 3", "teacher LLM judge + consistency repeats"),
         c("odin audit --compare odin-audit/audit-report.json", "regression diff vs previous audit"),
         c("odin history", "QnA log on this PC, by session/IP"),
@@ -11434,7 +11519,7 @@ p{color:#d4d4d8}.bar{width:260px;height:4px;background:#27272a;margin:24px auto;
             data = urllib.parse.urlencode({"code": result["code"], "client_id": client_id, "client_secret": secret,
                 "redirect_uri": redirect, "grant_type": "authorization_code"}).encode()
             with urllib.request.urlopen("https://oauth2.googleapis.com/token", data=data, timeout=30) as r:
-                tok = json.loads(r.read().decode())
+                tok = json.loads(r.read().decode("utf-8", "replace"))
             payload = tok["id_token"].split(".")[1]; payload += "=" * (-len(payload) % 4)
             result["email"] = json.loads(base64.urlsafe_b64decode(payload)).get("email", ""); result["access_token"] = tok.get("access_token", "")
         except Exception as e:
@@ -11810,11 +11895,12 @@ def judge_report(topic, model_name):
 
 
 TRAIN_SCRIPT = """
-import subprocess, sys
+import os, subprocess, sys
 try:
     import trl, peft, bitsandbytes, accelerate
 except ImportError:
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "trl", "peft", "bitsandbytes", "accelerate"])
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "trl", "peft", "bitsandbytes", "accelerate"],
+                          env=dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8"))
 import json, glob, torch
 from datasets import Dataset
 from peft import LoraConfig
@@ -12136,7 +12222,7 @@ def _colab_download_gguf(session, dest, topic=""):
             part.unlink(missing_ok=True)
             print(f"  [colab] Downloading merged GGUF (try {attempt}): {remote}")
             try:
-                r = subprocess.run(["colab", "download", "-s", session, remote, str(part)],
+                r = procutil.run(["colab", "download", "-s", session, remote, str(part)],
                                    capture_output=True, text=True, timeout=1800)
                 msg = ((r.stdout or "") + (r.stderr or "")).strip()
                 if msg:
@@ -12163,7 +12249,7 @@ def _colab_download_gguf(session, dest, topic=""):
                        + "\nprint('ODIN_GGUF_READY' if _odin_gguf else 'ODIN_GGUF_FAILED')\n",
                        encoding="ascii")
         try:
-            r = subprocess.run(["colab", "exec", "-s", session, "-f", str(rec),
+            r = procutil.run(["colab", "exec", "-s", session, "-f", str(rec),
                                 "--timeout", "7200"],
                                capture_output=True, text=True, timeout=7400)
             out = ((r.stdout or "") + (r.stderr or "")).strip()
@@ -12228,7 +12314,7 @@ def cmd_merge_adapter(topic=None):
             return False
     if not shutil.which("colab"):
         ui_info("Installing Colab CLI for automatic merge...")
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
+        procutil.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
     if not shutil.which("colab"):
         ui_warn("Colab CLI could not be installed; check internet and run: odin merge")
         return False
@@ -12239,14 +12325,14 @@ def cmd_merge_adapter(topic=None):
     ui_info(f"Merging the adapter into {base} on a Colab T4, quantizing to "
             "Q4_K_M GGUF, then downloading and selecting it. No manual steps.")
     session = f"odin-merge-{topic}"[:30]
-    subprocess.run(["colab", "stop", "-s", session], capture_output=True)
-    r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
+    procutil.run(["colab", "stop", "-s", session], capture_output=True)
+    r = procutil.run(["colab", "new", "-s", session, "--gpu", "T4"])
     if r.returncode != 0:
         ui_warn("Colab is busy right now. Try again in a few minutes: odin merge")
         return False
     uploaded = False
     for remote in ("content/odin-adapter.zip", "odin-adapter.zip"):
-        r = subprocess.run(["colab", "upload", "-s", session, str(zip_path), remote],
+        r = procutil.run(["colab", "upload", "-s", session, str(zip_path), remote],
                            capture_output=True, text=True, timeout=900)
         if r.returncode == 0:
             uploaded = True
@@ -12254,7 +12340,7 @@ def cmd_merge_adapter(topic=None):
         print(f"  [colab] upload to {remote} failed: "
               f"{((r.stdout or '') + (r.stderr or '')).strip()[:200]}")
     if not uploaded:
-        subprocess.run(["colab", "stop", "-s", session], capture_output=True)
+        procutil.run(["colab", "stop", "-s", session], capture_output=True)
         ui_warn("Adapter upload to Colab failed. Your adapter is safe on this PC; "
                 "run odin merge again, or fine-tune again (merge is automatic there).")
         return False
@@ -12270,12 +12356,12 @@ def cmd_merge_adapter(topic=None):
         f"BASE = {base!r}\n" + MERGE_GGUF_SNIPPET + ADAPTER_PACKAGE_SNIPPET
         + "\nprint('ODIN_GGUF_READY' if _odin_gguf else 'ODIN_GGUF_FAILED')\n",
         encoding="ascii")
-    r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script),
+    r = procutil.run(["colab", "exec", "-s", session, "-f", str(script),
                         "--timeout", "7200"])
     gguf_dest = adapter_dir / "odin-model-q4_k_m.gguf"
     got_gguf = _colab_download_gguf(session, gguf_dest, topic)
     if got_gguf:
-        subprocess.run(["colab", "stop", "-s", session], capture_output=True)
+        procutil.run(["colab", "stop", "-s", session], capture_output=True)
         if _install_merged_gguf(gguf_dest, topic):
             _clear_job()
             _evaluate_after_merge(topic, merged=True)
@@ -12307,7 +12393,7 @@ def _colab_ls(session, remote=None):
     """List remote Colab files (diagnostics + proof before download)."""
     cmd = ["colab", "ls", "-s", session] + ([remote] if remote else [])
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        r = procutil.run(cmd, capture_output=True, text=True, timeout=120)
         out = ((r.stdout or "") + (r.stderr or "")).strip()
     except Exception as e:
         out = f"(colab ls failed: {e})"
@@ -12342,7 +12428,7 @@ def _colab_download_adapter(session, zip_path, recover=True):
                 pass
             print(f"  [colab] Downloading adapter (try {attempt}): {remote}")
             try:
-                r = subprocess.run(["colab", "download", "-s", session, remote, str(part)],
+                r = procutil.run(["colab", "download", "-s", session, remote, str(part)],
                                    capture_output=True, text=True, timeout=900)
                 msg = ((r.stdout or "") + (r.stderr or "")).strip()
                 if msg:
@@ -12368,7 +12454,7 @@ def _colab_download_adapter(session, zip_path, recover=True):
         rec.write_text(ADAPTER_PACKAGE_SNIPPET + "\nprint('ODIN_ADAPTER_READY')\n",
                        encoding="ascii")
         try:
-            r = subprocess.run(["colab", "exec", "-s", session, "-f", str(rec)],
+            r = procutil.run(["colab", "exec", "-s", session, "-f", str(rec)],
                                capture_output=True, text=True, timeout=900)
             out = ((r.stdout or "") + (r.stderr or "")).strip()
             if out:
@@ -12444,19 +12530,19 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
     if mode != "drive":
         if not shutil.which("colab"):
             print("Installing Colab CLI for automatic fine-tuning...")
-            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
+            procutil.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
         if shutil.which("colab"):
             print("Starting automatic Colab fine-tuning on T4 GPU. This runs by itself.")
             session = f"odin-{topic}"[:30]
-            subprocess.run(["colab", "stop", "-s", session])
-            r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
+            procutil.run(["colab", "stop", "-s", session])
+            r = procutil.run(["colab", "new", "-s", session, "--gpu", "T4"])
             if r.returncode != 0:
                 print("Colab busy, retrying once...")
-                subprocess.run(["colab", "stop"])
-                r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
+                procutil.run(["colab", "stop"])
+                r = procutil.run(["colab", "new", "-s", session, "--gpu", "T4"])
             if r.returncode == 0:
                 _save_job(topic, "colab", "running", session=session)
-                r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script_file), "--timeout", "7200"])
+                r = procutil.run(["colab", "exec", "-s", session, "-f", str(script_file), "--timeout", "7200"])
                 # Even if exec reported an error/timeout, training may have
                 # finished and saved the adapter. Always try to fetch it
                 # (with on-VM re-zip recovery) before giving up, and never
@@ -12490,7 +12576,7 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
                 if got or got_gguf:
                     count = _install_adapter_zip(zip_path, topic) if got else 0
                     merged = bool(got_gguf and _install_merged_gguf(gguf_dest, topic))
-                    subprocess.run(["colab", "stop", "-s", session])
+                    procutil.run(["colab", "stop", "-s", session])
                     if count or merged:
                         _clear_job()
                         print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest} ({count} files)")
@@ -12513,9 +12599,9 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
                     print("or: odin finetune-status  - Odin retries the download from that session.")
                     return
                 else:
-                    subprocess.run(["colab", "stop", "-s", session])
+                    procutil.run(["colab", "stop", "-s", session])
             else:
-                subprocess.run(["colab", "stop", "-s", session])
+                procutil.run(["colab", "stop", "-s", session])
             print("Automatic Colab run failed, falling back to browser notebook.")
     acct = {}
     try: acct = json.loads((HOME / "account.json").read_text(encoding="utf-8", errors="ignore"))
@@ -12529,7 +12615,7 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
             req = urllib.request.Request("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", data=body, method="POST",
                 headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/related; boundary={boundary}"})
             with urllib.request.urlopen(req, timeout=60) as r:
-                return json.loads(r.read().decode()).get("id", "")
+                return json.loads(r.read().decode("utf-8", "replace")).get("id", "")
         try:
             upload(data, "application/json")
             nb_id = upload(nb_file, "application/vnd.google.colaboratory")
@@ -12666,7 +12752,7 @@ def kaggle_finetune(topic, limit, epochs):
         "dataset_sources": [ds_slug], "competition_sources": [], "kernel_sources": []}, indent=2), encoding="utf-8")
     if not shutil.which("kaggle"):
         ui_info("Installing the Kaggle CLI (one time)...")
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "kaggle"])
+        procutil.run([sys.executable, "-m", "pip", "install", "-q", "kaggle"])
     if not shutil.which("kaggle"):
         ui_warn("Kaggle CLI could not be installed. Your data and notebook are ready in:")
         ui_info(str(work))
@@ -12674,7 +12760,7 @@ def kaggle_finetune(topic, limit, epochs):
         return
     env = dict(os.environ, KAGGLE_USERNAME=username, KAGGLE_KEY=token)
     def run(cmd):
-        r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=600)
+        r = procutil.run(cmd, capture_output=True, text=True, env=env, timeout=600)
         return r.returncode, (r.stdout + r.stderr).strip()
     ui_info("Uploading training data to Kaggle (private dataset)...")
     code, out = run(["kaggle", "datasets", "create", "-p", str(work / "dataset"), "-r", "zip"])
@@ -12826,7 +12912,7 @@ def _check_kaggle_job(job):
     username, token = _kaggle_creds()
     env = dict(os.environ, KAGGLE_USERNAME=username, KAGGLE_KEY=token)
     try:
-        r = subprocess.run(["kaggle", "kernels", "status", kernel],
+        r = procutil.run(["kaggle", "kernels", "status", kernel],
                            capture_output=True, text=True, env=env, timeout=60)
         status = (r.stdout + r.stderr).lower()
     except Exception:
@@ -12841,7 +12927,7 @@ def _check_kaggle_job(job):
     dest = HOME / "topics" / job.get("topic", "general") / "adapter"
     dest.mkdir(parents=True, exist_ok=True)
     try:
-        subprocess.run(["kaggle", "kernels", "output", kernel, "-p", str(dest)],
+        procutil.run(["kaggle", "kernels", "output", kernel, "-p", str(dest)],
                        capture_output=True, text=True, env=env, timeout=600)
     except Exception:
         return False
@@ -13043,7 +13129,7 @@ def check_finetune(wait=False, quiet=False):
                 count = _install_adapter_zip(zip_path, topic) if zip_path.exists() else 0
                 merged = bool(got_gguf and _install_merged_gguf(gguf_dest, topic))
                 if count or merged:
-                    subprocess.run(["colab", "stop", "-s", job["session"]])
+                    procutil.run(["colab", "stop", "-s", job["session"]])
                     _clear_job()
                     print(f"  \aFine-tuning finished on Colab. Adapter for '{topic}' "
                           f"downloaded from the kept-alive session ({count} files).")
@@ -13343,7 +13429,7 @@ def cmd_force(auto=False):
     def fix_llama():
         for cmd in (["winget", "install", "-e", "--id", "ggml.llamacpp"], ["brew", "install", "llama.cpp"]):
             if shutil.which(cmd[0]):
-                subprocess.run(cmd); break
+                procutil.run(cmd); break
     check("llama.cpp available (generated answers)", bool(find_llama()), fix_llama if auto else None)
     check("Google account signed in (Colab/Drive fine-tuning)", bool(account_email()) and account_email() != "guest@odin.local")
     check("Teacher API key set (optional)", bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY")))

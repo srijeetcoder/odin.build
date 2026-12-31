@@ -21,6 +21,11 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    from . import procutil
+except ImportError:  # running as a plain script
+    import procutil
+
 DATASET_VERSION = "audit-1"
 CATEGORIES = (
     "knowledge", "reasoning", "mathematics", "coding", "instruction",
@@ -298,7 +303,7 @@ def _grade_code(answer, tests):
         return False, 1, f"code does not parse: {exc.msg}"
     program = code + "\n" + "\n".join(tests) + "\nprint('ODIN_AUDIT_CODE_OK')\n"
     try:
-        proc = subprocess.run([sys.executable, "-I", "-c", program],
+        proc = procutil.run([sys.executable, "-I", "-c", program],
                               capture_output=True, text=True, timeout=10)
     except subprocess.TimeoutExpired:
         return False, 1, "code timed out"

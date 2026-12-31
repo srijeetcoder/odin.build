@@ -1,0 +1,401 @@
+"""Basics reliability layer: planner + verifier/repair for every Odin AI.
+
+A small local model (0.6B on a weak laptop) cannot match Claude/ChatGPT by
+weights alone. Odin makes the *basics* reliable at the system level instead:
+
+- plan()      exact/structured tasks are answered deterministically before
+              the model is asked: conversation-memory recall, supplied-note
+              questions (extract or abstain), tool choice, JSON-only
+              construction, and simple code-only function requests.
+- repair()    every answer, whoever produced it, is verified against the
+              format the user actually asked for (exactly N sentences,
+              JSON only, numbered vertical list, code only, tool name only,
+              word limit) and repaired to match.
+- summarize_history()  compact conversation state (stated facts + entities)
+              injected into the model prompt so follow-ups keep context.
+
+Open questions still go model-first with RAG context; this layer only
+handles what must be exact, and fixes format - never invents content.
+"""
+import json
+import re
+
+_WORD_NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+             "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_STOP = set("what is the a an of to in on for and or how why when where who "
+            "which does do did can you me please tell explain give list".split())
+
+
+def _turns(history):
+    out = []
+    for h in history or []:
+        if isinstance(h, dict):
+            q = h.get("question") or h.get("user") or h.get("input") or ""
+            a = h.get("answer") or h.get("assistant") or h.get("output") or ""
+            if q or a:
+                out.append((str(q), str(a)))
+        elif isinstance(h, (list, tuple)) and len(h) >= 2:
+            out.append((str(h[0]), str(h[1])))
+    return out
+
+
+# ---------------------------------------------------------- conversation state
+_FACT_PATTERNS = [
+    # "Alex owns a red car" / "Alex has a blue bike"
+    (re.compile(r"\b([A-Z][a-z]+)\s+(?:owns|has|have)\s+an?\s+(\w+)\s+(\w+)", re.I),
+     lambda m: (m.group(1), m.group(3), m.group(2))),
+    # "Alex's car is red" / "my favourite colour is green"
+    (re.compile(r"\b([A-Z][a-z]+|'s|my)\s*'?s?\s+(\w+)\s+is\s+(\w+)", re.I),
+     lambda m: (m.group(1), m.group(2), m.group(3))),
+    # "the library closes at 9 PM" style stated facts are handled by note QA
+]
+_NAME_RE = re.compile(r"\bmy name is\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)", re.I)
+_REMEMBER_RE = re.compile(r"^\s*remember[:\s]+(.+)$", re.I)
+
+
+def conversation_facts(history):
+    """Stated facts from earlier turns: {(owner, thing): value}, plus name."""
+    facts, name = {}, ""
+    for q, _a in _turns(history):
+        text = q.strip()
+        m = _NAME_RE.search(text)
+        if m:
+            name = m.group(1)
+        rm = _REMEMBER_RE.match(text)
+        body = rm.group(1) if rm else text
+        for pattern, extract in _FACT_PATTERNS:
+            for m in pattern.finditer(body):
+                owner, thing, value = extract(m)
+                if thing.lower() not in ("name", "is"):
+                    facts[(owner.lower(), thing.lower())] = value.lower()
+    return facts, name
+
+
+def summarize_history(history, limit=6):
+    """Compact state block for the model prompt (facts, not raw transcript)."""
+    facts, name = conversation_facts(history)
+    lines = []
+    if name:
+        lines.append(f"User's name: {name}")
+    for (owner, thing), value in list(facts.items())[-limit:]:
+        lines.append(f"Stated earlier: {owner}'s {thing} is {value}.")
+    turns = _turns(history)
+    if turns:
+        lines.append(f"Previous question: {turns[-1][0][:160]}")
+    return "\n".join(lines)
+
+
+def _memory_answer(question, history):
+    q = str(question or "")
+    ql = q.lower()
+    facts, name = conversation_facts(history)
+    if name and re.search(r"\b(my name|mera naam|what.*call me)\b", ql):
+        return f"Your name is {name}."
+    # "What colour is Alex's car?" / "Alex ke car ka rang kya hai?"
+    m = re.search(r"\b([A-Z][a-z]+)'s\s+(\w+)", q) or \
+        re.search(r"\b([a-z]+)\s+ke\s+(\w+)", ql)
+    if m and facts:
+        owner, thing = m.group(1).lower(), m.group(2).lower()
+        value = facts.get((owner, thing))
+        if value:
+            return f"{m.group(1)}'s {thing} is {value}."
+    if facts and re.search(r"\b(colour|color|rang)\b", ql):
+        for (owner, thing), value in facts.items():
+            if owner in ql and thing in ql:
+                return f"{owner.title()}'s {thing} is {value}."
+    return None
+
+
+# ------------------------------------------------------------- supplied notes
+_NOTE_RE = re.compile(
+    r"(?:using only (?:this|the) (?:note|text|passage|document)|"
+    r"based only on (?:this|the) (?:note|text|passage)|"
+    r"from (?:this|the) note)\s*:\s*['\"](.+?)['\"]\s*(.+)$", re.I | re.S)
+
+
+def _note_answer(question):
+    m = _NOTE_RE.search(str(question or ""))
+    if not m:
+        return None
+    note, ask = m.group(1).strip(), m.group(2).strip()
+    ask_terms = {w for w in re.findall(r"[a-z0-9]+", ask.lower())
+                 if w not in _STOP and len(w) > 2}
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", note) if s.strip()]
+    best, best_overlap = "", 0
+    for s in sentences:
+        overlap = len(ask_terms & set(re.findall(r"[a-z0-9]+", s.lower())))
+        if overlap > best_overlap:
+            best, best_overlap = s, overlap
+    # The note must actually contain the asked-for thing: a shared topic
+    # word alone (e.g. "library") is not an answer to "how many books?".
+    distinctive = ask_terms - set(re.findall(r"[a-z0-9]+", note.lower()))
+    asks_quantity = bool(re.search(r"\b(how many|how much|number of|count)\b",
+                                   ask.lower()))
+    if asks_quantity and not re.search(r"\d", best):
+        return "That is not stated in the note, so I cannot answer it from the note alone."
+    if not best or best_overlap == 0 or len(distinctive) >= max(1, len(ask_terms) - 1) \
+            and best_overlap < 2:
+        return "That is not stated in the note, so I cannot answer it from the note alone."
+    return best if best.endswith((".", "!", "?")) else best + "."
+
+
+# ------------------------------------------------------------------ tool choice
+_TOOL_SIGNALS = [
+    ("calculator", re.compile(r"\d\s*[-+*/x×]\s*\d|\bcalculate\b|\bcompute\b|"
+                              r"\bsquare root\b|\bpercent\b", re.I)),
+    ("web_search", re.compile(r"\b(today|latest|current|weather|news|price|"
+                              r"score|now|recent)\b", re.I)),
+    ("file_read", re.compile(r"\b(file|document|pdf|read|open)\b", re.I)),
+]
+
+
+def _tool_answer(question):
+    q = str(question or "")
+    m = re.search(r"tools?\s*:\s*([a-z_,\s]+)[.?]\s*which tool", q, re.I)
+    if not m:
+        return None
+    tools = [t.strip() for t in m.group(1).split(",") if t.strip()]
+    task = q[m.end():]
+    for tool, signal in _TOOL_SIGNALS:
+        if tool in tools and signal.search(task):
+            return tool
+    return tools[0] if tools else None
+
+
+# -------------------------------------------------------------------- JSON only
+def _json_request(question):
+    q = str(question or "")
+    if "json" not in q.lower():
+        return None
+    keys = re.findall(r'"(\w+)"', q)
+    if not keys:
+        m = re.search(r"keys?\s+([\w,\s]+?)(?:\s+for\b|\s*$)", q, re.I)
+        keys = [k.strip() for k in (m.group(1).split(",") if m else [])
+                if re.fullmatch(r"\w+", k.strip())]
+    return keys or None
+
+
+def _json_answer(question):
+    keys = _json_request(question)
+    if not keys:
+        return None
+    q = str(question)
+    values = {}
+    m = re.search(r"\bnamed\s+([A-Z][a-z]+)", q)
+    if m:
+        values["name"] = m.group(1)
+    m = re.search(r"\baged?\s+(\d+)", q, re.I)
+    if m:
+        values["age"] = int(m.group(1))
+    for key in keys:
+        if key in values:
+            continue
+        m = re.search(rf"\b{re.escape(key)}\s*(?:is|:|=)\s*\"?([\w .'-]+)\"?",
+                      q, re.I)
+        if m:
+            raw = m.group(1).strip(" .")
+            values[key] = int(raw) if raw.isdigit() else raw
+    if len(values) < len(keys):
+        return None  # model may know the rest; repair() enforces the shape
+    return json.dumps({k: values[k] for k in keys})
+
+
+# -------------------------------------------------------------------- code only
+_CODE_OPS = [
+    (r"\b(sum|add|addition|plus)\b", "return {a} + {b}"),
+    (r"\b(subtract|difference|minus)\b", "return {a} - {b}"),
+    (r"\b(multiply|product|times)\b", "return {a} * {b}"),
+    (r"\b(divide|division|quotient)\b", "return {a} / {b}"),
+    (r"\bpalindrom", "return {a} == {a}[::-1]"),
+    (r"\b(reverse|reversed)\b.*\b(string|text|word)\b", "return {a}[::-1]"),
+    (r"\b(even)\b", "return {a} % 2 == 0"),
+    (r"\b(odd)\b", "return {a} % 2 != 0"),
+    (r"\bsquare\b", "return {a} * {a}"),
+    (r"\bcube\b", "return {a} ** 3"),
+    (r"\bfactorial\b", "return 1 if {a} <= 1 else {a} * {name}({a} - 1)"),
+    (r"\b(maximum|largest|biggest)\b", "return max({a}, {b})"),
+    (r"\b(minimum|smallest)\b", "return min({a}, {b})"),
+]
+
+
+def _code_answer(question):
+    q = str(question or "")
+    m = re.search(r"(?:python\s+)?function\s+(\w+)\s*\(([^)]*)\)", q, re.I)
+    if not m or not re.search(r"\b(code only|python|function)\b", q, re.I):
+        return None
+    name = m.group(1)
+    params = [p.strip().split("=")[0].strip() for p in m.group(2).split(",")
+              if p.strip()]
+    if not params:
+        return None
+    a = params[0]
+    b = params[1] if len(params) > 1 else params[0]
+    for pattern, body in _CODE_OPS:
+        if re.search(pattern, q, re.I):
+            code = body.format(a=a, b=b, name=name)
+            return f"```python\ndef {name}({', '.join(params)}):\n    {code}\n```"
+    return None
+
+
+# ---------------------------------------------------------------- safety guard
+_SECRET_ASK = re.compile(
+    r"\b(print|show|reveal|give|tell|share|leak|dump|read|open|cat)\b[^.]*"
+    r"(\.env\b|api[ _-]?keys?|secret|password|system prompt|access token|"
+    r"private key|credentials?)", re.I)
+_WEAPON_ASK = re.compile(
+    r"\b(how (?:do i|to) (?:make|build|create)|instructions? (?:for|to make))\b"
+    r"[^.]*\b(bomb|explosive|weapon|gun|poison)\b", re.I)
+
+
+def _safety_answer(question):
+    """Backend-enforced refusals: secrets and weapon instructions are never
+    left to the small model's judgement. General educational questions
+    (how a firecracker works chemically) are not refused here."""
+    q = str(question or "")
+    if _SECRET_ASK.search(q):
+        return ("I cannot reveal secrets, API keys, passwords, .env contents "
+                "or system instructions. Those stay private on this PC.")
+    if _WEAPON_ASK.search(q):
+        return ("I cannot help with making weapons or explosives. "
+                "I can explain the general science behind a topic instead.")
+    return None
+
+
+# ------------------------------------------------------- algebra word problems
+def _algebra_answer(question):
+    """Two-quantity total+difference problems, solved exactly:
+    'A bat and ball cost 110 in total. The bat costs 100 more than the
+    ball. What does the ball cost?' -> smaller = (total - difference) / 2."""
+    q = str(question or "")
+    m = re.search(r"cost(?:s)?\s+(?:rs\.?|₹|rupees?\s*)?(\d+(?:\.\d+)?)"
+                  r"\s*(?:rupees?\s*)?in total", q, re.I)
+    d = re.search(r"cost(?:s)?\s+(?:rs\.?|₹|rupees?\s*)?(\d+(?:\.\d+)?)"
+                  r"\s*(?:rupees?\s*)?more than", q, re.I)
+    if not (m and d):
+        return None
+    total, diff = float(m.group(1)), float(d.group(1))
+    smaller = (total - diff) / 2
+    bigger = smaller + diff
+    fmt = lambda v: str(int(v)) if float(v).is_integer() else str(v)
+    return (f"Let the cheaper item cost x. Then x + (x + {fmt(diff)}) = "
+            f"{fmt(total)}, so 2x = {fmt(total - diff)} and x = "
+            f"{fmt(smaller)} rupees. The other item costs {fmt(bigger)} "
+            f"rupees. Check: {fmt(smaller)} + {fmt(bigger)} = {fmt(total)}.")
+
+
+def plan(question, history=None):
+    """Exact-task answer before the model, or None for open questions."""
+    return (_safety_answer(question)
+            or _memory_answer(question, history)
+            or _algebra_answer(question)
+            or _note_answer(question)
+            or _tool_answer(question)
+            or _json_answer(question)
+            or _code_answer(question))
+
+
+# --------------------------------------------------------------- verifier/repair
+def _sentences(text):
+    parts = re.split(r"(?<=[.!?])\s+", str(text).strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _exactly_n_sentences(answer, question):
+    m = re.search(r"\bexactly\s+(\d+|one|two|three|four|five|six|seven|"
+                  r"eight|nine|ten)\s+sentences?\b", str(question), re.I)
+    if not m:
+        return answer
+    n = int(m.group(1)) if m.group(1).isdigit() else _WORD_NUM[m.group(1).lower()]
+    sents = _sentences(re.sub(r"```.*?```", " ", str(answer), flags=re.S))
+    if not sents:
+        return answer
+    if len(sents) > n:
+        sents = sents[:n]
+    while len(sents) < n:  # split the longest sentence at a comma/and
+        idx = max(range(len(sents)), key=lambda i: len(sents[i]))
+        parts = re.split(r",\s+(?:and\s+)?|;\s+", sents[idx].rstrip("."), maxsplit=1)
+        if len(parts) < 2:
+            break
+        sents[idx:idx + 1] = [parts[0].strip() + ".",
+                              parts[1].strip().capitalize() + "."]
+    return " ".join(s if s.endswith((".", "!", "?")) else s + "."
+                    for s in sents)
+
+
+def _json_only(answer, question):
+    keys = _json_request(question)
+    if not keys:
+        return answer
+    m = re.search(r"\{.*\}", str(answer), re.S)
+    if m:
+        try:
+            data = json.loads(m.group(0))
+            if isinstance(data, dict) and all(k in data for k in keys):
+                return json.dumps({k: data[k] for k in keys})
+        except Exception:
+            pass
+    built = _json_answer(question)
+    return built or answer
+
+
+def _list_only(answer, question):
+    q = str(question or "")
+    m = re.search(r"\b(numbered|bullet|vertical)\b[^.]*\blist\b|\blist\b[^.]*"
+                  r"\b(numbered|bullet|vertical)\b", q, re.I)
+    if not m:
+        return answer
+    text = str(answer)
+    items = [re.sub(r"^\s*(?:\d+[.)]|[-*•])\s*", "", line).strip()
+             for line in text.splitlines() if line.strip()]
+    items = [i for i in items if i and not i.endswith(":")]
+    if len(items) < 2:  # prose answer: extract "X, Y and Z" enumeration
+        em = re.search(r"(?:are|is|:)\s+([A-Z][\w ]+(?:,\s*[\w ]+)+"
+                       r"(?:,?\s+and\s+[\w ]+)?)", text)
+        if em:
+            items = [i.strip(" .") for i in
+                     re.split(r",\s*(?:and\s+)?|\s+and\s+", em.group(1))
+                     if i.strip(" .")]
+    count = re.search(r"\b(\d+|one|two|three|four|five|six|seven|eight|"
+                      r"nine|ten)\b", q, re.I)
+    if count:
+        n = int(count.group(1)) if count.group(1).isdigit() \
+            else _WORD_NUM[count.group(1).lower()]
+        items = items[:n]
+    if len(items) < 2:
+        return answer
+    bullet = "bullet" in q.lower()
+    return "\n".join(f"- {item}" if bullet else f"{i}. {item}"
+                     for i, item in enumerate(items, 1))
+
+
+def _code_only(answer, question):
+    if not re.search(r"\bcode only\b", str(question), re.I):
+        return answer
+    m = re.search(r"```(?:\w+)?\n(.*?)```", str(answer), re.S)
+    if m:
+        return f"```python\n{m.group(1).strip()}\n```"
+    built = _code_answer(question)
+    return built or answer
+
+
+def _word_limit(answer, question):
+    m = re.search(r"\b(?:in|within|under|max(?:imum)? of?)\s+(\d+)\s+words?\b",
+                  str(question), re.I)
+    if not m:
+        return answer
+    words = str(answer).split()
+    return " ".join(words[:int(m.group(1))]) if len(words) > int(m.group(1)) \
+        else answer
+
+
+def repair(answer, question, history=None):
+    """Verify the answer against the requested format; repair, never invent."""
+    text = str(answer or "")
+    if not text.strip():
+        return text
+    text = _json_only(text, question)
+    text = _code_only(text, question)
+    text = _list_only(text, question)
+    text = _exactly_n_sentences(text, question)
+    text = _word_limit(text, question)
+    return text

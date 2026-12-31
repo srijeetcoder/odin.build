@@ -23,6 +23,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+try:
+    from . import procutil
+except ImportError:  # running as a plain script
+    import procutil
+
 LFS_THRESHOLD = 95 * 1024 * 1024  # GitHub hard limit is 100 MB/file
 PART_SIZE = 64 * 1024 * 1024  # chunked ai.odin parts: plain git, no LFS
 # Railway/Docker builds from GitHub do NOT fetch Git LFS objects, so an
@@ -33,7 +38,7 @@ PART_SIZE = 64 * 1024 * 1024  # chunked ai.odin parts: plain git, no LFS
 
 def _run(cmd, cwd=None, timeout=600, input_text=None, check=False):
     try:
-        return subprocess.run(cmd, cwd=str(cwd) if cwd else None,
+        return procutil.run(cmd, cwd=str(cwd) if cwd else None,
                               capture_output=True, text=True,
                               input=input_text, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -266,7 +271,7 @@ def github_push(cli, out, name, topic, repo_arg="", visibility="private",
     login = github_login(cli)
     if shutil.which("gh") and not login and sys.stdin.isatty():
         cli.ui_info("GitHub sign-in needed once - opening the browser flow...")
-        subprocess.run(["gh", "auth", "login", "--web", "--git-protocol", "https"])
+        procutil.run(["gh", "auth", "login", "--web", "--git-protocol", "https"])
         login = github_login(cli)
     origin_url = _origin_url(out)
     origin_owner, origin_repo = parse_github_remote(origin_url)
