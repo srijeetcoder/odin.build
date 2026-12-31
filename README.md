@@ -156,8 +156,18 @@ Every Odin AI - terminal chat, share link, HTTP API, Python library,
 MCP and voice - can search the web and scrape public pages. Ask for
 recent/external facts ("latest news about...", "today's gold price",
 "search the web for...") or paste a public URL, and Odin searches
-(DuckDuckGo/Brave + Wikipedia, no API key), scrapes the top public
-pages, and answers with numbered citations and a Sources list.
+(DuckDuckGo + Brave + Bing in parallel, plus Wikipedia, no API key),
+scrapes the top public pages, and answers with numbered citations and
+a Sources list. Questions are first rewritten to their core intent -
+voice framing like "I am a college student, I don't know what are X,
+explain X in brief" searches for X, not for the framing words - then
+several query variants run, results are reranked by core-term coverage
+(official/government/education sources boosted, video/social pages
+demoted), pages are scraped in parallel, and every cited sentence must
+actually cover the asked entity. Common concepts (data structures,
+algorithms, operating systems, RAG types...) and identity questions
+("tumhara model kaun sa hai" - answered from the AI's own manifest)
+are answered locally first, with no search at all.
 If Odin does not know an answer - the local model refuses, hedges,
 answers generically, or barely covers the question (a general
 confidence check, not per-question patches) - it automatically
