@@ -180,3 +180,45 @@ class Polish3Test(unittest.TestCase):
                          "Blue.")
         self.assertEqual(basics.repair("It is blue today",
                                        "Answer in one word"), "It")
+
+
+class ExactTasksTest(unittest.TestCase):
+    def test_unit_conversions(self):
+        self.assertIn("60 inches", basics.plan("Convert 5 feet to inches."))
+        self.assertIn("150", basics.plan("How many minutes are in 2.5 hours?"))
+        self.assertIn("3000", basics.plan("Convert 3 km to metres."))
+        self.assertIsNone(basics.plan("Convert 5 kg to minutes."))
+
+    def test_sequence_stats_prime(self):
+        self.assertIn("42", basics.plan(
+            "What is the next number in the sequence 2, 6, 12, 20, 30?"))
+        self.assertIn("15.5", basics.plan("What is the median of 4, 8, 15, 16, 23, 42?"))
+        self.assertEqual(basics.plan(
+            "Sort these numbers ascending: 45, 3, 19, 7, 28."), "3, 7, 19, 28, 45")
+        self.assertEqual(basics.plan("Is 91 a prime number? Answer yes or no only."), "No")
+        self.assertIn("Yes", basics.plan("Is 97 a prime number?"))
+
+    def test_wordplay_weekday(self):
+        self.assertEqual(basics.plan(
+            "Reverse the word 'stressed'. Reply with the reversed word only."),
+            "desserts")
+        self.assertIn("12 letters", basics.plan(
+            "How many letters are in the word 'encyclopedia'?"))
+        self.assertIn("Saturday", basics.plan(
+            "If today is Wednesday, what day will it be in 10 days?"))
+        self.assertIn("Wednesday", basics.plan("What comes after Tuesday?"))
+
+    def test_json_pair_and_relation_memory(self):
+        out = basics.plan('Reply with only a JSON object with keys "city" '
+                          'and "country" for Paris in France.')
+        self.assertEqual(json.loads(out), {"city": "Paris", "country": "France"})
+        self.assertIn("14", basics.plan(
+            "My sister's name is Priya and she is 14. How old is my sister?"))
+        self.assertIn("Priya", basics.plan(
+            "My sister's name is Priya. What is my sister's name?"))
+
+    def test_one_line_list_repair(self):
+        out = basics.repair(
+            "The three primary colours are Red, Blue and Yellow. Extra.",
+            "Name three primary colours, comma separated, one line only.")
+        self.assertEqual(out, "Red, Blue, Yellow")

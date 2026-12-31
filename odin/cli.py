@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "polish-3"  # visible stamp: proves which build served a page
+BUILD = "polish-4"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -1315,6 +1315,9 @@ GENERAL_KNOWLEDGE = [
     (("smallest planet",), "Mercury is the smallest planet in the solar system and also the closest to the Sun."),
     (("red planet", "mars"), "Mars is called the Red Planet because iron oxide (rust) on its surface gives it a reddish colour. It has the tallest volcano in the solar system, Olympus Mons, and robotic rovers from Earth are exploring it."),
     (("water boils", "boiling water"), "Water boils at 100 degrees Celsius at sea level. At high altitude, lower air pressure makes it boil at a lower temperature, so food cooks more slowly."),
+    (("colours of a rainbow", "colors of a rainbow", "rainbow colours", "rainbow colors"), "The colours of a rainbow are Red, Orange, Yellow, Green, Blue, Indigo and Violet - seven colours, remembered as VIBGYOR from the inside out."),
+    (("largest mammal", "biggest mammal", "largest animal", "biggest animal"), "The blue whale is the largest mammal - and the largest animal known to have ever lived - reaching about 30 metres long and 150 tonnes, heavier than any dinosaur."),
+    (("first land on the moon", "landed on the moon", "moon landing", "first moon"), "Humans first landed on the Moon on 20 July 1969, during NASA's Apollo 11 mission. Neil Armstrong stepped out first, followed by Buzz Aldrin, while Michael Collins stayed in orbit."),
     (("rainbow",), "A rainbow forms when sunlight refracts and reflects inside raindrops, splitting white light into its colours - red on the outside, violet on the inside. You see it when the Sun is behind you and rain is ahead."),
     (("seasons", "why seasons"), "Seasons are caused by Earth's axis being tilted about 23.5 degrees as it orbits the Sun. When your hemisphere tilts toward the Sun, days are longer and sunlight is more direct - that is summer; tilted away gives winter."),
     (("javascript",), "JavaScript is the programming language of the web browser - it makes pages interactive. With Node.js it also runs on servers. Example: console.log('Hello') prints Hello."),
@@ -5023,7 +5026,7 @@ def _general_answer(q):
     phrases={"i am going to school":"Main school ja raha hu.","thank you very much":"Bahut bahut dhanyavaad.",
              "how are you":"Tum kaise ho?","what is your name":"Tumhara naam kya hai?",
              "i love india":"Mujhe Bharat se pyaar hai.","good morning":"Suprabhat / Good morning.",
-             "see you tomorrow":"Kal milte hain.","i am hungry":"Mujhe bhookh lagi hai."}
+             "see you tomorrow":"Kal milte hain.","good night":"Shubh ratri.","good evening":"Shubh sandhya.","good afternoon":"Shubh dopahar.","please":"Kripya / please.","sorry":"Maaf karo / sorry.","i am hungry":"Mujhe bhookh lagi hai."}
     for en,hi in phrases.items():
         if en in q:
             return f"Hinglish/Hindi me: {hi}"

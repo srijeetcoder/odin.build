@@ -115,6 +115,24 @@ def _memory_answer(question, history):
         value = facts.get(("my", "favourite " + fm.group(1)))
         if value:
             return f"Your favourite {fm.group(1)} is {value}."
+    rel = re.search(r"how old is my (\w+)", ql)
+    if rel:
+        m = re.search(rf"my {rel.group(1)}(?:'s name is [A-Z][a-z]+ and (?:she|he) is| is)\s+(\d+)\b",
+                      q, re.I)
+        if not m:
+            for hq, _ha in _turns(history):
+                m = re.search(rf"my {rel.group(1)}(?:'s name is [A-Z][a-z]+ and (?:she|he) is| is)\s+(\d+)\b",
+                              hq, re.I)
+                if m:
+                    break
+        if m:
+            return f"Your {rel.group(1)} is {m.group(1)} years old."
+    rel = re.search(r"what(?:'s| is) my (\w+)(?:'s)? name", ql)
+    if rel:
+        for text in [q] + [hq for hq, _ha in _turns(history)]:
+            m = re.search(rf"my {rel.group(1)}'s name is ([A-Z][a-z]+)", text, re.I)
+            if m:
+                return f"Your {rel.group(1)}'s name is {m.group(1)}."
     if facts and re.search(r"\b(colour|color|rang)\b", ql):
         for (owner, thing), value in facts.items():
             if owner in ql and thing in ql:
@@ -220,6 +238,11 @@ def _json_answer(question):
         if m:
             raw = m.group(1).strip(" .")
             values[key] = int(raw) if raw.isdigit() else raw
+    if len(values) < len(keys) and len(keys) == 2:
+        m = re.search(r"\bfor\s+([A-Z][\w .'-]*?)\s+in\s+([A-Z][\w .'-]*?)\s*[.?!]?$", q)
+        if m:
+            values.setdefault(keys[0], m.group(1).strip())
+            values.setdefault(keys[1], m.group(2).strip())
     if len(values) < len(keys):
         return None  # model may know the rest; repair() enforces the shape
     return json.dumps({k: values[k] for k in keys})
@@ -337,7 +360,8 @@ def _algebra_answer(question):
 
 
 def _fmt_num(v):
-    return str(int(v)) if float(v).is_integer() else str(round(float(v), 4))
+    v = round(float(v), 4)
+    return str(int(v)) if v.is_integer() else str(v)
 
 
 def _quadratic_answer(question):
@@ -476,6 +500,205 @@ def _derivative_answer(question):
             f"{_fmt_num(power)} x^({_fmt_num(power)} - 1) = {term}.")
 
 
+# ------------------------------------------------- units / sequences / stats
+_UNITS = {  # unit -> (dimension, factor to base)
+    "km": ("length", 1000.0), "kilometre": ("length", 1000.0),
+    "kilometer": ("length", 1000.0), "m": ("length", 1.0),
+    "metre": ("length", 1.0), "meter": ("length", 1.0),
+    "cm": ("length", 0.01), "centimetre": ("length", 0.01),
+    "centimeter": ("length", 0.01), "mm": ("length", 0.001),
+    "millimetre": ("length", 0.001), "millimeter": ("length", 0.001),
+    "mile": ("length", 1609.344), "yard": ("length", 0.9144),
+    "feet": ("length", 0.3048), "foot": ("length", 0.3048),
+    "ft": ("length", 0.3048), "inch": ("length", 0.0254),
+    "inches": ("length", 0.0254), "in": ("length", 0.0254),
+    "kg": ("mass", 1000.0), "kilogram": ("mass", 1000.0),
+    "g": ("mass", 1.0), "gram": ("mass", 1.0),
+    "pound": ("mass", 453.592), "lb": ("mass", 453.592),
+    "tonne": ("mass", 1000000.0), "ton": ("mass", 1000000.0),
+    "litre": ("volume", 1000.0), "liter": ("volume", 1000.0),
+    "l": ("volume", 1000.0), "ml": ("volume", 1.0),
+    "millilitre": ("volume", 1.0), "milliliter": ("volume", 1.0),
+    "second": ("time", 1.0), "sec": ("time", 1.0),
+    "minute": ("time", 60.0), "min": ("time", 60.0),
+    "hour": ("time", 3600.0), "hr": ("time", 3600.0),
+    "day": ("time", 86400.0), "week": ("time", 604800.0),
+}
+
+
+def _unit_answer(question):
+    """Unit conversions: 'convert 5 feet to inches', 'how many minutes
+    are in 2.5 hours', '3 km in metres'. Exact, same-dimension only."""
+    q = str(question or "").lower()
+    unit = r"([a-z]+)"
+    m = (re.search(rf"convert\s+(\d+(?:\.\d+)?)\s*{unit}\s+(?:to|into|in)\s+{unit}", q)
+         or re.search(rf"how many\s+{unit}\s+(?:are\s+)?in\s+(\d+(?:\.\d+)?)\s*{unit}", q))
+    if m:
+        if m.re.pattern.startswith("convert"):
+            value, src, dst = float(m.group(1)), m.group(2), m.group(3)
+        else:
+            dst, value, src = m.group(1), float(m.group(2)), m.group(3)
+    else:
+        m = re.search(rf"\b(\d+(?:\.\d+)?)\s*{unit}\s+in\s+{unit}\b", q)
+        if not m:
+            return None
+        value, src, dst = float(m.group(1)), m.group(2), m.group(3)
+    src, dst = src.rstrip("s") if src not in _UNITS else src, \
+        dst.rstrip("s") if dst not in _UNITS else dst
+    if src not in _UNITS or dst not in _UNITS:
+        return None
+    dim_s, fac_s = _UNITS[src]
+    dim_d, fac_d = _UNITS[dst]
+    if dim_s != dim_d:
+        return None
+    result = value * fac_s / fac_d
+    label = dst if result == 1 or dst.endswith("s") else dst + "s"
+    approx = "" if float(result).is_integer() else \
+        f" (approx {round(result, 2)} {label})"
+    return (f"{_fmt_num(value)} {src} = {_fmt_num(value)} x "
+            f"{_fmt_num(fac_s / fac_d)} = "
+            f"{_fmt_num(round(result, 3))} {label}{approx}.")
+
+
+def _numbers_in(text):
+    return [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", text)]
+
+
+def _sequence_answer(question):
+    """Next term of an arithmetic / geometric / constant-second-difference
+    sequence, with the pattern shown."""
+    q = str(question or "")
+    if not re.search(r"\b(next|sequence|series|pattern)\b", q, re.I):
+        return None
+    m = re.search(r"(-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?){2,})", q)
+    if not m:
+        return None
+    nums = _numbers_in(m.group(1))
+    diffs = [b - a for a, b in zip(nums, nums[1:])]
+    shown = ", ".join(_fmt_num(n) for n in nums)
+    if len(set(diffs)) == 1:
+        nxt = nums[-1] + diffs[0]
+        return (f"The sequence {shown} increases by {_fmt_num(diffs[0])} "
+                f"each time, so the next number is {_fmt_num(nxt)}.")
+    if all(n != 0 for n in nums[:-1]):
+        ratios = [b / a for a, b in zip(nums, nums[1:])]
+        if len({round(r, 9) for r in ratios}) == 1:
+            nxt = nums[-1] * ratios[0]
+            return (f"The sequence {shown} multiplies by "
+                    f"{_fmt_num(ratios[0])} each time, so the next number "
+                    f"is {_fmt_num(nxt)}.")
+    second = [b - a for a, b in zip(diffs, diffs[1:])]
+    if second and len(set(second)) == 1:
+        nxt = nums[-1] + diffs[-1] + second[0]
+        return (f"In {shown} the differences are "
+                f"{', '.join(_fmt_num(d) for d in diffs)}, growing by "
+                f"{_fmt_num(second[0])} each time, so the next difference "
+                f"is {_fmt_num(diffs[-1] + second[0])} and the next "
+                f"number is {_fmt_num(nxt)}.")
+    return None
+
+
+def _stats_answer(question):
+    """Median / mean / mode / range / sum and sorting of a number list."""
+    q = str(question or "")
+    ql = q.lower()
+    m = re.search(r"(-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?){1,})", q)
+    if not m:
+        return None
+    nums = _numbers_in(m.group(1))
+    if re.search(r"\bsort\b", ql):
+        rev = bool(re.search(r"\b(descending|decreasing|reverse|largest first)\b", ql))
+        ordered = sorted(nums, reverse=rev)
+        return ", ".join(_fmt_num(n) for n in ordered)
+    stat = re.search(r"\b(median|mean|average|mode|range|sum|total)\b", ql)
+    if not stat:
+        return None
+    kind = stat.group(1)
+    ordered = sorted(nums)
+    if kind == "median":
+        mid = len(ordered) // 2
+        value = ordered[mid] if len(ordered) % 2 else \
+            (ordered[mid - 1] + ordered[mid]) / 2
+        return (f"Sorted: {', '.join(_fmt_num(n) for n in ordered)}. "
+                f"The median (middle value) is {_fmt_num(value)}.")
+    if kind in ("mean", "average"):
+        return (f"Mean = sum / count = {_fmt_num(sum(nums))} / {len(nums)} "
+                f"= {_fmt_num(sum(nums) / len(nums))}.")
+    if kind == "mode":
+        counts = {n: nums.count(n) for n in set(nums)}
+        best = max(counts.values())
+        modes = sorted(n for n, c in counts.items() if c == best)
+        if best == 1:
+            return "There is no mode - every number appears only once."
+        return (f"The mode is {', '.join(_fmt_num(n) for n in modes)} "
+                f"(appears {best} times).")
+    if kind == "range":
+        return (f"Range = largest - smallest = {_fmt_num(max(nums))} - "
+                f"{_fmt_num(min(nums))} = {_fmt_num(max(nums) - min(nums))}.")
+    return f"The sum is {_fmt_num(sum(nums))}."
+
+
+def _prime_answer(question):
+    q = str(question or "")
+    m = re.search(r"\bis\s+(\d+)\s+(?:a\s+)?prime", q, re.I)
+    if not m:
+        return None
+    n = int(m.group(1))
+    factor = next((d for d in range(2, int(n ** 0.5) + 1) if n % d == 0), None)
+    yes_no = bool(re.search(r"\byes or no\b", q, re.I))
+    if n < 2:
+        return "No" if yes_no else f"No, {n} is not prime - primes start at 2."
+    if factor:
+        return "No" if yes_no else \
+            f"No, {n} is not prime: {n} = {factor} x {n // factor}."
+    return "Yes" if yes_no else \
+        f"Yes, {n} is prime - its only divisors are 1 and {n}."
+
+
+def _wordplay_answer(question):
+    q = str(question or "")
+    m = re.search(r"reverse\s+(?:the\s+word\s+)?['\"]([A-Za-z]+)['\"]", q, re.I) \
+        or re.search(r"reverse\s+(?:the\s+word\s+)([A-Za-z]+)", q, re.I)
+    if m:
+        word = m.group(1)
+        if re.search(r"\bonly\b", q, re.I):
+            return word[::-1]
+        return f"'{word}' reversed is '{word[::-1]}'."
+    m = re.search(r"how many\s+(letters|vowels|consonants)\s+(?:are\s+)?in\s+"
+                  r"(?:the\s+word\s+)?['\"]([A-Za-z]+)['\"]", q, re.I)
+    if m:
+        kind, word = m.group(1).lower(), m.group(2)
+        vowels = sum(1 for c in word.lower() if c in "aeiou")
+        count = {"letters": len(word), "vowels": vowels,
+                 "consonants": len(word) - vowels}[kind]
+        return f"The word '{word}' has {count} {kind}."
+    return None
+
+
+_WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+             "Saturday", "Sunday"]
+
+
+def _weekday_answer(question):
+    q = str(question or "")
+    ql = q.lower()
+    m = re.search(r"today is (\w+).*?\bin\s+(\d+)\s+days?\b", ql)
+    if m and m.group(1).capitalize() in _WEEKDAYS:
+        idx = _WEEKDAYS.index(m.group(1).capitalize())
+        n = int(m.group(2))
+        return (f"{n} days after {m.group(1).capitalize()} is "
+                f"{_WEEKDAYS[(idx + n) % 7]} "
+                f"({n} mod 7 = {n % 7} days forward).")
+    m = re.search(r"\b(after|before)\s+(\w+)\b", ql)
+    if m and m.group(2).capitalize() in _WEEKDAYS and \
+            re.search(r"\b(what|which|day|comes)\b", ql):
+        idx = _WEEKDAYS.index(m.group(2).capitalize())
+        step = 1 if m.group(1) == "after" else -1
+        return (f"The day {m.group(1)} {m.group(2).capitalize()} is "
+                f"{_WEEKDAYS[(idx + step) % 7]}.")
+    return None
+
+
 def plan(question, history=None):
     """Exact-task answer before the model, or None for open questions."""
     return (_safety_answer(question)
@@ -487,6 +710,12 @@ def plan(question, history=None):
             or _polygon_answer(question)
             or _quantity_answer(question)
             or _algebra_answer(question)
+            or _unit_answer(question)
+            or _sequence_answer(question)
+            or _stats_answer(question)
+            or _prime_answer(question)
+            or _wordplay_answer(question)
+            or _weekday_answer(question)
             or _note_answer(question)
             or _tool_answer(question)
             or _json_answer(question)
@@ -591,6 +820,20 @@ def _word_limit(answer, question):
     return " ".join(words[:n]).rstrip(".,;:") if len(words) > n else answer
 
 
+def _one_line_list(answer, question):
+    q = str(question or "")
+    if not re.search(r"\b(comma[- ]separated|one line)\b", q, re.I):
+        return answer
+    em = re.search(r"(?:are|is|:)\s+([A-Z][\w ]+(?:,\s*[\w ]+)+"
+                   r"(?:,?\s+and\s+[\w ]+)?)", str(answer))
+    if not em:
+        return answer
+    items = [i.strip(" .") for i in
+             re.split(r",\s*(?:and\s+)?|\s+and\s+", em.group(1))
+             if i.strip(" .")]
+    return ", ".join(items) if len(items) >= 2 else answer
+
+
 def repair(answer, question, history=None):
     """Verify the answer against the requested format; repair, never invent."""
     text = str(answer or "")
@@ -599,6 +842,7 @@ def repair(answer, question, history=None):
     text = _json_only(text, question)
     text = _code_only(text, question)
     text = _list_only(text, question)
+    text = _one_line_list(text, question)
     text = _exactly_n_sentences(text, question)
     text = _word_limit(text, question)
     return text
