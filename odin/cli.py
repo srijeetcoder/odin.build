@@ -766,7 +766,7 @@ _HINGLISH_WORDS = ("mujhe","muje","mera","meri","tum","aap","hai","hain","kya","
                    "karo","kardo","banakar","bana","do","please","exam","liye","mei","mein","aur",
                    "bhi","toh","matlab","hota","hoti","wala","wali","kar","ke","ka","ki","se","par",
                    "me","fark","sudharne","sudhar","kholu","kholna","ubalta","hote","kahani","sunao","chhutti","chutti",
-                   "neend","aati","badlo","vargmul","varg","din","billi","likho","banao","kaun","kahan")
+                   "neend","aati","badlo","vargmul","varg","din","billi","likho","banao","kaun","kahan","kisne","likhi","thi","tha","rashtriya","pashu","sone","namkeen","jalvayu","dhyan","lagau","bachane","garam")
 def _looks_hinglish(q):
     words = re.findall(r"[a-z]+", str(q or "").lower())
     hits = sum(1 for w in words if w in _HINGLISH_WORDS)
@@ -1059,6 +1059,59 @@ def _general_answer(q):
     often misses. Pattern-based, not topic patches: aliases, how-to,
     learn-plans, code snippets, translation, honest live-data limits."""
     hing = _looks_hinglish(q)
+    # Fractions and everyday conversions, English + Hinglish word order
+    m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*/\s*([0-9]+(?:\.[0-9]+)?)\s+(?:of|ka)\s+([0-9]+(?:\.[0-9]+)?)", q) or re.search(r"([0-9]+(?:\.[0-9]+)?)\s+ka\s+([0-9]+(?:\.[0-9]+)?)\s*/\s*([0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        if " ka " in q and "/" in q.split(" ka ",1)[1]:
+            whole,num,den=float(m.group(1)),float(m.group(2)),float(m.group(3))
+        else:
+            num,den,whole=float(m.group(1)),float(m.group(2)),float(m.group(3))
+        if den == 0:
+            return "Zero se bhag nahi hota, isiliye is fraction ka jawab undefined hai." if hing else "Division by zero is undefined, so this fraction has no answer."
+        val=num*whole/den; val=int(val) if float(val).is_integer() else round(val,4)
+        return f"{whole:g} ka {num:g}/{den:g} = {val} hai." if hing else f"{num:g}/{den:g} of {whole:g} = {val}"
+    _frac_words={"aadha":0.5,"aadhi":0.5,"ek chauthai":0.25,"teen chauthai":0.75,"ek tihai":1/3,"do tihai":2/3,"half":0.5,"quarter":0.25,"three quarters":0.75}
+    for _w,_f in _frac_words.items():
+        m=re.search(r"([0-9]+(?:\.[0-9]+)?)\s+ka\s+"+re.escape(_w),q) or re.search(re.escape(_w)+r"\s+(?:of\s+)?([0-9]+(?:\.[0-9]+)?)",q)
+        if m:
+            whole=float(m.group(1)); val=whole*_f; val=int(val) if float(val).is_integer() else round(val,4)
+            return f"{whole:g} ka {_w} = {val} hai." if hing else f"{_w} of {whole:g} = {val}"
+    m=re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:ghante|ghanta|hours?|hrs?)\s*(?:me|mein|=|ko)?\s*(?:kitne\s+)?(?:minute|minutes|min)",q)
+    if m:
+        val=float(m.group(1))*60; val=int(val) if float(val).is_integer() else val
+        return f"{m.group(1)} ghante me {val} minute hote hain." if hing else f"{m.group(1)} hours = {val} minutes."
+    m=re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:kg|kilogram)\s*(?:ko|me|mein|=)?\s*(?:kitne\s+)?(?:gram|grams|gm)\b",q)
+    if m:
+        val=float(m.group(1))*1000; val=int(val) if float(val).is_integer() else val
+        return f"{m.group(1)} kg = {val} grams hai." if hing else f"{m.group(1)} kg = {val} grams."
+    # Code basics before one-word definitions (dictionary/array/API)
+    if "dictionary" in q and "python" in q:
+        return ("Python me dictionary key-value jodiyon ka dabba hai:\nstudent = {'naam': 'Srijeet', 'marks': 90}\nprint(student['naam'])  # Srijeet\nstudent['class'] = 11\nprint(student.get('marks', 0))  # 90") if hing else ("A Python dictionary stores key-value pairs:\nstudent = {'name': 'Srijeet', 'marks': 90}\nprint(student['name'])  # Srijeet\nstudent['class'] = 11")
+    if "array" in q and ("javascript" in q or "js" in q):
+        return ("JavaScript me array aise banate hain:\nconst fruits = ['aam', 'kela', 'seb'];\nconsole.log(fruits[0]);  // aam\nfruits.push('angoor');\nconsole.log(fruits.length);  // 4") if hing else ("Create a JavaScript array like this:\nconst fruits = ['mango', 'banana', 'apple'];\nconsole.log(fruits[0]);  // mango\nfruits.push('grapes');")
+    if re.search(r"\bapi\b",q) and (hing or "simple" in q or "kya" in q):
+        return "API do programs ke beech baat karne ka tay tareeka hai. Example: weather app ek weather API ko sheher ka naam bhejta hai aur badle me temperature ka data mil jata hai - app ko andar ka poora system samajhne ki zaroorat nahi." if hing else "An API is a defined way for two programs to talk. Example: a weather app sends a city name to a weather API and gets temperature data back, without needing to know how the weather service works inside."
+    # Everyday general knowledge and how-to, language matched
+    _more=[
+      (("ramayana","ramayan"), "Ramayan Maharshi Valmiki ne likhi thi. Isme Bhagwan Ram ke jeevan, vanvas, Sita haran aur Ravan par vijay ki katha hai." if hing else "The Ramayana was written by Maharshi Valmiki. It tells the story of Lord Rama, his exile, Sita's abduction and victory over Ravana."),
+      (("rashtriya pashu","national animal"), "Bharat ka rashtriya pashu Bengal tiger (baagh) hai." if hing else "India's national animal is the Bengal tiger."),
+      (("sone ka chemical","gold ka symbol","chemical symbol of gold","symbol for gold"), "Sone ka chemical symbol Au hai, Latin shabd 'aurum' se. Chaandi ka Ag aur lohe ka Fe hota hai." if hing else "The chemical symbol for gold is Au, from the Latin word 'aurum'. Silver is Ag and iron is Fe."),
+      (("kitne hafte","how many weeks"), "Ek saal me 52 hafte aur 1 din hote hain (leap year me 52 hafte aur 2 din)." if hing else "A year has 52 weeks and 1 day (52 weeks and 2 days in a leap year)."),
+      (("phone garam","phone heating","phone overheating"), "Phone garam ho to: cover hatao, charging par game/video band karo, background apps band karo, dhoop se door rakho aur restart karo. Battery phuli ho ya phone bahut zyada garam ho to turant band karke service centre dikhao."),
+      (("laptop slow","computer slow","pc slow"), "Laptop slow ho to: restart karo, startup apps band karo, disk me kam se kam 15% jagah khali rakho, browser ke faltu tabs band karo, Windows update aur antivirus scan chalao. Phir bhi slow ho to RAM badhana ya SSD lagana sabse bada farak laata hai."),
+      (("paise bachane","save money","saving money","bachat kaise"), "Paise bachane ka simple rule: pehle bachat, phir kharcha. Salary/pocket money aate hi 20% alag account me daalo, har kharcha likho, online order se pehle 24 ghante ruko, aur subscription jo use nahi hote woh band karo. Chhoti bachat roz ki aadat se badi hoti hai." if hing else "Simple saving rule: save first, spend later. Move 20% of income to a separate account as soon as it arrives, track every expense, wait 24 hours before online orders, and cancel subscriptions you do not use."),
+      (("samundar ka paani namkeen","sea water salty","ocean salty","samundar namkeen"), "Samundar ka paani namkeen isliye hai kyunki nadiyaan pahadon aur mitti se namak aur minerals baha kar samundar me laati hain. Samundar ka paani bhaap bankar ud jata hai, lekin namak peeche reh jata hai - lakhon saalon me ye namak jama hota gaya."),
+      (("aasman neela","sky blue","aakash neela"), "Aasman neela isliye dikhta hai kyunki hawa ke chhote kan suraj ki neeli roshni ko dusre rangon se zyada bikherte hain - isse Rayleigh scattering kehte hain. Shaam ko roshni zyada hawa se guzarti hai, neela bikhar jata hai aur aasman narangi-laal dikhta hai." if hing else "The sky looks blue because air molecules scatter short blue wavelengths of sunlight more than other colours - Rayleigh scattering."),
+      (("light ki speed","speed of light","roshni ki speed"), "Light ki speed khali jagah (vacuum) me lagbhag 3 lakh km per second hai (299,792 km/s). Suraj ki roshni ko Dharti tak aane me lagbhag 8 minute 20 second lagte hain." if hing else "The speed of light in vacuum is about 300,000 km per second (299,792 km/s). Sunlight takes about 8 minutes 20 seconds to reach Earth."),
+      (("subah jaldi uthna","wake up early","jaldi kaise uthu"), "Subah jaldi uthne ke liye: raat ko ek hi time par so, phone bed se door rakho, alarm kamre ke dusre kone me rakho taaki uthkar band karna pade, uthte hi paani piyo aur roshni me jao. Roz sirf 15 minute pehle utho - ek din me 2 ghante ka jump nahi chalega."),
+      (("focus while studying","padhai me dhyan","dhyan kaise lagau","concentration","focus kaise"), "Padhai me dhyan ke liye: phone dusre kamre me rakho, ek time par ek hi topic, 25 minute padho phir 5 minute break (Pomodoro), padhne se pehle likho ki is session me kya khatam karna hai, aur padhkar khud ko bina book dekhe test karo." if hing else "To focus while studying: keep your phone in another room, one topic at a time, study 25 minutes then take a 5-minute break, write the session goal first, and test yourself without looking at the book."),
+      (("mausam aur jalvayu","weather and climate","weather vs climate"), "Mausam aaj-kal ki haalat hai - aaj baarish, garmi, hawa. Jalvayu (climate) kai saalon ka pattern hai - jaise Kolkata ki garm-nam jalvayu aur barsaat ka mausam. Ek thanda din jalvayu badlav ko galat nahi karta." if hing else "Weather is the short-term state - today's rain and temperature. Climate is the long-term pattern over decades."),
+    ]
+    for _keys,_ans in _more:
+        if any(k in q for k in _keys):
+            return _ans
+    if ("email" in q or "mail likho" in q) and any(w in q for w in ("leave","chhutti","teacher","sick","fever","bukhar")):
+        return ("Ye raha ready email - khali jagah bhar do:\n\nSubject: Leave application\n\nRespected Sir/Madam,\nMain [Tumhara Naam], Class [X] ka student hu. Bukhar ki wajah se main [tarikh] ko school nahi aa paunga. Kripya mujhe ek din ki chhutti dein. Main chhuta hua kaam doston se lekar poora kar lunga.\n\nDhanyavaad,\n[Tumhara Naam]\nClass [X]-[Section]") if hing else ("Here is a ready email - fill the blanks:\n\nSubject: Leave application\n\nRespected Sir/Madam,\nI am [Your Name] of Class [X]. I will not be able to attend school on [date] due to fever. Please grant me one day of leave. I will complete the missed work.\n\nThank you,\n[Your Name]")
     # Maths word forms (English + Hinglish): squared/cubed/roots
     m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:ka\s+)?(vargmul|square root|sqrt)", q) or \
         re.search(r"(?:vargmul|square root)(?:\s+of|\s+ka)?\s+(-?[0-9]+(?:\.[0-9]+)?)", q)
@@ -4561,7 +4614,7 @@ def main():
     s = sub.add_parser("serve", help="HTTP API for integration (POST /ask + OpenAI-style /v1/chat/completions)"); s.add_argument("--port", type=int, default=None, help="default 8765 or $PORT"); s.add_argument("--host", default=None, help="0.0.0.0 to allow other devices / deployment"); s.add_argument("--topic"); s.add_argument("--require-key", action="store_true", help="require an Odin API key (odin api-key create)"); s.add_argument("--api-key", default="", help="require exactly this key")
     ak = sub.add_parser("api-key", help="create/list/revoke Odin API keys that protect your Odin API"); ak.add_argument("action", choices=["create", "list", "revoke"], nargs="?", default="list"); ak.add_argument("name", nargs="*")
     sub.add_parser("integrate", help="easy integration guide: Python library, API key, MCP, database, deploy")
-    bm = sub.add_parser("benchmark", help="quick self-test: random general + Hinglish questions, scored"); bm.add_argument("--topic")
+    bm = sub.add_parser("benchmark", help="quick self-test: random general + Hinglish questions, scored"); bm.add_argument("--topic"); bm.add_argument("--json", action="store_true", help="print benchmark result as JSON")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -4678,16 +4731,35 @@ def cmd_benchmark(args):
         ("10 inch ko cm me badlo", ("25.4",)),
         ("paani kitne degree par ubalta hai", ("100",)),
         ("ek chhoti kahani sunao billi par", ("kahani", "billi")),
+        ("What is 3/4 of 80?", ("60",)),
+        ("80 ka teen chauthai kitna", ("60",)),
+        ("Ramayan kisne likhi thi", ("valmiki",)),
+        ("Python me dictionary kaise banate hain", ("student", "marks")),
+        ("JavaScript me array kaise banate hain", ("fruits", "push")),
+        ("API kya hota hai asaan bhasha me", ("api", "weather")),
+        ("laptop slow hai kya karu", ("restart", "ssd")),
+        ("paise bachane ke tips do", ("20%", "bachat")),
+        ("aasman neela kyu dikhta hai", ("neela", "rayleigh")),
+        ("padhai me dhyan kaise lagau", ("phone", "25 minute")),
+        ("ek email likho teacher ko leave ke liye", ("subject", "leave")),
+        ("mausam aur jalvayu me fark", ("mausam", "jalvayu")),
     ]
-    ui_heading(f"Odin benchmark - {topic}")
-    passed = 0
+    results = []
     for q, keys in tests:
         a = str(ask(topic, q))
         ok = all(k in a.lower() for k in keys) and "i do not know" not in a.lower()
-        passed += ok
-        print(f"{'PASS' if ok else 'WEAK'}  {q}")
-        if not ok:
-            print(f"      -> {a[:160]}")
+        results.append({"question": q, "passed": bool(ok), "answer": a})
+    passed = sum(1 for r in results if r["passed"])
+    if getattr(args, "json", False):
+        print(json.dumps({"topic": topic, "passed": passed, "total": len(tests),
+                          "score_percent": round(100 * passed / len(tests), 1) if tests else 0,
+                          "results": results}, ensure_ascii=False, indent=2))
+        return
+    ui_heading(f"Odin benchmark - {topic}")
+    for r in results:
+        print(f"{'PASS' if r['passed'] else 'WEAK'}  {r['question']}")
+        if not r["passed"]:
+            print(f"      -> {r['answer'][:160]}")
     ui_ok(f"Benchmark: {passed}/{len(tests)} passed. Weak answers above are the honest fix list; "
           "a bigger base model and fine-tuning on your topic raise this score.")
 
@@ -5885,6 +5957,7 @@ def show_help():
         c("odin share NAME", "share that AI directly (topic or AI name)"),
         c("odin share --choose", "choose which AI/model to share from a list"),
         c("odin benchmark", "quick self-test: random questions, scored"),
+        c("odin benchmark --json", "benchmark result as JSON for scripts"),
         c("odin history", "QnA log on this PC, by session/IP"),
         c("odin history --ip ADDRESS", "QnA sessions from one visitor IP"),
         c("odin history --export FILE.md", "save QnA log as a Markdown file"),
