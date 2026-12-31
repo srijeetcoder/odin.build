@@ -772,7 +772,7 @@ _HINGLISH_WORDS = ("mujhe","muje","mera","meri","tum","aap","hai","hain","kya","
                    "karo","kardo","banakar","bana","do","please","exam","liye","mei","mein","aur",
                    "bhi","toh","matlab","hota","hoti","wala","wali","kar","ke","ka","ki","se","par",
                    "me","fark","sudharne","sudhar","kholu","kholna","ubalta","hote","kahani","sunao","chhutti","chutti",
-                   "neend","aati","badlo","vargmul","varg","din","billi","likho","banao","kaun","kahan","kisne","likhi","thi","tha","rashtriya","pashu","sone","namkeen","jalvayu","dhyan","lagau","bachane","garam","pehla","dusra","teesra","niyam","saath","sath","bhatakta","khana")
+                   "neend","aati","badlo","vargmul","varg","din","billi","likho","banao","kaun","kahan","kisne","likhi","thi","tha","rashtriya","pashu","sone","namkeen","jalvayu","dhyan","lagau","bachane","garam","pehla","dusra","teesra","niyam","saath","sath","bhatakta","khana","ek","baar","aane","nikale","nikala","uchhala","phenka","teeno","dono","sikka","pasa","sankhya","zyada","kam","kul","wapas","rakhe","rakh")
 def _looks_hinglish(q):
     words = re.findall(r"[a-z]+", str(q or "").lower())
     hits = sum(1 for w in words if w in _HINGLISH_WORDS)
@@ -1193,11 +1193,187 @@ def _complex_answer(q):
         n = int(m.group(1) or m.group(2)); total = n * (n + 1) // 2
         return (f"Pehle {n} natural numbers ka yog = n(n+1)/2 = {n} x {n+1} / 2 = {total}.") if hing else (
                 f"Sum of first {n} natural numbers = n(n+1)/2 = {n} x {n+1} / 2 = {total}.")
-    if "probability" in q and len(nums) >= 2 and any(w in q for w in ("bag", "gende", "balls", "laal", "red")):
-        fav, other = nums[0], nums[1]; total = fav + other
-        return (f"Kul gende = {fmt(fav)} + {fmt(other)} = {fmt(total)}. Laal nikalne ki probability = anukool / kul = {fmt(fav)}/{fmt(total)} = {fmt(fav/total)} "
-                f"(lagbhag {fmt(fav/total*100)}%).") if hing else (
-                f"Total balls = {fmt(total)}. Probability = favourable / total = {fmt(fav)}/{fmt(total)} = {fmt(fav/total)} (about {fmt(fav/total*100)}%).")
+    # --- Probability families: urn/bag draws (with/without replacement),
+    # coin and dice. Pattern solver: any counts, any item names. ---
+    if any(w in q for w in ("probability", "prayikta", "chance", "sambhavna")):
+        def _frac(n, d):
+            if d == 0:
+                return "0"
+            g = math.gcd(int(n), int(d))
+            return f"{int(n)//g}/{int(d)//g}"
+        def _pct(n, d):
+            return fmt(100 * n / d) if d else "0"
+        # Coin tossed n times, all heads / all tails
+        if any(w in q for w in ("coin", "sikka")) and nums:
+            n = int(nums[0])
+            if 1 <= n <= 30 and any(w in q for w in ("head", "chit", "tail", "pat", "all", "saare", "sab")):
+                side = "tails" if any(w in q for w in ("tail", "pat")) else "heads"
+                if hing:
+                    return (f"Har baar {side} aane ka chance 1/2 hai aur har toss alag (independent) hai. "
+                            f"{n} baar saare {side}: (1/2)^{n} = 1/{2**n} (lagbhag {_pct(1, 2**n)}%).")
+                return (f"Each toss has probability 1/2 of {side}, and tosses are independent. "
+                        f"All {n} tosses {side}: (1/2)^{n} = 1/{2**n} (about {_pct(1, 2**n)}%).")
+        # Single fair die: even/odd, greater/less than, exact number
+        if any(w in q for w in ("die", "dice", "pasa", "paasa")):
+            fav = None; what = ""
+            if any(w in q for w in ("even", "sam sankhya", "sam number")):
+                fav, what = 3, "even number (2, 4, 6)"
+            elif any(w in q for w in ("odd", "visham")):
+                fav, what = 3, "odd number (1, 3, 5)"
+            else:
+                m = re.search(r"(?:greater than|more than|se bada|se zyada|>\s*)\s*([1-6])", q) or re.search(r"([1-6])\s+se\s+(?:bada|zyada)", q)
+                if m:
+                    fav = 6 - int(m.group(1)); what = f"number greater than {m.group(1)}"
+                else:
+                    m = re.search(r"(?:less than|se chhota|se kam|<\s*)\s*([1-6])", q) or re.search(r"([1-6])\s+se\s+(?:chhota|kam)", q)
+                    if m:
+                        fav = int(m.group(1)) - 1; what = f"number less than {m.group(1)}"
+                    elif nums and 1 <= nums[0] <= 6:
+                        fav, what = 1, fmt(nums[0])
+            if fav is not None:
+                if hing:
+                    return (f"Pase par kul 6 parinaam hote hain (1 se 6). {what} ke anukool parinaam = {fav}. "
+                            f"Probability = {fav}/6 = {_frac(fav, 6)} (lagbhag {_pct(fav, 6)}%).")
+                return (f"A fair die has 6 outcomes (1 to 6). Favourable outcomes for {what} = {fav}. "
+                        f"Probability = {fav}/6 = {_frac(fav, 6)} (about {_pct(fav, 6)}%).")
+        # Two-category bag/box: "5 nut 5 bolt", "4 red balls and 6 blue balls"
+        _stop = {"din", "day", "days", "minute", "minutes", "hour", "hours", "ghante", "ghanta",
+                 "saal", "year", "years", "percent", "rupaye", "rupees", "item", "items",
+                 "cheez", "cheezein", "time", "times", "baar", "nikale", "nikala", "nikalein",
+                 "drawn", "selected", "picked", "are", "is", "hai", "hain", "me", "mein",
+                 "se", "ka", "ki", "ke", "aur", "and", "the", "a", "an", "of", "to"}
+        def _sing(w):
+            return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+        _cats = []
+        for _cnt, _word in re.findall(r"([0-9]+)\s+([a-z]+)", q):
+            _word = _sing(_word)
+            if _word in _stop or any(c[1] == _word for c in _cats):
+                continue
+            _cats.append((int(_cnt), _word))
+            if len(_cats) == 2:
+                break
+        if len(_cats) == 2:
+            (a, la), (b, lb) = _cats
+            total = a + b
+            _wordnums = {"ek": 1, "one": 1, "do": 2, "two": 2, "teen": 3, "three": 3,
+                         "chaar": 4, "four": 4, "paanch": 5, "five": 5}
+            draw = None
+            m = (re.search(r"\b(?:draw|pick|select|choose|nikalo|nikalein|uthaao)\s+([0-9]+)", q)
+                 or re.search(r"([0-9]+)\s+(?:are\s+)?(?:drawn|selected|picked|nikale|nikala|nikalein|chune|uthaye|nikale gaye)", q)
+                 or re.search(r"([0-9]+)\s+(?:items?|cheezein)\s+(?:drawn|nikale|selected|picked)", q))
+            if m:
+                draw = int(m.group(1))
+            else:
+                m = re.search(r"\b(ek|one|do|two|teen|three|chaar|four|paanch|five)\b[^.]{0,20}?\b(?:drawn|selected|picked|nikale|nikala|chune|uthaye)\b", q)
+                if m:
+                    draw = _wordnums[m.group(1)]
+            def _stem(w):
+                return re.escape(w[:max(3, len(w) - 1)]) + r"\w*"
+            one_each = bool(re.search(r"(?:one|ek)\s+" + _stem(la) + r".*?(?:one|ek)\s+" + _stem(lb), q)
+                            or re.search(r"(?:one|ek)\s+" + _stem(lb) + r".*?(?:one|ek)\s+" + _stem(la), q)
+                            or any(w in q for w in ("one of each", "ek ek", "one each")))
+            if one_each:
+                draw = 2
+            if draw is None:
+                draw = 2 if any(w in q for w in ("both", "dono")) else 1
+            with_repl = any(w in q for w in ("with replacement", "wapas rakh", "wapas daal", "put back", "replaced"))
+            counts = {la: a, lb: b}
+            def _target():
+                m = re.search(r"(?:both|dono|all|saare|sab|teeno)\s+(?:are\s+)?(?:the\s+)?([a-z]+)", q)
+                if m and _sing(m.group(1)) in counts:
+                    return _sing(m.group(1))
+                m = re.search(r"(?:at least one|kam se kam ek|exactly one|theek ek|only one|sirf ek)\s+([a-z]+)", q)
+                if m and _sing(m.group(1)) in counts:
+                    return _sing(m.group(1))
+                # last category mentioned after the counts is usually the target
+                tail = q[q.rfind(lb):] if lb in q else q
+                if la in tail and lb not in tail[len(lb):]:
+                    return la
+                if lb in tail[len(lb):]:
+                    return lb
+                return la
+            target = _target()
+            tcount = counts[target]
+            other = lb if target == la else la
+            ocount = counts[other]
+            if draw > total and not with_repl:
+                return (f"Kul sirf {total} cheezein hain, bina wapas rakhe {draw} nikalna mumkin nahi. Probability = 0.") if hing else (
+                        f"There are only {total} items, so drawing {draw} without replacement is impossible. Probability = 0.")
+            # Ordered: first X, then Y
+            m = re.search(r"(?:first|pehla|pehle)\s+(?:is\s+)?([a-z]+).*?(?:then|second|dusra|phir)\s+(?:is\s+)?([a-z]+)", q)
+            if m and _sing(m.group(1)) in counts and _sing(m.group(2)) in counts and draw >= 2:
+                x, y = _sing(m.group(1)), _sing(m.group(2))
+                cx, cy = counts[x], counts[y] - (1 if x == y else 0)
+                num, den = cx * cy, total * (total if with_repl else total - 1)
+                second_den = total if with_repl else total - 1
+                if hing:
+                    return (f"Kul = {a} {la} + {b} {lb} = {total}. Pehla {x}: {cx}/{total}. "
+                            f"{'Wapas rakhne par dusra' if with_repl else 'Bina wapas rakhe dusra'} {y}: {cy}/{second_den}. "
+                            f"Probability = {cx}/{total} x {cy}/{second_den} = {num}/{den} = {_frac(num, den)} (lagbhag {_pct(num, den)}%).")
+                return (f"Total = {a} {la} + {b} {lb} = {total}. First {x}: {cx}/{total}. "
+                        f"Second {y} {'with' if with_repl else 'without'} replacement: {cy}/{second_den}. "
+                        f"Probability = {cx}/{total} x {cy}/{second_den} = {num}/{den} = {_frac(num, den)} (about {_pct(num, den)}%).")
+            # One of each (unordered)
+            if one_each and not with_repl:
+                num, den = a * b, math.comb(total, 2)
+                if hing:
+                    return (f"Kul = {a} {la} + {b} {lb} = {total}. Ek {la} aur ek {lb} chunne ke tareeke = C({a},1) x C({b},1) = {a} x {b} = {num}. "
+                            f"Kul 2 chunne ke tareeke = C({total},2) = {den}. Probability = {num}/{den} = {_frac(num, den)} (lagbhag {_pct(num, den)}%).")
+                return (f"Total = {a} {la} + {b} {lb} = {total}. Ways to pick one {la} and one {lb} = C({a},1) x C({b},1) = {num}. "
+                        f"Total ways to pick 2 = C({total},2) = {den}. Probability = {num}/{den} = {_frac(num, den)} (about {_pct(num, den)}%).")
+            # Both/all the same type (either)
+            if any(w in q for w in ("same type", "same kind", "ek jaise", "ek hi prakar", "both same", "dono ek")) and draw == 2 and not with_repl:
+                num, den = math.comb(a, 2) + math.comb(b, 2), math.comb(total, 2)
+                if hing:
+                    return (f"Kul = {total}. Dono {la}: C({a},2) = {math.comb(a,2)} tareeke. Dono {lb}: C({b},2) = {math.comb(b,2)} tareeke. "
+                            f"Kul tareeke C({total},2) = {den}. Probability = ({math.comb(a,2)} + {math.comb(b,2)})/{den} = {_frac(num, den)} (lagbhag {_pct(num, den)}%).")
+                return (f"Total = {total}. Both {la}: C({a},2) = {math.comb(a,2)} ways. Both {lb}: C({b},2) = {math.comb(b,2)} ways. "
+                        f"Total ways C({total},2) = {den}. Probability = {_frac(num, den)} (about {_pct(num, den)}%).")
+            # At least one target
+            if any(w in q for w in ("at least one", "kam se kam ek")) and not with_repl:
+                none_num, den = math.comb(ocount, draw), math.comb(total, draw)
+                num = den - none_num
+                if hing:
+                    return (f"Kul = {a} {la} + {b} {lb} = {total}. Kam se kam ek {target} = 1 - ek bhi {target} nahi. "
+                            f"Ek bhi {target} nahi matlab saare {other}: C({ocount},{draw})/C({total},{draw}) = {none_num}/{den}. "
+                            f"Probability = 1 - {none_num}/{den} = {_frac(num, den)} (lagbhag {_pct(num, den)}%).")
+                return (f"Total = {a} {la} + {b} {lb} = {total}. At least one {target} = 1 - no {target}. "
+                        f"No {target} means all {other}: C({ocount},{draw})/C({total},{draw}) = {none_num}/{den}. "
+                        f"Probability = 1 - {none_num}/{den} = {_frac(num, den)} (about {_pct(num, den)}%).")
+            # Exactly one target
+            if any(w in q for w in ("exactly one", "theek ek", "only one", "sirf ek")) and not with_repl and draw >= 2:
+                num = math.comb(tcount, 1) * math.comb(ocount, draw - 1)
+                den = math.comb(total, draw)
+                if hing:
+                    return (f"Kul = {total}. Theek ek {target} aur {draw-1} {other} chunne ke tareeke = C({tcount},1) x C({ocount},{draw-1}) = {num}. "
+                            f"Kul tareeke C({total},{draw}) = {den}. Probability = {num}/{den} = {_frac(num, den)} (lagbhag {_pct(num, den)}%).")
+                return (f"Total = {total}. Ways for exactly one {target} and {draw-1} {other} = C({tcount},1) x C({ocount},{draw-1}) = {num}. "
+                        f"Total ways C({total},{draw}) = {den}. Probability = {num}/{den} = {_frac(num, den)} (about {_pct(num, den)}%).")
+            # All drawn items are the target (the nut-bolt case), or single draw
+            if tcount < draw and not with_repl:
+                return (f"Bag me sirf {tcount} {target} hain, bina wapas rakhe {draw} {target} nikalna mumkin nahi. Probability = 0.") if hing else (
+                        f"There are only {tcount} {target}, so drawing {draw} {target} without replacement is impossible. Probability = 0.")
+            if with_repl:
+                terms = [f"{tcount}/{total}"] * draw
+                num, den = tcount ** draw, total ** draw
+            else:
+                terms = [f"{tcount-i}/{total-i}" for i in range(draw)]
+                num = den = 1
+                for i in range(draw):
+                    num *= tcount - i; den *= total - i
+            if draw == 1:
+                if hing:
+                    return (f"Kul = {a} {la} + {b} {lb} = {total}. {target} nikalne ki probability = anukool / kul = {tcount}/{total} = {_frac(tcount, total)} (lagbhag {_pct(tcount, total)}%).")
+                return (f"Total = {a} {la} + {b} {lb} = {total}. Probability of {target} = favourable / total = {tcount}/{total} = {_frac(tcount, total)} (about {_pct(tcount, total)}%).")
+            if hing:
+                why = ("Har baar wapas rakhne par kul wahi rehta hai." if with_repl else
+                       "Bina wapas rakhe har baar ek cheez kam ho jati hai, isiliye dusri baar upar-neeche dono me 1 kam hota hai.")
+                return (f"Kul = {a} {la} + {b} {lb} = {total}. {why} "
+                        f"{'Dono' if draw == 2 else 'Saare'} {target} ki probability = {' x '.join(terms)} = {num}/{den} = {_frac(num, den)} (lagbhag {_pct(num, den)}%).")
+            why = ("With replacement the total stays the same each draw." if with_repl else
+                   "Without replacement one item is gone after each draw, so both the favourable count and the total drop by 1.")
+            return (f"Total = {a} {la} + {b} {lb} = {total}. {why} "
+                    f"Probability {'both' if draw == 2 else 'all'} are {target} = {' x '.join(terms)} = {num}/{den} = {_frac(num, den)} (about {_pct(num, den)}%).")
     if ("compound interest" in q or "chakravriddhi" in q) and len(nums) >= 3:
         p, r, t = nums[0], nums[1], nums[2]; amt = p * (1 + r/100) ** t
         return (f"Compound interest me har saal byaaj par bhi byaaj lagta hai. Amount = {fmt(p)} x (1 + {fmt(r)}/100)^{fmt(t)} = {fmt(amt)} rupaye. "
@@ -5365,6 +5541,11 @@ def cmd_benchmark(args):
         ("Git branch merge conflict kaise solve karu step by step", ("git status", "git add")),
         ("Why does ice float on water but iron sink? Hinglish me samjhao", ("density", "tairti")),
         ("GDP aur GNP me fark kya hai example do", ("gdp", "gnp")),
+        ("Bag me 5 nut aur 5 bolt hai, 2 nikale, dono nut aane ki probability kya hai?", ("5/10 x 4/9", "2/9")),
+        ("A bag has 5 nuts and 5 bolts. Two are drawn without replacement. Probability both are bolts?", ("5/10 x 4/9", "2/9")),
+        ("Bag me 4 laal aur 6 neele gende hain, 2 nikale, ek laal ek neela aane ki probability?", ("8/15",)),
+        ("Bag me 5 nut aur 5 bolt hai, wapas rakh kar 2 nikale, dono nut ki probability?", ("1/4",)),
+        ("Ek sikka 3 baar uchhala, teeno baar head aane ki probability?", ("1/8",)),
     ]
     results = []
     for q, keys in tests:
