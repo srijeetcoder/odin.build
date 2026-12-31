@@ -47,7 +47,27 @@ odin forget-keys        # forget all API keys for this account
 odin export [topic]     # save your AI as one shareable .odin file (no API keys inside)
 odin import file.odin   # load an exported AI on any PC
 odin serve              # local API on http://127.0.0.1:8765
+odin voice              # voice chat: speak to your AI, it speaks back
+odin voice --check      # check voice + microphone engines on this PC
+odin say "hello"        # speak text aloud
 ```
+
+## Voice chat
+
+Talk to your AI hands-free: **Test your AI → 3. Voice chat**, or `odin voice`.
+Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
+
+- **Odin speaks** with the voice already built into your OS — Windows
+  System.Speech, macOS `say`, Linux `espeak-ng` — so nothing extra to
+  install on Windows/Mac (`sudo apt install espeak-ng` on Linux).
+- **Odin listens** with Windows' built-in dictation, or a local
+  whisper/vosk install on Mac/Linux. No recogniser? Voice chat falls
+  back to typing while Odin still speaks the answers.
+- Audio never leaves your PC. No cloud voice API, no API key — the
+  core AI and the voice are both local.
+- Power users can plug in any engine:
+  `ODIN_TTS_CMD='my-tts {text}'` and `ODIN_STT_CMD='my-stt'` (prints
+  the recognised text).
 
 ## Models
 

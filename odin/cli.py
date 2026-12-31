@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Odin - build your own local AI from the terminal. No GPU, no API key required."""
-import argparse, json, time, math, os, platform, re, shutil, subprocess, sys, urllib.request
+import argparse, json, time, math, os, platform, re, shlex, shutil, subprocess, sys, tempfile, urllib.request
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -286,7 +286,8 @@ GENERAL_KNOWLEDGE = [
     (("quantum computing", "quantum computer"), "Quantum computing uses qubits, which can exist in a superposition of 0 and 1, instead of ordinary bits that are only 0 or 1. For a few special problems - such as factoring large numbers or simulating molecules - a quantum computer could be far faster than a normal computer, though practical large-scale machines are still experimental."),
     (("rag", "retrieval augmented generation", "retrieval-augmented generation"), "RAG stands for Retrieval-Augmented Generation: before answering, the AI first retrieves the most relevant chunks from its own documents, then uses them as context to generate the answer. Example: Odin searches your topic documents first, so answers stay grounded in your material instead of being guessed."),
     (("fine tuning", "fine-tuning", "finetuning", "fine tune"), "Fine-tuning means taking an already-trained model and training it a little more on focused examples so it specialises in one topic or style. Example: Odin fine-tunes a small local model on quality topic examples, so the base model's general knowledge stays while topic answers get sharper."),
-    (("local ai", "why local", "cloud api", "offline ai"), "A local AI runs on your own PC: it works offline, needs no API key or per-call cost, and your data never leaves the machine. A cloud API is usually more powerful but needs internet, costs money per use, and sends your data to someone else's server. Odin is built local-first for exactly those reasons."),
+    (("voice chat", "talk to you", "speak to you", "can you speak", "can you talk"), "Yes - I can talk. Run 'odin voice' or choose Test your AI, then Voice chat: speak your question and I answer out loud using the voice built into this PC. It is fully local, so no audio leaves the machine and no API key is needed."),
+    (("local vs cloud", "local versus cloud", "local ai", "why local", "cloud api", "offline ai"), "A local AI runs on your own PC: it works offline, needs no API key or per-call cost, and your data never leaves the machine. A cloud API is usually more powerful but needs internet, costs money per use, and sends your data to someone else's server. Odin is built local-first for exactly those reasons."),
     (("kaise ho", "kaisa hai", "kaisi ho"), "Main badhiya hoon - main Odin hoon, is PC par locally chal raha hoon. Aap kuch bhi poochhiye: science, maths, ya apne topic ke baare mein."),
     (("speed of light",), "The speed of light in vacuum is about 3 x 10^8 metres per second (299,792 km/s) - nothing with mass can reach it. Light from the Sun takes about 8 minutes 20 seconds to reach Earth."),
     (("water formula", "chemical formula of water", "h2o"), "The chemical formula of water is H2O: each molecule has two hydrogen atoms bonded to one oxygen atom."),
@@ -583,6 +584,255 @@ def ask(topic, question):
             "You can also teach me by adding documents: odin rag add <file>. "
             "Once my local model is downloaded I can use its general knowledge too.")
 
+# --- Voice chat: talk to your AI, it talks back. Fully local. ---
+# Speech out uses the voice already built into the OS (Windows
+# System.Speech, macOS `say`, Linux espeak-ng/espeak/spd-say), so there
+# is nothing to install and no cloud API in the core. Speech in uses
+# Windows' built-in recogniser, or a local whisper/vosk if installed;
+# without one, voice chat falls back to typing while Odin still speaks.
+# Power users can override either side:
+#   ODIN_TTS_CMD='my-tts {text}'   ODIN_STT_CMD='my-stt'  (prints text)
+def _speech_text(text):
+    """Clean an answer so it sounds right spoken aloud."""
+    text = re.sub(r"\033\[[0-9;]*m", "", str(text))
+    text = re.sub(r"<think>.*?</think>", " ", text, flags=re.S | re.I)
+    text = re.sub(r"https?://\S+", "the link on screen", text)
+    text = re.sub(r"(?<=[0-9a-zA-Z])\*(?=[0-9a-zA-Z])", " times ", text)
+    text = re.sub(r"\^", " to the power ", text)
+    text = text.replace("%", " percent").replace(" = ", " equals ")
+    text = re.sub(r"[*_`#>]+", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+def _tts_engine():
+    if os.getenv("ODIN_TTS_CMD"):
+        return "custom (ODIN_TTS_CMD)"
+    system = platform.system()
+    if system == "Windows" and shutil.which("powershell"):
+        return "Windows built-in voice (offline)"
+    if system == "Darwin" and shutil.which("say"):
+        return "macOS built-in voice (offline)"
+    for name in ("espeak-ng", "espeak", "spd-say"):
+        if shutil.which(name):
+            return name + " (offline)"
+    return None
+
+def speak(text):
+    """Speak text aloud with the local OS voice. Returns True if spoken."""
+    text = _speech_text(text)
+    if not text:
+        return False
+    # Speak sentence by sentence: no engine chokes on a long answer,
+    # and Ctrl+C can stop between sentences.
+    chunks, cur = [], ""
+    for sent in re.split(r"(?<=[.!?])\s+", text):
+        if len(cur) + len(sent) > 500 and cur:
+            chunks.append(cur); cur = sent
+        else:
+            cur = (cur + " " + sent).strip()
+    if cur:
+        chunks.append(cur)
+    engine = _tts_engine()
+    if not engine:
+        return False
+    for chunk in chunks:
+        env = dict(os.environ, ODIN_VOICE_TEXT=chunk)
+        try:
+            if os.getenv("ODIN_TTS_CMD"):
+                cmd = [a.replace("{text}", chunk) for a in shlex.split(os.environ["ODIN_TTS_CMD"])]
+                if not any("{text}" in a for a in shlex.split(os.environ["ODIN_TTS_CMD"])):
+                    cmd.append(chunk)
+                subprocess.run(cmd, env=env, timeout=300)
+            elif platform.system() == "Windows":
+                script = ("Add-Type -AssemblyName System.Speech; "
+                          "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                          "$s.Speak($env:ODIN_VOICE_TEXT); $s.Dispose()")
+                subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                               env=env, timeout=300, capture_output=True)
+            elif platform.system() == "Darwin":
+                subprocess.run(["say", chunk], env=env, timeout=300)
+            elif shutil.which("espeak-ng") or shutil.which("espeak"):
+                subprocess.run([shutil.which("espeak-ng") or shutil.which("espeak"), chunk],
+                               env=env, timeout=300, capture_output=True)
+            elif shutil.which("spd-say"):
+                subprocess.run(["spd-say", "-w", chunk], env=env, timeout=300)
+        except KeyboardInterrupt:
+            raise
+        except Exception:
+            return False
+    return True
+
+def _stt_engine():
+    if os.getenv("ODIN_STT_CMD"):
+        return "custom (ODIN_STT_CMD)"
+    if platform.system() == "Windows" and shutil.which("powershell"):
+        return "Windows built-in dictation (offline)"
+    if shutil.which("whisper") or shutil.which("whisper-cli") or shutil.which("vosk-transcriber"):
+        if shutil.which("arecord") or shutil.which("ffmpeg") or shutil.which("sox") or shutil.which("rec"):
+            return "local whisper/vosk (offline)"
+    return None
+
+def _record_wav(seconds):
+    """Record mic audio to a temp wav with whatever recorder exists."""
+    fd, path = tempfile.mkstemp(suffix=".wav", prefix="odin-voice-")
+    os.close(fd)
+    cmds = []
+    if shutil.which("arecord"):
+        cmds.append(["arecord", "-q", "-d", str(seconds), "-f", "S16_LE", "-r", "16000", "-c", "1", path])
+    if shutil.which("rec"):
+        cmds.append(["rec", "-q", "-r", "16000", "-c", "1", path, "trim", "0", str(seconds)])
+    if shutil.which("ffmpeg"):
+        src = ":0" if platform.system() == "Darwin" else "default"
+        fmt = "avfoundation" if platform.system() == "Darwin" else "pulse"
+        cmds.append(["ffmpeg", "-y", "-loglevel", "error", "-f", fmt, "-i", src,
+                     "-t", str(seconds), "-ar", "16000", "-ac", "1", path])
+    for cmd in cmds:
+        try:
+            subprocess.run(cmd, timeout=seconds + 30, capture_output=True)
+            if Path(path).stat().st_size > 1000:
+                return path
+        except Exception:
+            continue
+    try: Path(path).unlink()
+    except Exception: pass
+    return None
+
+def listen_once(seconds=12):
+    """Listen to the mic once, return recognised text or ''."""
+    engine = _stt_engine()
+    if not engine:
+        return ""
+    try:
+        if os.getenv("ODIN_STT_CMD"):
+            out = subprocess.run(shlex.split(os.environ["ODIN_STT_CMD"]),
+                                 capture_output=True, text=True, timeout=seconds + 60)
+            lines = [l.strip() for l in out.stdout.splitlines() if l.strip()]
+            return lines[-1] if lines else ""
+        if platform.system() == "Windows":
+            script = ("Add-Type -AssemblyName System.Speech; "
+                      "try { $c = [System.Globalization.CultureInfo]::GetCultureInfo('en-IN'); "
+                      "$r = New-Object System.Speech.Recognition.SpeechRecognitionEngine($c) } "
+                      "catch { $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine }; "
+                      "$r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); "
+                      "$r.SetInputToDefaultAudioDevice(); "
+                      "try { $res = $r.Recognize([TimeSpan]::FromSeconds([int]$env:ODIN_LISTEN_SECONDS)); "
+                      "if ($res) { [Console]::Out.WriteLine($res.Text) } } catch {}; $r.Dispose()")
+            env = dict(os.environ, ODIN_LISTEN_SECONDS=str(seconds))
+            out = subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                                 capture_output=True, text=True, timeout=seconds + 60, env=env)
+            lines = [l.strip() for l in out.stdout.splitlines() if l.strip()]
+            return lines[-1] if lines else ""
+        wav = _record_wav(seconds)
+        if not wav:
+            return ""
+        try:
+            if shutil.which("vosk-transcriber"):
+                out = subprocess.run(["vosk-transcriber", "-i", wav, "-o", "-"],
+                                     capture_output=True, text=True, timeout=180)
+                return out.stdout.strip().splitlines()[-1].strip() if out.stdout.strip() else ""
+            if shutil.which("whisper-cli") and os.getenv("ODIN_WHISPER_MODEL"):
+                out = subprocess.run(["whisper-cli", "-m", os.environ["ODIN_WHISPER_MODEL"],
+                                      "-f", wav, "-nt"], capture_output=True, text=True, timeout=300)
+                return " ".join(out.stdout.split()).strip()
+            if shutil.which("whisper"):
+                with tempfile.TemporaryDirectory() as td:
+                    subprocess.run(["whisper", wav, "--model", os.getenv("ODIN_WHISPER_MODEL", "tiny"),
+                                    "--output_format", "txt", "--output_dir", td, "--fp16", "False"],
+                                   capture_output=True, timeout=600)
+                    txts = list(Path(td).glob("*.txt"))
+                    return txts[0].read_text(encoding="utf-8", errors="ignore").strip() if txts else ""
+        finally:
+            try: Path(wav).unlink()
+            except Exception: pass
+    except KeyboardInterrupt:
+        raise
+    except Exception:
+        return ""
+    return ""
+
+def voice_status():
+    return _tts_engine(), _stt_engine()
+
+def voice_chat(topic, speak_answers=True, typed=False):
+    """Hands-free loop: you speak, Odin answers out loud. Local only."""
+    tts, stt = voice_status()
+    print(f"\n{C['cyan']}{C['b']}Voice chat with your '{topic}' AI{C['reset']}")
+    print(f"  Odin speaks with: {tts or 'no voice found on this PC (answers stay on screen)'}")
+    print(f"  Odin listens with: {stt or 'no microphone recogniser found - you type, Odin speaks'}")
+    if platform.system() == "Linux" and not tts:
+        print(f"  {C['dim']}Tip: install a voice with: sudo apt install espeak-ng{C['reset']}")
+    print(f"  {C['dim']}Say or type 'exit' to stop. Ctrl+C stops Odin mid-sentence.{C['reset']}\n")
+    use_typed = typed or not stt
+    misses = 0
+    while True:
+        try:
+            if use_typed:
+                q = ask_input("You (type): ").strip()
+            else:
+                print(f"{C['cyan']}Listening... speak now{C['reset']} {C['dim']}(say 'exit' to stop){C['reset']}")
+                q = listen_once()
+                if not q:
+                    misses += 1
+                    if misses >= 2:
+                        print("I could not hear anything twice - switching to typing, I will still speak.")
+                        use_typed = True
+                    else:
+                        print("I did not catch that. Try again, a little closer to the mic.")
+                    continue
+                misses = 0
+                print(f"You: {q}")
+        except MenuExit as e:
+            if not e.eof:
+                print(f"{C['green']}{C['b']}Odin:{C['reset']} Bye! I will be here when you need me.\n")
+                if speak_answers:
+                    try: speak("Bye! I will be here when you need me.")
+                    except KeyboardInterrupt: pass
+            break
+        except KeyboardInterrupt:
+            print("\nVoice chat stopped."); break
+        if not q:
+            continue
+        if q.strip().lower().strip(".!") in {"exit", "quit", "stop", "bye", "goodbye", "bye odin", "stop odin"}:
+            print(f"{C['green']}{C['b']}Odin:{C['reset']} Bye! I will be here when you need me.\n")
+            if speak_answers:
+                try: speak("Bye! I will be here when you need me.")
+                except KeyboardInterrupt: pass
+            break
+        ans = spinner("Odin is thinking", lambda: ask(topic, q))
+        print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}\n")
+        if speak_answers:
+            try:
+                if not speak(ans):
+                    print(f"{C['dim']}(no voice engine on this PC, answer is on screen only){C['reset']}")
+            except KeyboardInterrupt:
+                print("(stopped speaking)\n")
+
+def cmd_voice(args):
+    cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
+    if args.check:
+        tts, stt = voice_status()
+        print(f"Odin speaks with:  {tts or 'NOT FOUND'}")
+        print(f"Odin listens with: {stt or 'NOT FOUND (voice chat will use typing + spoken answers)'}")
+        if platform.system() == "Linux" and not tts:
+            print("Install a voice: sudo apt install espeak-ng")
+        if platform.system() != "Windows" and not stt:
+            print("For microphone input on Mac/Linux, install whisper: pip install openai-whisper")
+        print("Audio never leaves this PC - no cloud voice API is used.")
+        return
+    if args.once:
+        ans = ask(topic, args.once)
+        print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}")
+        if not args.no_speak and not speak(ans):
+            print("(no voice engine on this PC, answer shown on screen only)")
+        return
+    voice_chat(topic, speak_answers=not args.no_speak, typed=args.typed)
+
+def cmd_say(args):
+    text = " ".join(args.text)
+    if not speak(text):
+        print(text)
+        print("(no voice engine found on this PC - on Linux: sudo apt install espeak-ng)")
+
 def cmd_run(args):
     banner()
     info = system_info()
@@ -690,6 +940,12 @@ def main():
     im = sub.add_parser("import", help="import an AI from a .odin file")
     im.add_argument("file"); im.add_argument("--force", action="store_true", help="overwrite an existing AI with the same topic")
     s = sub.add_parser("serve", help="local HTTP API for frontend integration"); s.add_argument("--port", type=int, default=8765); s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to allow other devices on same Wi-Fi")
+    v = sub.add_parser("voice", help="voice chat: speak to your AI, it speaks back (fully local)")
+    v.add_argument("--topic"); v.add_argument("--typed", action="store_true", help="type your questions, Odin still speaks")
+    v.add_argument("--no-speak", action="store_true", help="do not speak answers aloud")
+    v.add_argument("--check", action="store_true", help="show which local voice/mic engines were found")
+    v.add_argument("--once", default="", help="ask one question and speak the answer")
+    sy = sub.add_parser("say", help="speak text aloud with the local OS voice"); sy.add_argument("text", nargs="+")
     if "--help" in sys.argv or "-h" in sys.argv:
         show_help(); return
     args = p.parse_args()
@@ -719,6 +975,8 @@ def _dispatch(args):
     elif args.cmd == "export": export_ai(args.topic or None, args.out or None)
     elif args.cmd == "import": import_ai(args.file, force=args.force)
     elif args.cmd == "serve": cmd_serve(args)
+    elif args.cmd == "voice": cmd_voice(args)
+    elif args.cmd == "say": cmd_say(args)
     else: menu()
 
 
@@ -913,8 +1171,10 @@ def menu_test():
     print(f"{C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
     choice = ask_input("Select AI number [Enter = current]: ").strip()
     topic = topics[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(topics) else cfg.get("topic", topics[0])
-    print("  [38;5;220m[1m1.[0m Ask yourself\n  [38;5;220m[1m2.[0m Automated test (Gemini asks random questions and evaluates)")
-    mode = ask_input("Select 1-2 [Enter = 1]: ").strip()
+    print("  [38;5;220m[1m1.[0m Ask yourself\n  [38;5;220m[1m2.[0m Automated test (Gemini asks random questions and evaluates)\n  [38;5;220m[1m3.[0m Voice chat (speak to your AI, it speaks back)")
+    mode = ask_input("Select 1-3 [Enter = 1]: ").strip()
+    if mode == "3":
+        voice_chat(topic); return
     if mode == "2":
         qs = teacher(f"A student built a local AI about this topic: '{topic}'. Ask 5 fair conceptual questions a hackathon judge would ask about the topic itself, not about a library or tool. One per line, numbered. No other text.")
         questions = [re.sub(r"^\d+[.)]\s*", "", l).strip() for l in (qs or "").splitlines() if l.strip()][:5] or [f"Explain {topic}", f"Give an example of {topic}"]
@@ -930,6 +1190,8 @@ def menu_test():
         q = ask_input("You: ").strip()
         if q.lower() in {"exit", "quit"}: break
         if not q: continue
+        if q.lower() in {"/voice", "voice chat"}:
+            voice_chat(topic); continue
         ans = spinner("Odin is thinking", lambda: ask(topic, q))
         print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}\n")
 
@@ -1035,6 +1297,9 @@ def show_help():
         "8. Exit",
         "",
         "odin ask \"question\"     ask directly",
+        "odin voice              voice chat: speak, Odin speaks back (local)",
+        "odin voice --check      check voice + microphone engines",
+        "odin say \"hello\"        speak text aloud",
         "odin rag add file.pdf   add documents",
         "odin fine-tune          automatic Colab/Kaggle LoRA fine-tuning",
         "odin force --auto       full self-debug + auto-fix",
