@@ -17,10 +17,25 @@ irm https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.ps1 |
 # Mac/Linux:
 curl -s https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.sh | sh
 
-# Anywhere with Python:
-python -m pip install git+https://github.com/srijeetcoder/odin.build.git
+# npm (Node 18+; uses the Python 3.9+ already on your PC):
+npm install -g odin-ai
 odin
+# ...or try it once without installing:
+npx odin-ai
+
+# pip (Python 3.9+):
+pip install odin-ai
+odin
+# optional extras: pip install "odin-ai[pdf,voice]"
+
+# Until the npm/PyPI releases are published, install the same packages from GitHub:
+python -m pip install git+https://github.com/srijeetcoder/odin.build.git
+npm install -g github:srijeetcoder/odin.build
 ```
+
+Odin is one codebase shipped as two packages, both named `odin-ai` (npm + pip).
+JavaScript projects can also `const { OdinClient } = require("odin-ai")`.
+Package layout and release steps: [docs/PACKAGING.md](docs/PACKAGING.md).
 
 ## How it works
 
@@ -39,6 +54,7 @@ Type `exit` in any panel to return to the main menu.
 ```bash
 odin                    # main menu
 odin --help             # all commands
+odin --version          # show version
 odin system             # system info + recommended model
 odin ask "question"     # ask your local AI
 odin rag add notes.pdf  # add documents to your topic

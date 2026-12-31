@@ -1,0 +1,76 @@
+"use strict";
+/*
+ * Odin for JavaScript / Node.
+ *
+ * Talk to a running Odin API (start it with: odin serve --require-key):
+ *
+ *   const { OdinClient } = require("odin-ai");
+ *   const client = new OdinClient("http://127.0.0.1:8765", { apiKey: process.env.ODIN_API_KEY });
+ *   console.log(await client.ask("What is physics?"));
+ *
+ * Or just ask, with defaults from ODIN_BASE_URL / ODIN_API_KEY:
+ *
+ *   const { ask } = require("odin-ai");
+ *   console.log(await ask("What is physics?"));
+ *
+ * The CLI itself: npm install -g odin-ai, then run `odin`.
+ * Answers come from the local model on the PC running Odin - keep your
+ * API key on the server side, never ship it in browser code.
+ */
+
+class OdinClient {
+  constructor(baseUrl, options = {}) {
+    this.baseUrl = String(
+      baseUrl || process.env.ODIN_BASE_URL || "http://127.0.0.1:8765"
+    ).replace(/\/+$/, "");
+    this.apiKey = options.apiKey || process.env.ODIN_API_KEY || "";
+    this.timeoutMs = options.timeoutMs || 120000;
+  }
+
+  async _call(method, pathName, payload) {
+    const headers = { "content-type": "application/json" };
+    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
+    let response;
+    try {
+      response = await fetch(this.baseUrl + pathName, {
+        method,
+        headers,
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (err) {
+      throw new Error(
+        `Could not reach Odin at ${this.baseUrl} - is it running? ` +
+        `Start it with: odin serve --require-key (${err.message})`
+      );
+    }
+    const text = await response.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch (_) { data = { raw: text }; }
+    if (!response.ok) {
+      throw new Error(`Odin API error ${response.status}: ${text.slice(0, 300)}`);
+    }
+    return data;
+  }
+
+  /** Ask your local AI one question. Returns the answer text. */
+  async ask(question) {
+    const data = await this._call("POST", "/ask", { question: String(question) });
+    return data.answer || "";
+  }
+
+  /** OpenAI-style chat. messages: [{role, content}, ...]. Returns reply text. */
+  async chat(messages, model = "odin") {
+    const data = await this._call("POST", "/v1/chat/completions", { model, messages });
+    return data.choices[0].message.content;
+  }
+
+  async health() { return this._call("GET", "/health"); }
+  async models() { return this._call("GET", "/v1/models"); }
+}
+
+async function ask(question, options = {}) {
+  return new OdinClient(options.baseUrl, options).ask(question);
+}
+
+module.exports = { OdinClient, ask, version: "0.2.0" };

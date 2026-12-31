@@ -7,6 +7,7 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
+VERSION = "0.2.0"
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -286,6 +287,9 @@ def find_llama():
 
 
 GENERAL_KNOWLEDGE = [
+    (("install odin with npm", "install with npm", "npm install odin", "odin npm", "npm package", "npx odin", "use npx", "what is npm", "what is npx"), "Yes - Odin is also an npm package: run 'npm install -g odin-ai' and then just type 'odin' (or try it once without installing: 'npx odin-ai'). npm is the package manager that comes with Node.js, and npx runs a package without a permanent install. The npm package bundles Odin's code and launches it with the Python 3.9+ already on your PC - no pip step needed. In a JavaScript project you can also use it as a library: const { OdinClient } = require('odin-ai'), pointing at your running 'odin serve' API. Python is still required for the local model brain; if it is missing, Odin tells you exactly where to get it."),
+    (("install odin with pip", "install with pip", "pip install odin", "odin pip", "pip package", "what is pip", "what is pypi", "pypi"), "Yes - Odin is a pip package named odin-ai: run 'pip install odin-ai' (or 'python -m pip install odin-ai'), then type 'odin'. pip is Python's package installer and PyPI is the public library it downloads from. Extras: 'pip install odin-ai[pdf]' for PDF documents and 'pip install odin-ai[voice]' for natural voices. As a library: from odin import OdinAI. Until the PyPI release is published, the same package installs straight from GitHub: pip install git+https://github.com/srijeetcoder/odin.build.git"),
+    (("odin version", "which version", "what version"), "This is Odin version 0.2.0. Check yours any time with: odin --version. Update with whichever way you installed it: 'npm install -g odin-ai@latest', 'pip install --upgrade odin-ai', or re-run the one-line installer from the GitHub README. Your AIs, models and keys live in your home folder, so updating never deletes them."),
     (("import odin", "use odin as a library", "odin as a library", "python library", "use odin in my python", "use odin in python", "odinai", "from odin import"), "Yes - Odin is also a Python library, no server needed: from odin import OdinAI, then ai = OdinAI() uses your current AI (or OdinAI('pyq-gen-ai') for a specific one), and print(ai.ask('What is physics?')). You can also ai.add_documents(['notes.pdf']), ai.search('binary search'), ai.connect_database('app.db') and ai.query_database('SELECT ...'). Install once with: pip install git+https://github.com/srijeetcoder/odin.build.git - answers still come from your local model, fully offline. Full guide: run 'odin integrate'."),
     (("create an api key", "api key for odin", "odin api key", "make an api key", "generate api key"), "Run: odin api-key create my-app - Odin prints a key like odin_sk_... once; copy it then, because Odin stores only its hash and cannot show it again. Start the API with: odin serve --require-key, and send the key as 'Authorization: Bearer odin_sk_...' (or X-Odin-Api-Key header). Manage keys with: odin api-key list and odin api-key revoke <name>. This key protects YOUR Odin API; it is separate from teacher keys (Gemini/Groq), which are only for training."),
     (("mcp", "model context protocol", "connect odin to claude", "odin in cursor", "odin in claude"), "MCP (Model Context Protocol) is the standard plug that lets AI apps like Claude Desktop and Cursor call tools. Odin ships an MCP server: run 'odin mcp --config' and paste the printed JSON into your app's MCP settings. Then Claude/Cursor can call odin_ask (ask your local AI), odin_list_ais, odin_search_knowledge and odin_query_database - your model and documents stay on this PC, the other app only sends the question."),
@@ -1906,7 +1910,7 @@ def handle_mcp_message(msg):
     if method == "initialize":
         return result({"protocolVersion": params.get("protocolVersion") or "2024-11-05",
                        "capabilities": {"tools": {}},
-                       "serverInfo": {"name": "odin", "version": "0.1.0"}})
+                       "serverInfo": {"name": "odin", "version": VERSION}})
     if method in ("notifications/initialized", "notifications/cancelled") or mid is None:
         return None
     if method == "ping": return result({})
@@ -2872,7 +2876,9 @@ def menu_connect():
 
 def main():
     p = argparse.ArgumentParser(prog="odin", description="Build your own local AI from the terminal")
+    p.add_argument("--version", action="version", version=f"odin {VERSION}")
     sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("version", help="show Odin version")
     sub.add_parser("run", help="setup wizard: detect system, choose model, download, set topic")
     sub.add_parser("system", help="show system info and recommended model")
     a = sub.add_parser("ask", help="ask your local AI"); a.add_argument("question", nargs="+"); a.add_argument("--topic")
@@ -2926,7 +2932,8 @@ def main():
     except MenuExit:
         print("Bye.")
 def _dispatch(args):
-    if args.cmd == "run": cmd_run(args)
+    if args.cmd == "version": print(f"odin {VERSION}")
+    elif args.cmd == "run": cmd_run(args)
     elif args.cmd == "system":
         banner(); info = system_info(); print(json.dumps(info, indent=2)); print("Recommended:", recommend(info)["name"])
     elif args.cmd == "ask":
@@ -3229,6 +3236,7 @@ def show_help():
     box("Odin commands", [
         "odin                    open menu",
         "odin --help             this help",
+        "odin --version          show version (install: npm i -g odin-ai / pip install odin-ai)",
         "1. Make your own AI     system detect, model select, topic, auto build",
         "2. Connect / share      try-link, API, library, MCP, database, deploy",
         "3. Test your AI         chat with your AI, type exit to stop",

@@ -4,9 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "odin-ai"
-version = "0.1.0"
-description = "Build your own local AI from the terminal"
+version = "0.2.0"
+description = "Make your own local AI from the terminal - offline, no GPU, works on a weak laptop"
+readme = "README.md"
 requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Srijeet Chatterjee" }]
+keywords = ["local-ai", "llm", "cli", "rag", "fine-tuning", "offline", "qwen", "llama.cpp", "mcp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = []
 
 [project.optional-dependencies]
@@ -16,6 +29,11 @@ voice = ["edge-tts"]  # natural human-like voices (optional)
 [project.scripts]
 odin = "odin.cli:main"
 odin-force = "odin.cli:force_main"
+
+[project.urls]
+Homepage = "https://github.com/srijeetcoder/odin.build"
+Repository = "https://github.com/srijeetcoder/odin.build"
+Issues = "https://github.com/srijeetcoder/odin.build/issues"
 
 [tool.setuptools]
 packages = ["odin"]
