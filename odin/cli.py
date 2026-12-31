@@ -462,6 +462,24 @@ GENERAL_KNOWLEDGE = [
     (("spanish", "hola"), "Hello in Spanish is 'Hola' (pronounced OH-lah). A few more: thank you = gracias, please = por favor, goodbye = adios, yes = si, no = no."),
     (("transformer model", "attention mechanism"), "A transformer is the neural-network architecture behind modern language models. Its attention mechanism lets every word look at other words in the sentence and weigh which ones matter, so context is understood. Example: in 'the animal did not cross the street because it was tired', attention links 'it' to 'animal'."),
     (("cybersecurity", "cyber security", "hacking"), "Cybersecurity is protecting systems and data from attacks: strong unique passwords, two-factor authentication, updates, backups and not clicking suspicious links. Hacking means breaking into systems - ethical hackers do it with permission to find weaknesses first."),
+    (("virus and bacteria", "virus vs bacteria", "difference between a virus", "what is a virus", "what is bacteria"), "Bacteria are single-celled living organisms that can reproduce on their own; most are harmless or helpful, some cause disease and can be killed by antibiotics. Viruses are not alive on their own - they must hijack a host cell to copy themselves, so antibiotics do not work on them; vaccines and antivirals do. Example: tuberculosis is bacterial, flu is viral."),
+    (("democracy",), "Democracy is a system of government where citizens choose their leaders through free elections and have rights like free speech. Example: India is a parliamentary democracy - voters elect the Lok Sabha, and the majority party or coalition forms the government."),
+    (("national anthem of india", "jana gana mana", "who wrote the national anthem"), "India's national anthem 'Jana Gana Mana' was written by Rabindranath Tagore. It was first sung in 1911 and adopted as the national anthem in 1950."),
+    (("currency of the united kingdom", "currency of uk", "currency of britain", "currency of england"), "The currency of the United Kingdom is the pound sterling (GBP), symbolised by the pound sign. One pound is divided into 100 pence."),
+    (("largest desert",), "The largest desert in the world is Antarctica - a polar desert of about 14 million square kilometres, because a desert is defined by low rainfall, not heat. The largest hot desert is the Sahara in North Africa."),
+    (("chemical symbol for sodium", "symbol of sodium", "symbol for sodium"), "The chemical symbol for sodium is Na, from its Latin name 'natrium'. Example: common salt is sodium chloride, NaCl."),
+    (("monsoon",), "The monsoon is a seasonal wind reversal that brings heavy rain. In India, the southwest monsoon (roughly June to September) carries moist air from the Arabian Sea and Bay of Bengal, delivering most of the year's rainfall - vital for farming."),
+    (("why do we dream", "why do humans dream", "what are dreams"), "Dreams happen mainly during REM sleep, when the brain is active while the body rests. Scientists think dreaming helps process emotions and consolidate memories - rehearsing experiences and sorting what to keep. The exact purpose is still being researched."),
+    (("antibiotic resistance",), "Antibiotic resistance is when bacteria evolve so antibiotics no longer kill them. It grows when antibiotics are overused or courses are left unfinished - the toughest bacteria survive and multiply. That is why antibiotics should only be taken when prescribed, and never for viral colds."),
+    (("supply and demand",), "Supply and demand describes how prices are set: when demand for something rises or supply falls, price tends to rise; when supply rises or demand falls, price tends to fall. Example: mangoes are cheap in peak season (high supply) and costly off-season."),
+    (("constitution",), "A constitution is the supreme rulebook of a country: it defines how the government is formed, its powers and limits, and citizens' fundamental rights. Example: India's Constitution, adopted in 1950, is the longest written constitution in the world."),
+    (("hardware and software", "hardware vs software", "difference between hardware"), "Hardware is the physical part of a computer you can touch - CPU, RAM, screen, keyboard. Software is the programs and instructions that run on it - the operating system and apps. Example: your phone is hardware; Odin running on it is software."),
+    (("cloud computing", "what is the cloud"), "Cloud computing means using computers and storage over the internet instead of owning them: files, apps and servers live in a provider's data centre and you access them on demand. Example: Google Drive stores your files in the cloud. Odin is the opposite idea - your AI runs on your own PC."),
+    (("encryption", "what is encrypted"), "Encryption scrambles data with a key so only someone with the right key can read it. Example: HTTPS encrypts your connection to a website, so passwords cannot be read in transit. End-to-end encryption means even the service provider cannot read the messages."),
+    (("gps", "how does gps"), "GPS (Global Positioning System) works by timing signals from satellites: your phone receives signals from at least four satellites, measures how long each took to arrive, and calculates its exact position by trilateration - usually within a few metres."),
+    (("weather and climate", "weather vs climate", "difference between weather"), "Weather is the short-term state of the atmosphere - today's rain, temperature and wind. Climate is the long-term pattern over decades - for example, Kolkata has a hot, humid climate with a monsoon season. A cold day does not disprove a warming climate."),
+    (("first person in space", "first man in space", "yuri gagarin"), "The first person in space was Yuri Gagarin of the Soviet Union, who orbited Earth on 12 April 1961 in Vostok 1. The first Indian in space was Rakesh Sharma in 1984."),
+    (("climate change",), "Climate change is the long-term shift in Earth's climate, mainly today's warming caused by greenhouse gases like CO2 from burning fossil fuels. Effects include hotter heatwaves, shifting rainfall, melting glaciers and rising sea levels. Cutting emissions and switching to clean energy slows it."),
 ]
 
 def _finish_sentence(text):
@@ -583,6 +601,32 @@ def ask(topic, question, voice=False, brief=False):
         val = math.sqrt(float(m.group(1)))
         if val.is_integer(): val = int(val)
         return f"Square root of {m.group(1)} = {val}"
+    m = re.search(r"cube root of\s+(-?[0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        val = math.copysign(abs(float(m.group(1))) ** (1 / 3), float(m.group(1)))
+        if abs(val - round(val)) < 1e-9: val = int(round(val))
+        else: val = round(val, 4)
+        return f"Cube root of {m.group(1)} = {val}"
+    m = re.search(r"(?:square|cube) of\s+(-?[0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        n = float(m.group(1)); power = 2 if "square of" in q else 3
+        val = n ** power
+        if float(val).is_integer(): val = int(val)
+        return f"{'Square' if power == 2 else 'Cube'} of {m.group(1)} = {val}"
+    m = re.search(r"\b([0-9]{1,3})\s*factorial", q) or re.search(r"\b([0-9]{1,3})!", question)
+    if m:
+        n = int(m.group(1))
+        if n > 170:
+            return f"{n}! is astronomically large - too big to write out usefully here."
+        return f"{n}! = {math.factorial(n)}"
+    m = re.search(r"(?:average|mean) of\s+([0-9.,\s]+(?:and\s+[0-9.]+)?)", q)
+    if m:
+        nums = [float(x) for x in re.findall(r"[0-9]+(?:\.[0-9]+)?", m.group(1))]
+        if len(nums) >= 2:
+            val = sum(nums) / len(nums)
+            if float(val).is_integer(): val = int(val)
+            shown = ", ".join(str(int(x)) if x.is_integer() else str(x) for x in nums)
+            return f"Average of {shown} = {val}"
     m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(?:degrees?\s*)?(celsius|centigrade|c)\b.*\b(fahrenheit|f)\b", q)
     if m:
         c = float(m.group(1)); f = c * 9 / 5 + 32
