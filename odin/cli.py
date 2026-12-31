@@ -17,7 +17,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "audit-1"  # visible stamp: proves which build served a page
+BUILD = "eval-fast-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -99,10 +99,31 @@ def ui_heading(text):
 def ui_option(n, text, note=""):
     tail = f"  {C['dim']}{note}{C['reset']}" if note else ""
     print(f"  {GOLD}{C['b']}{n}.\033[0m {text}{tail}")
-def ui_ok(text): print(f"  {PALE}{C['b']}✓\033[0m {text}")
-def ui_warn(text): print(f"  {AMBER}{C['b']}!\033[0m {text}")
-def ui_info(text): print(f"  {GOLD}›\033[0m {text}")
-def ui_note(text): print(f"  {C['dim']}{text}{C['reset']}")
+_CONSOLE_LOCK = threading.RLock()
+_PROGRESS = {"line": ""}
+def _console_print(text=""):
+    """Print one clean line even while a \r progress bar is live in
+    another thread: clear the bar, print, redraw the bar below."""
+    with _CONSOLE_LOCK:
+        if _PROGRESS["line"]:
+            sys.stdout.write("\r\033[K" + str(text) + "\n" + _PROGRESS["line"])
+        else:
+            sys.stdout.write(str(text) + "\n")
+        sys.stdout.flush()
+def _progress_draw(line):
+    with _CONSOLE_LOCK:
+        _PROGRESS["line"] = line
+        sys.stdout.write("\r\033[K" + line); sys.stdout.flush()
+def _progress_done():
+    with _CONSOLE_LOCK:
+        if _PROGRESS["line"]:
+            sys.stdout.write("\r\033[K" + _PROGRESS["line"] + "\n")
+            _PROGRESS["line"] = ""
+            sys.stdout.flush()
+def ui_ok(text): _console_print(f"  {PALE}{C['b']}✓\033[0m {text}")
+def ui_warn(text): _console_print(f"  {AMBER}{C['b']}!\033[0m {text}")
+def ui_info(text): _console_print(f"  {GOLD}›\033[0m {text}")
+def ui_note(text): _console_print(f"  {C['dim']}{text}{C['reset']}")
 def ui_step(n, total, text):
     print(f"\n  {GOLD}{C['b']}Step {n} of {total}\033[0m  {text}")
 
@@ -294,7 +315,7 @@ def _download_once(url, part, expected, label):
                     break
                 fh.write(chunk); have += len(chunk)
                 now = time.time()
-                if now - last_draw >= 0.25 or (total and have >= total):
+                if now - last_draw >= 0.5 or (total and have >= total):
                     last_draw = now
                     elapsed = max(now - started, 0.001)
                     speed = (have - start_have) / elapsed
@@ -304,11 +325,10 @@ def _download_once(url, part, expected, label):
                         bar = "#" * filled + "-" * (30 - filled)
                         bubble = ("·", "○", "◯", "◎", "✦", "*")[pct % 6]
                         eta = f" ETA {int((total - have) / speed)}s" if speed > 0 and have < total else ""
-                        sys.stdout.write(f"\r  [{bar}] {pct}% {bubble} {_fmt_bytes(have)}/{_fmt_bytes(total)} {_fmt_bytes(speed)}/s{eta}   ")
+                        _progress_draw(f"  [{bar}] {pct}% {bubble} {_fmt_bytes(have)}/{_fmt_bytes(total)} {_fmt_bytes(speed)}/s{eta}")
                     else:
-                        sys.stdout.write(f"\r  {_fmt_bytes(have)} downloaded {_fmt_bytes(speed)}/s   ")
-                    sys.stdout.flush()
-    sys.stdout.write("\n"); sys.stdout.flush()
+                        _progress_draw(f"  {_fmt_bytes(have)} downloaded {_fmt_bytes(speed)}/s")
+    _progress_done()
     return total or have
 
 def download(model, retries=3):
@@ -969,7 +989,7 @@ def teacher(prompt):
                 return d["candidates"][0]["content"]["parts"][0]["text"]
             except urllib.error.HTTPError as e:
                 last_err = f"{model_name}: HTTP {e.code} {e.read().decode()[:200]}"
-        print(f"\033[38;5;214mGemini unavailable, trying other saved APIs...\033[0m")
+        _console_print(f"\033[38;5;214mGemini unavailable, trying other saved APIs...\033[0m")
     for env_name, file_name in [("GROQ_API_KEY", "groq_key"), ("OPENROUTER_API_KEY", "openrouter_key")]:
         if not os.getenv(env_name) and key_path(file_name).exists():
             os.environ[env_name] = key_path(file_name).read_text(encoding="utf-8", errors="ignore").strip()
@@ -1385,7 +1405,7 @@ def find_llama_server():
                         return str(exe)
     return None
 
-def _fast_llama(prompt, model_path):
+def _fast_llama(prompt, model_path, n_predict=768, timeout=60):
     """Fast path: keep llama-server loaded once (model reload per question
     was the main share-chat delay) and reuse the prompt KV cache.
     Returns '' on any failure so the caller falls back to one-shot llama."""
@@ -1414,11 +1434,11 @@ def _fast_llama(prompt, model_path):
                 else:
                     return ""
             port = _LLAMA_SERVER["port"]
-        body = json.dumps({"prompt": prompt, "n_predict": 768, "temperature": 0.5,
+        body = json.dumps({"prompt": prompt, "n_predict": n_predict, "temperature": 0.5,
                            "cache_prompt": True, "stop": ["\nYou:", "\nUser:", "\nQuestion:", "<|im_end|>"]}).encode()
         req = urllib.request.Request(f"http://127.0.0.1:{port}/completion", data=body,
                                      headers={"content-type": "application/json"})
-        data = json.load(urllib.request.urlopen(req, timeout=60))
+        data = json.load(urllib.request.urlopen(req, timeout=timeout))
         return str(data.get("content", ""))
     except Exception:
         return ""
@@ -4361,9 +4381,13 @@ def _general_answer(q):
             return f"Hinglish/Hindi me: {hi}"
     return None
 
-def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None):
+def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None, eval_mode=False):
     topic = str(topic or "general")
     question = str(question or "")
+    if eval_mode:
+        # Held-out testing must be fast and honest: persistent model server,
+        # short answers, no web (it tests the local AI), no retries.
+        fast, brief, web = True, True, False
     q = question.strip().lower().strip("?!. ").replace(",", "")
     if not q:
         return "Ask me a question - for example: What is " + topic.replace("-", " ") + "?"
@@ -4512,9 +4536,11 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
         if fast:
             # Share chat: core prompt, validate, retry once with correction.
             reason = ""
-            for _attempt in range(2):
+            for _attempt in range(1 if eval_mode else 2):
                 prompt = _core_prompt(topic, question, context, history, fast=True, retry_reason=reason)
-                raw = _fast_llama(prompt, model_path)
+                raw = _fast_llama(prompt, model_path,
+                                  n_predict=192 if eval_mode else 768,
+                                  timeout=40 if eval_mode else 60)
                 text = _fix_explain_start(_api_clean(_clean_answer(raw)), q) if raw else ""
                 ok, reason = _validate_answer(text, q)
                 if ok and _answer_confidence(text, q) >= 0.55:
@@ -4528,45 +4554,46 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
                         return text
                     break
             # fall through to one-shot llama below with fast flags
-        prompt = _core_prompt(topic, question, context, history, voice=voice, brief=brief)
-        _ctx = "1536" if fast else "4096"
-        _tries = ([["-c", _ctx, "--temp", "0.5", "--log-disable", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.5"]]
-                  if fast else
-                  [["-c", _ctx, "--temp", "0.7", "--log-disable", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.7"], []])
-        _reason = ""
-        for _attempt in range(2):  # second pass = corrective retry
-            if _attempt:
-                prompt = _core_prompt(topic, question, context, history, fast=fast,
-                                      voice=voice, brief=brief, retry_reason=_reason)
-            for extra in _tries:
-                try:
-                    out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "512" if fast else "384" if voice else "1024", "--no-display-prompt"] + extra,
-                                         capture_output=True, text=True, timeout=90 if fast else 180, input="")
-                    text = _clean_answer(out.stdout)
-                    text = _fix_explain_start(_api_clean(text), q)
-                    ok, _reason = _validate_answer(text, q)
-                    if ok and _answer_confidence(text, q) >= 0.55:
-                        if fast: _ASK_CACHE[(topic, q)] = text
-                        return text
-                    if ok:  # weak/unknown: automatic web search, then decide
-                        _web = _try_web_fallback(question, q, web, status=status)
-                        if _web:
-                            return _web
-                        if not _REFUSAL_RE.search(text):
+        if not eval_mode:  # eval never reloads the model one-shot
+            prompt = _core_prompt(topic, question, context, history, voice=voice, brief=brief)
+            _ctx = "1536" if fast else "4096"
+            _tries = ([["-c", _ctx, "--temp", "0.5", "--log-disable", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.5"]]
+                      if fast else
+                      [["-c", _ctx, "--temp", "0.7", "--log-disable", "-t", _llama_threads(), "-tb", _llama_threads(), "-r", "\nYou:", "-r", "\nUser:", "-r", "\nQuestion:"], ["-c", _ctx, "--temp", "0.7"], []])
+            _reason = ""
+            for _attempt in range(2):  # second pass = corrective retry
+                if _attempt:
+                    prompt = _core_prompt(topic, question, context, history, fast=fast,
+                                          voice=voice, brief=brief, retry_reason=_reason)
+                for extra in _tries:
+                    try:
+                        out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "512" if fast else "384" if voice else "1024", "--no-display-prompt"] + extra,
+                                             capture_output=True, text=True, timeout=90 if fast else 180, input="")
+                        text = _clean_answer(out.stdout)
+                        text = _fix_explain_start(_api_clean(text), q)
+                        ok, _reason = _validate_answer(text, q)
+                        if ok and _answer_confidence(text, q) >= 0.55:
+                            if fast: _ASK_CACHE[(topic, q)] = text
                             return text
-                        _reason = "said it does not know"
-                        break
-                    if out.stderr and extra == [] and os.environ.get("ODIN_DEBUG"):
-                        # Perf/log noise stays hidden unless debugging.
-                        note = "\n".join(
-                            line for line in out.stderr.splitlines()
-                            if not re.search(r"common_perf_print|llama_|ggml_|print_info", line))
-                        if note.strip():
-                            print(f"\033[38;5;214mLocal model note: {note.strip()[-300:]}\033[0m")
-                except Exception:
-                    pass
-            if not _reason:
-                break
+                        if ok:  # weak/unknown: automatic web search, then decide
+                            _web = _try_web_fallback(question, q, web, status=status)
+                            if _web:
+                                return _web
+                            if not _REFUSAL_RE.search(text):
+                                return text
+                            _reason = "said it does not know"
+                            break
+                        if out.stderr and extra == [] and os.environ.get("ODIN_DEBUG"):
+                            # Perf/log noise stays hidden unless debugging.
+                            note = "\n".join(
+                                line for line in out.stderr.splitlines()
+                                if not re.search(r"common_perf_print|llama_|ggml_|print_info", line))
+                            if note.strip():
+                                print(f"\033[38;5;214mLocal model note: {note.strip()[-300:]}\033[0m")
+                    except Exception:
+                        pass
+                if not _reason:
+                    break
     rag = _rag_answer(topic, question, hits) if hits else ""
     if rag:
         rag += _rag_sources(hits)
@@ -4604,14 +4631,14 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
             "You can also teach me by adding documents: odin rag add <file>. "
             "Once my local model is downloaded I can use its general knowledge too.")
 
-def ask(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None):
+def ask(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None, eval_mode=False):
     """Ask an Odin AI. Pass status=callable to watch the live process:
     thinking -> searching the web -> reading sources -> writing -> done.
     Events are dicts {type, stage, message, ...}; the answer itself is
     still returned as a plain string with citations when the web was used."""
     _emit_status(status, "thinking", "Thinking...")
     answer = _ask_impl(topic, question, voice=voice, brief=brief, fast=fast,
-                       history=history, web=web, status=status)
+                       history=history, web=web, status=status, eval_mode=eval_mode)
     _emit_status(status, "done", "Answer ready.")
     return answer
 
@@ -9723,9 +9750,11 @@ def _write_training_dataset(topic, train_rows, eval_rows, stats):
     proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
     return folder
 
-def evaluate_ai(topic, phase="evaluation", limit=8):
+def evaluate_ai(topic, phase="evaluation", limit=6, progress=True, budget_s=240):
     """Score the AI on held-out questions it was never trained on.
-    Writes evaluation.md and records the score in project.json."""
+    Fast eval mode: persistent model server, short answers, no web, no
+    retries, per-question progress with ETA, overall time budget, and
+    Ctrl+C skips the rest instead of hanging. Writes evaluation.md."""
     folder = HOME / "topics" / topic
     eval_rows = []
     if (folder / "eval.jsonl").exists():
@@ -9736,12 +9765,28 @@ def evaluate_ai(topic, phase="evaluation", limit=8):
     tests = eval_rows[:limit]
     if not tests:
         return None
-    passed, lines = 0, []
-    for r in tests:
+    passed, lines, skipped = 0, [], 0
+    started = time.time()
+    for idx, r in enumerate(tests, 1):
         prompt = r.get("prompt") or r.get("instruction", "")
         expected = r.get("response") or r.get("output", "")
+        if time.time() - started > budget_s:
+            skipped = len(tests) - idx + 1
+            if progress:
+                ui_warn(f"Held-out test time budget reached - skipping {skipped} question(s). "
+                        "Your AI is ready; run the test again any time from Test your AI.")
+            break
+        if progress:
+            done_s = time.time() - started
+            eta = f", ETA ~{int(done_s / max(idx - 1, 1) * (len(tests) - idx + 1))}s" if idx > 1 else ""
+            _console_print(f"  Held-out test {idx}/{len(tests)} ({int(done_s)}s elapsed{eta}, Ctrl+C to skip): {prompt[:70]}")
         try:
-            ans = ask(topic, prompt)
+            ans = ask(topic, prompt, eval_mode=True)
+        except KeyboardInterrupt:
+            skipped = len(tests) - idx + 1
+            if progress:
+                ui_warn("Held-out test skipped - your AI is ready to use.")
+            break
         except Exception as e:
             ans = f"(error: {e})"
         ok, reason = _validate_answer(ans, prompt)
@@ -9754,19 +9799,20 @@ def evaluate_ai(topic, phase="evaluation", limit=8):
                      + (f" ({reason})" if not ok else "" if content_ok else " (off-topic)"))
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     report = (f"# {topic} - held-out evaluation\n\n- Phase: {phase}\n- When: {stamp}\n"
-              f"- Score: {passed}/{len(tests)} held-out questions passed "
-              "(quality gate + content check; these questions were never trained on)\n\n"
+              f"- Score: {passed}/{len(tests) - skipped} held-out questions passed "
+              f"({skipped} skipped; quality gate + content check; never trained on)\n"
+              f"- Time: {int(time.time() - started)}s (fast eval mode, local only)\n\n"
               + "\n".join(lines) + "\n")
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "evaluation.md").write_text(report, encoding="utf-8")
     proj_file = folder / "project.json"
     proj = load_json(proj_file, {})
     history = proj.get("eval_history") or []
-    history.append({"phase": phase, "score": passed, "total": len(tests), "when": stamp})
-    proj.update({"eval_score": passed, "eval_total": len(tests), "eval_phase": phase,
+    history.append({"phase": phase, "score": passed, "total": len(tests) - skipped, "when": stamp})
+    proj.update({"eval_score": passed, "eval_total": len(tests) - skipped, "eval_phase": phase,
                  "eval_history": history[-10:]})
     proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
-    return passed, len(tests)
+    return passed, len(tests) - skipped
 
 def prepare_finetune_dataset(topic, limit, progress=True):
     """Full fine-tune preparation with clear steps and no manual work:
@@ -10063,11 +10109,12 @@ def menu_train():
     ui_ok(f"Topic: {topic} | knowledge chunks: {n_chunks} | unique training examples: {n_rows}")
     ui_note(_specialization_note(topic))
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
-    score = spinner("Testing on held-out questions (never trained on)",
-                    lambda: evaluate_ai(topic, phase="after creation, before fine-tuning"))
-    if score:
-        ui_ok(f"Held-out test: {score[0]}/{score[1]} passed. Full report: evaluation.md")
-    print(spinner("Running automatic test", lambda: judge_report(topic, model["name"])))
+    print("Held-out test (fast, local only, progress shown)?\n  \033[38;5;220m\033[1m1.\033[0m Run it\n  \033[38;5;220m\033[1m2.\033[0m Skip, start using my AI")
+    if ask_input("Select 1-2 [Enter = run]: ").strip() != "2":
+        score = evaluate_ai(topic, phase="after creation, before fine-tuning")
+        if score:
+            ui_ok(f"Held-out test: {score[0]}/{score[1]} passed. Full report: evaluation.md")
+    print(judge_report(topic, model["name"]))
     print("Test it from menu option 3, or: odin ask \"your question\"")
     print("Fine-tune now? Odin runs it automatically on a free cloud GPU (Colab / Drive / Kaggle).\n  [38;5;220m[1m1.[0m Yes, automatic\n  [38;5;220m[1m2.[0m Later")
     ft = ask_input("Select 1-2 [Enter = later]: ").strip()
@@ -11048,13 +11095,13 @@ def judge_report(topic, model_name):
                     try: rows.append(json.loads(line))
                     except Exception: pass
             if rows: break
-    tests = rows[:5]
+    tests = rows[:3]
     passed = 0
     lines = []
     for r in tests:
         prompt = r.get("prompt") or r.get("instruction", "")
         expected = r.get("response") or r.get("output", "")
-        ans = ask(topic, prompt)
+        ans = ask(topic, prompt, eval_mode=True)
         words = {w for w in re.findall(r"[a-z0-9]+", expected.lower()) if len(w) > 4}
         hit = sum(1 for w in words if w in ans.lower())
         ok, _reason = _validate_answer(ans, prompt)
