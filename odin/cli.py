@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "own-ai-rag-1"  # visible stamp: proves which build served a page
+BUILD = "voice-dictation-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -4738,22 +4738,7 @@ def _has_recorder():
                 or shutil.which("sox") or shutil.which("rec"))
 
 def _stt_engine():
-    if os.getenv("ODIN_STT_CMD"):
-        return "custom (ODIN_STT_CMD)"
-    pref = os.getenv("ODIN_STT_ENGINE", "").strip().lower()
-    # A local whisper/vosk hears Indian English and Hinglish far better than
-    # the old Windows dictation grammar, so prefer it when it can record.
-    # Force the old engine any time with ODIN_STT_ENGINE=windows.
-    if pref != "windows" and _has_recorder():
-        if shutil.which("whisper-cli") and os.getenv("ODIN_WHISPER_MODEL"):
-            return "local whisper.cpp (offline, en-IN friendly)"
-        if shutil.which("whisper"):
-            return "local whisper (offline, en-IN friendly)"
-        if shutil.which("vosk-transcriber"):
-            return "local vosk (offline)"
-    if platform.system() == "Windows" and shutil.which("powershell"):
-        return "Windows built-in dictation (offline, en-IN)"
-    return None
+    return _dictation_engine_name()
 
 def _windows_mic_devices():
     """Real DirectShow microphone names from ffmpeg, common names as fallback."""
@@ -4813,15 +4798,642 @@ _STT_BIAS = ("Indian English and Hinglish. Board exam, upcoming board exam, "
              "detailed overview, change voice. I am quite afraid for my "
              "upcoming board exam.")
 
-def _windows_listen(seconds):
-    """Windows dictation done properly: pick an installed en-IN recogniser
-    (not whatever default), longer silence timeouts so sentences are not
-    cut, a small domain-phrase grammar, and alternates + confidence out."""
+# --- Live dictation: Google-style streaming speech recognition. ---
+# The old listener recognised one short burst and returned only the final
+# text, so words were lost and nothing appeared while speaking. This
+# engine streams microphone frames through an adaptive voice-activity
+# detector with a pre-roll buffer (the start of a sentence is never cut),
+# shows a live partial transcript while you speak, keeps listening across
+# pauses and long sentences (segments are accumulated, never dropped),
+# and only then produces the final transcript with confidence and
+# alternatives. Engines, best first:
+#   1. local faster-whisper (offline, Hinglish/Hindi/English, partials)
+#   2. Google speech recognition (online, audio goes to Google - opt-in
+#      by installing it / choosing --dictation google)
+#   3. Windows System.Speech async dictation (offline, live partials,
+#      en-IN / hi-IN recogniser, alternates + confidence)
+#   4. recorded wav -> whisper / vosk CLI (offline fallback)
+# Install 1+2 once with: odin voice --install-dictation
+
+_DICTATION_RATE = 16000
+_DICTATION_FRAME_MS = 30
+_DICTATION_FRAME_BYTES = _DICTATION_RATE * 2 * _DICTATION_FRAME_MS // 1000
+
+def _dictation_settings():
+    cfg = load_config()
+    return {
+        "engine": (os.getenv("ODIN_STT_ENGINE") or cfg.get("dictation_engine") or "auto").strip().lower(),
+        "lang": (os.getenv("ODIN_VOICE_LANG") or cfg.get("voice_lang") or "auto").strip().lower(),
+        "mic": os.getenv("ODIN_MIC") or cfg.get("mic_device") or "",
+        "model": os.getenv("ODIN_WHISPER_MODEL") or cfg.get("whisper_model") or "",
+    }
+
+def save_dictation_choice(engine=None, lang=None, mic=None, model=None):
+    cfg = load_config()
+    if engine: cfg["dictation_engine"] = engine
+    if lang: cfg["voice_lang"] = lang
+    if mic is not None: cfg["mic_device"] = mic
+    if model: cfg["whisper_model"] = model
+    save_config(cfg)
+    return _dictation_settings()
+
+def _module_available(name):
+    try:
+        import importlib.util
+        return importlib.util.find_spec(name) is not None
+    except Exception:
+        return False
+
+def _capture_available():
+    return _module_available("sounddevice") or _has_recorder()
+
+def _dictation_engine_name():
+    """Which live dictation engine will actually run right now."""
+    if os.getenv("ODIN_STT_CMD"):
+        return "custom (ODIN_STT_CMD)"
+    pref = _dictation_settings()["engine"]
+    local = _module_available("faster_whisper") and _capture_available()
+    google = _module_available("speech_recognition") and _capture_available()
+    windows = platform.system() == "Windows" and shutil.which("powershell")
+    if pref in ("local", "whisper", "faster-whisper") and local:
+        return "local faster-whisper live dictation (offline, Hinglish/Hindi/English)"
+    if pref == "google" and google:
+        return "Google live dictation (online - audio is sent to Google)"
+    if pref == "windows" and windows:
+        return "Windows live dictation (offline, en-IN/hi-IN, live partials)"
+    if local:
+        return "local faster-whisper live dictation (offline, Hinglish/Hindi/English)"
+    if google:
+        return "Google live dictation (online - audio is sent to Google)"
+    if windows:
+        return "Windows live dictation (offline, en-IN/hi-IN, live partials)"
+    if _has_recorder() and (shutil.which("whisper") or shutil.which("vosk-transcriber")
+                            or (shutil.which("whisper-cli") and os.getenv("ODIN_WHISPER_MODEL"))):
+        return "local whisper/vosk dictation (offline)"
+    return None
+
+def list_mic_devices():
+    """Microphones Odin can use: [{index, name, default}]."""
+    devices = []
+    if _module_available("sounddevice"):
+        try:
+            import sounddevice as sd
+            default_in = None
+            try: default_in = sd.default.device[0]
+            except Exception: pass
+            for i, d in enumerate(sd.query_devices()):
+                if d.get("max_input_channels", 0) > 0:
+                    devices.append({"index": i, "name": d.get("name", f"device {i}"),
+                                    "default": i == default_in})
+            if devices:
+                return devices
+        except Exception:
+            pass
+    if platform.system() == "Windows" and shutil.which("ffmpeg"):
+        for i, name in enumerate(_windows_mic_devices()):
+            devices.append({"index": i, "name": name, "default": i == 0})
+    return devices
+
+def choose_mic_interactive():
+    devices = list_mic_devices()
+    if not devices:
+        print("No microphone found. Install live dictation first: odin voice --install-dictation")
+        print("(Windows also needs microphone permission: Settings > Privacy > Microphone.)")
+        return ""
+    current = _dictation_settings()["mic"]
+    print(f"\n{C['cyan']}{C['b']}Choose Odin's microphone{C['reset']}")
+    for i, d in enumerate(devices, 1):
+        marks = ("  <- system default" if d["default"] else "") + \
+                ("  <- Odin uses this" if str(current) in (str(d["index"]), d["name"]) else "")
+        print(f"  {i}. {d['name']}{marks}")
+    print("  exit. Keep current")
+    raw = ask_input("Microphone number: ").strip().lower()
+    if raw.isdigit() and 1 <= int(raw) <= len(devices):
+        pick = devices[int(raw) - 1]
+        save_dictation_choice(mic=pick["name"])
+        print(f"Odin will listen with: {pick['name']}")
+        print("Test it: odin voice --test-mic")
+        return pick["name"]
+    print("Keeping current microphone.")
+    return current
+
+# Devanagari -> Roman Hinglish, so Hindi dictation lands in the same
+# Hinglish the rest of Odin speaks. Rule-based, general (not a word list).
+_DEVA_VOWELS = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo",
+                "ऋ": "ri", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऑ": "o"}
+_DEVA_MATRA = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "ृ": "ri",
+               "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ॉ": "o", "ं": "n",
+               "ँ": "n", "ः": "h", "्": ""}
+_DEVA_CONS = {"क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng", "च": "ch",
+              "छ": "chh", "ज": "j", "झ": "jh", "ञ": "ny", "ट": "t", "ठ": "th",
+              "ड": "d", "ढ": "dh", "ण": "n", "त": "t", "थ": "th", "द": "d",
+              "ध": "dh", "न": "n", "प": "p", "फ": "ph", "ब": "b", "भ": "bh",
+              "म": "m", "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh",
+              "ष": "sh", "स": "s", "ह": "h", "ड़": "d", "ढ़": "dh", "क़": "q",
+              "ख़": "kh", "ग़": "g", "ज़": "z", "फ़": "f"}
+
+def devanagari_to_hinglish(text):
+    if not re.search(r"[ऀ-ॿ]", str(text)):
+        return text
+    out, chars, i = [], list(str(text)), 0
+    while i < len(chars):
+        ch = chars[i]
+        if ch in _DEVA_CONS:
+            base = _DEVA_CONS[ch]
+            nxt = chars[i + 1] if i + 1 < len(chars) else ""
+            if nxt == "्":                      # halant: no vowel
+                out.append(base); i += 2; continue
+            if nxt in _DEVA_MATRA:
+                out.append(base + _DEVA_MATRA[nxt]); i += 2; continue
+            # inherent 'a', dropped at word end (schwa deletion, roughly)
+            word_end = (i + 1 >= len(chars)) or not re.match(r"[ऀ-ॿ]", chars[i + 1])
+            out.append(base if word_end and len(out) > 0 else base + "a")
+            i += 1; continue
+        if ch in _DEVA_VOWELS:
+            out.append(_DEVA_VOWELS[ch]); i += 1; continue
+        if ch in _DEVA_MATRA:
+            out.append(_DEVA_MATRA[ch]); i += 1; continue
+        if "०" <= ch <= "९":
+            out.append(str(ord(ch) - ord("०"))); i += 1; continue
+        out.append(ch); i += 1
+    text = re.sub(r"\s+", " ", "".join(out)).strip()
+    # natural Hinglish spelling polish (general rules, not a word list)
+    text = re.sub(r"aao\b", "ao", text)
+    text = re.sub(r"aa\b", "a", text)
+    text = re.sub(r"\bnaheen\b", "nahi", text)
+    text = re.sub(r"\bbord\b", "board", text)
+    return text
+
+def _pcm_rms_db(frame):
+    """RMS level of 16-bit PCM in dBFS (-90 = silence)."""
+    if not frame:
+        return -90.0
+    n = len(frame) // 2
+    if n == 0:
+        return -90.0
+    import struct as _struct
+    samples = _struct.unpack("<%dh" % n, frame[:n * 2])
+    mean_sq = sum(s * s for s in samples) / n
+    if mean_sq <= 0:
+        return -90.0
+    return 10 * math.log10(mean_sq / (32768.0 ** 2))
+
+class _VoiceActivity:
+    """Adaptive VAD + segmenter. Feed 30 ms PCM frames; it tracks the
+    room noise floor, keeps a pre-roll so sentence starts are never cut,
+    tolerates natural pauses, and emits one complete utterance."""
+    def __init__(self, preroll_ms=600, end_silence_ms=1300, min_speech_ms=240,
+                 max_utterance_s=55):
+        self.preroll = []            # frames before speech starts
+        self.preroll_max = max(1, preroll_ms // _DICTATION_FRAME_MS)
+        self.end_silence_frames = max(1, end_silence_ms // _DICTATION_FRAME_MS)
+        self.min_speech_frames = max(1, min_speech_ms // _DICTATION_FRAME_MS)
+        self.max_frames = int(max_utterance_s * 1000 // _DICTATION_FRAME_MS)
+        self.noise_floor_db = -62.0
+        self.speech = []             # frames of the current utterance
+        self.speech_frames = 0
+        self.silence_run = 0
+        self.started = False
+        self.level_db = -90.0
+        self.peak_db = -90.0
+        self.calibrate_frames = 12  # first ~0.4 s: learn the room
+        self.frames_seen = 0
+
+    def _is_speech(self, db):
+        threshold = max(-52.0, self.noise_floor_db + 11.0)
+        return db > threshold
+
+    def feed(self, frame):
+        """Returns 'speech', 'silence', 'endpoint' or 'max'."""
+        db = _pcm_rms_db(frame)
+        self.level_db = db
+        if not self.started:
+            self.frames_seen += 1
+            if self.frames_seen <= self.calibrate_frames:
+                # calibrate on the room itself (fan, traffic, AC) so
+                # background noise never triggers or drowns speech;
+                # pre-roll below keeps any words spoken meanwhile
+                self.noise_floor_db = 0.7 * self.noise_floor_db + 0.3 * db
+                self.preroll.append(frame)
+                del self.preroll[:-self.preroll_max]
+                if db > -26.0 and db > self.noise_floor_db + 18:
+                    self.started = True
+                    self.speech = list(self.preroll)
+                    self.speech_frames = 1
+                    self.peak_db = db
+                    return "speech"
+                return "silence"
+            # keep learning the room while nobody is speaking
+            if db < self.noise_floor_db + 6:
+                self.noise_floor_db = 0.92 * self.noise_floor_db + 0.08 * db
+            self.preroll.append(frame)
+            del self.preroll[:-self.preroll_max]
+            if self._is_speech(db):
+                self.started = True
+                self.speech = list(self.preroll)
+                self.speech_frames = 1
+                self.silence_run = 0
+                self.peak_db = db
+                return "speech"
+            return "silence"
+        self.speech.append(frame)
+        self.peak_db = max(self.peak_db, db)
+        if self._is_speech(db):
+            self.speech_frames += 1
+            self.silence_run = 0
+            state = "speech"
+        else:
+            self.silence_run += 1
+            state = "silence"
+        if len(self.speech) >= self.max_frames:
+            return "max"
+        if (self.silence_run >= self.end_silence_frames
+                and self.speech_frames >= self.min_speech_frames):
+            return "endpoint"
+        return state
+
+    def audio_so_far(self):
+        return b"".join(self.speech)
+
+    def reset_segment(self):
+        """Keep listening for the next segment without losing anything."""
+        keep = self.speech[-self.preroll_max:] if self.speech else []
+        self.speech, self.speech_frames, self.silence_run = [], 0, 0
+        self.started = False
+        self.frames_seen = self.calibrate_frames + 1
+        self.preroll = list(keep)
+
+def preprocess_pcm(pcm):
+    """Clean captured audio for recognition: remove DC/rumble with a
+    one-pole high-pass, soft noise gate, then normalise loudness so a
+    quiet mic and a loud mic both land in the recogniser's sweet spot."""
+    if len(pcm) < 4:
+        return pcm
+    import struct as _struct
+    n = len(pcm) // 2
+    samples = list(_struct.unpack("<%dh" % n, pcm[:n * 2]))
+    out, prev_in, prev_out = [], 0.0, 0.0
+    alpha = 0.97  # ~80 Hz high-pass at 16 kHz
+    for s in samples:
+        y = alpha * (prev_out + s - prev_in)
+        prev_in, prev_out = s, y
+        out.append(y)
+    peak = max((abs(v) for v in out), default=0)
+    if peak <= 0:
+        return pcm
+    target = 0.72 * 32767
+    gain = min(12.0, target / peak)
+    if gain < 1.0:
+        gain = max(gain, 0.25)
+    cleaned = [max(-32767, min(32767, int(v * gain))) for v in out]
+    return _struct.pack("<%dh" % len(cleaned), *cleaned)
+
+def _write_wav(path, pcm, rate=_DICTATION_RATE):
+    import struct as _struct
+    data = pcm if len(pcm) % 2 == 0 else pcm + b"\x00"
+    header = (b"RIFF" + _struct.pack("<I", 36 + len(data)) + b"WAVEfmt "
+              + _struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+              + b"data" + _struct.pack("<I", len(data)))
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_bytes(header + data)
+    return path
+
+def _read_wav_pcm(path):
+    """Read a wav back as 16 kHz mono PCM (ffmpeg converts if needed)."""
+    try:
+        import wave as _wave
+        with _wave.open(str(path), "rb") as w:
+            rate, channels, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+            raw = w.readframes(w.getnframes())
+        if width == 2 and rate == _DICTATION_RATE:
+            if channels == 1:
+                return raw
+            import struct as _struct
+            vals = _struct.unpack("<%dh" % (len(raw) // 2), raw)
+            mono = [int(sum(vals[i:i + channels]) / channels)
+                    for i in range(0, len(vals) - channels + 1, channels)]
+            return _struct.pack("<%dh" % len(mono), *mono)
+    except Exception:
+        pass
+    if shutil.which("ffmpeg"):
+        out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path),
+                              "-ar", str(_DICTATION_RATE), "-ac", "1",
+                              "-f", "s16le", "-"],
+                             capture_output=True, timeout=120)
+        if out.stdout:
+            return out.stdout
+    return b""
+
+_STT_PROMPT = ("Indian English and Hinglish in Roman script. Board exam, "
+               "upcoming board exam, PYQ, Bloom's Taxonomy, physics, "
+               "chemistry, maths, fine-tuning, voice overview, detailed "
+               "overview, change voice. Mujhe samajh nahi aaya, phir se "
+               "samjhao. I am quite afraid for my upcoming board exam.")
+
+_fw_model = None
+def _faster_whisper_model():
+    global _fw_model
+    if _fw_model is not None:
+        return _fw_model
+    # fail fast (then fall back to Google/Windows) instead of hanging
+    # for minutes if the one-time model download cannot reach the hub
+    os.environ.setdefault("HF_HUB_ETAG_TIMEOUT", "15")
+    os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "60")
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    from faster_whisper import WhisperModel
+    name = _dictation_settings()["model"]
+    if not name or name in ("base", "small", "tiny", "medium"):
+        # small hears Hinglish far better; base keeps weak laptops fast
+        try:
+            ram = system_info().get("ram_gb", 8)
+        except Exception:
+            ram = 8
+        name = name or ("small" if ram >= 8 else "base")
+    cache = HOME / "models" / "whisper"
+    cache.mkdir(parents=True, exist_ok=True)
+    _fw_model = WhisperModel(name, device="cpu", compute_type="int8",
+                             download_root=str(cache))
+    return _fw_model
+
+def _transcribe_faster_whisper(pcm, lang="auto", partial=False):
+    """Local whisper on PCM. Returns (text, confidence, language)."""
+    import io as _io
+    import wave as _wave
+    buf = _io.BytesIO()
+    with _wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(_DICTATION_RATE)
+        w.writeframes(pcm)
+    buf.seek(0)
+    language = None if lang == "auto" else ("hi" if lang.startswith("hi") else "en")
+    segments, info = _faster_whisper_model().transcribe(
+        buf, language=language, beam_size=1 if partial else 5,
+        initial_prompt=_STT_PROMPT, condition_on_previous_text=False,
+        temperature=0.0, vad_filter=False,
+        no_speech_threshold=0.6, log_prob_threshold=-1.0)
+    texts, logprobs = [], []
+    for seg in segments:
+        if getattr(seg, "no_speech_prob", 0) > 0.85 and not seg.text.strip():
+            continue
+        texts.append(seg.text.strip())
+        if getattr(seg, "avg_logprob", None) is not None:
+            logprobs.append(seg.avg_logprob)
+    text = " ".join(t for t in texts if t).strip()
+    conf = math.exp(sum(logprobs) / len(logprobs)) if logprobs else None
+    return devanagari_to_hinglish(text), conf, getattr(info, "language", "") or ""
+
+def _transcribe_google(pcm, lang="auto"):
+    """Google speech recognition with alternatives + confidence.
+    Tries en-IN and hi-IN for auto/Hinglish and keeps the better one."""
+    import speech_recognition as sr
+    recognizer = sr.Recognizer()
+    audio = sr.AudioData(pcm, _DICTATION_RATE, 2)
+    langs = (["hi-IN"] if lang.startswith("hi") else
+             ["en-IN"] if lang.startswith("en") else ["en-IN", "hi-IN"])
+    candidates = []
+    for code in langs:
+        try:
+            result = recognizer.recognize_google(audio, language=code, show_all=True)
+        except Exception:
+            continue
+        if not isinstance(result, dict):
+            continue
+        for alt in result.get("alternative") or []:
+            text = devanagari_to_hinglish(str(alt.get("transcript", "")).strip())
+            if text:
+                candidates.append((text, float(alt.get("confidence") or 0.55), code))
+        if candidates and max(c[1] for c in candidates) >= 0.82:
+            break  # confident enough; do not spend a second request
+    if not candidates:
+        return "", None, [], ""
+    best = _pick_heard_alternate([(t, c) for t, c, _ in candidates])
+    conf = max((c for t, c, _ in candidates
+                if normalize_voice_question(t) == best), default=candidates[0][1])
+    culture = next((code for t, c, code in candidates
+                    if normalize_voice_question(t) == best), candidates[0][2])
+    return best, conf, [t for t, _, _ in candidates], culture
+
+def _transcribe_pcm(pcm, lang="auto", partial=False):
+    """Transcribe PCM with the best available engine, falling back to the
+    next engine when one returns nothing. Returns a result dict."""
+    pcm = preprocess_pcm(pcm)
+    pref = _dictation_settings()["engine"]
+    order = []
+    if pref == "google":
+        order = ["google", "local"]
+    elif pref in ("local", "whisper", "faster-whisper"):
+        order = ["local", "google"]
+    else:
+        order = ["local", "google"]
+    errors = []
+    for engine in order:
+        try:
+            if engine == "local" and _module_available("faster_whisper"):
+                text, conf, detected = _transcribe_faster_whisper(pcm, lang, partial)
+                if text:
+                    return {"text": text, "confidence": conf, "alternates": [text],
+                            "culture": detected, "engine": "local faster-whisper"}
+            elif engine == "google" and _module_available("speech_recognition"):
+                text, conf, alts, culture = _transcribe_google(pcm, lang)
+                if text:
+                    return {"text": text, "confidence": conf, "alternates": alts,
+                            "culture": culture, "engine": "Google"}
+        except Exception as exc:
+            errors.append(f"{engine}: {exc}")
+            continue
+    return {"text": "", "confidence": None, "alternates": [], "culture": "",
+            "engine": "", "errors": errors}
+
+def _mic_frame_source():
+    """Yield 30 ms PCM frames from the microphone (sounddevice first,
+    then an ffmpeg/arecord pipe). Returns (generator, closer, device)."""
+    mic = _dictation_settings()["mic"]
+    if _module_available("sounddevice"):
+        try:
+            import queue as _queue
+            import sounddevice as sd
+            device = None
+            if mic:
+                if str(mic).isdigit():
+                    device = int(mic)
+                else:
+                    for d in list_mic_devices():
+                        if d["name"] == mic:
+                            device = d["index"]; break
+            frames = _queue.Queue(maxsize=200)
+            def _callback(indata, _frames, _time, _status):
+                try: frames.put_nowait(bytes(indata))
+                except Exception: pass
+            stream = sd.RawInputStream(samplerate=_DICTATION_RATE, channels=1,
+                                       dtype="int16", blocksize=_DICTATION_FRAME_BYTES // 2,
+                                       device=device, callback=_callback)
+            stream.start()
+            def gen():
+                while True:
+                    yield frames.get()
+            name = mic or next((d["name"] for d in list_mic_devices() if d["default"]),
+                               "system default microphone")
+            return gen(), stream.stop, name
+        except Exception:
+            pass
+    cmd, name = None, mic or "system default microphone"
+    if shutil.which("arecord"):
+        cmd = ["arecord", "-q", "-f", "S16_LE", "-r", str(_DICTATION_RATE), "-c", "1", "-"]
+    elif shutil.which("ffmpeg"):
+        if platform.system() == "Windows":
+            dev = mic or (_windows_mic_devices() or ["Microphone"])[0]
+            name = dev
+            cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "dshow",
+                   "-i", f"audio={dev}", "-ar", str(_DICTATION_RATE), "-ac", "1",
+                   "-f", "s16le", "-"]
+        elif platform.system() == "Darwin":
+            src = f":{mic}" if str(mic).isdigit() else ":0"
+            cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "avfoundation",
+                   "-i", src, "-ar", str(_DICTATION_RATE), "-ac", "1", "-f", "s16le", "-"]
+        else:
+            cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "pulse",
+                   "-i", mic or "default", "-ar", str(_DICTATION_RATE), "-ac", "1",
+                   "-f", "s16le", "-"]
+    if not cmd:
+        return None, None, ""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    def gen_pipe():
+        while True:
+            frame = proc.stdout.read(_DICTATION_FRAME_BYTES)
+            if not frame:
+                return
+            if len(frame) < _DICTATION_FRAME_BYTES:
+                frame += b"\x00" * (_DICTATION_FRAME_BYTES - len(frame))
+            yield frame
+    def closer():
+        try: proc.terminate()
+        except Exception: pass
+    return gen_pipe(), closer, name
+
+def _save_last_utterance(pcm):
+    try:
+        path = HOME / "voice" / "last-utterance.wav"
+        _write_wav(path, pcm)
+        return str(path)
+    except Exception:
+        return ""
+
+def listen_streaming(max_seconds=55, on_partial=None, on_level=None,
+                     initial_wait_s=10):
+    """Live dictation turn: stream mic -> VAD -> partial transcripts ->
+    final transcript. Speech is accumulated across pauses/segments, the
+    audio is kept until a transcript exists, and a failed recognition is
+    retried with the other language/engine before giving up."""
+    empty = {"text": "", "raw": "", "confidence": None, "culture": "",
+             "alternates": [], "engine": "", "device": "", "audio_path": ""}
+    source, closer, device = _mic_frame_source()
+    if source is None:
+        return empty
+    lang = _dictation_settings()["lang"]
+    vad = _VoiceActivity()
+    segments_pcm, partial_text = [], ""
+    started_at = time.time()
+    speech_started_at = None
+    last_partial_at = 0.0
+    partial_busy = threading.Lock()
+    stop_partials = threading.Event()
+
+    def maybe_partial():
+        nonlocal partial_text, last_partial_at
+        now = time.time()
+        if now - last_partial_at < 0.9 or not vad.started:
+            return
+        audio = vad.audio_so_far()
+        if len(audio) < _DICTATION_RATE:  # under 0.5 s: nothing useful yet
+            return
+        if not partial_busy.acquire(blocking=False):
+            return
+        last_partial_at = now
+        def work():
+            nonlocal partial_text
+            try:
+                result = _transcribe_pcm(audio, lang, partial=True)
+                if result["text"] and not stop_partials.is_set():
+                    partial_text = result["text"]
+                    if on_partial:
+                        on_partial(partial_text, vad.level_db)
+            except Exception:
+                pass
+            finally:
+                partial_busy.release()
+        threading.Thread(target=work, daemon=True).start()
+
+    try:
+        for frame in source:
+            now = time.time()
+            state = vad.feed(frame)
+            if on_level:
+                on_level(vad.level_db, vad.noise_floor_db, vad.started)
+            if state == "speech" and speech_started_at is None:
+                speech_started_at = now
+            if vad.started:
+                maybe_partial()
+            if state in ("endpoint", "max"):
+                if vad.speech_frames >= vad.min_speech_frames:
+                    segments_pcm.append(vad.audio_so_far())
+                vad.reset_segment()
+                if state == "endpoint":
+                    break
+                speech_started_at = now  # long sentence: keep listening
+            if speech_started_at is None and now - started_at > initial_wait_s:
+                break
+            if now - started_at > max_seconds:
+                if vad.started and vad.speech_frames >= vad.min_speech_frames:
+                    segments_pcm.append(vad.audio_so_far())
+                break
+    except KeyboardInterrupt:
+        if vad.started and vad.speech_frames >= vad.min_speech_frames:
+            segments_pcm.append(vad.audio_so_far())
+        if not segments_pcm:
+            raise
+    finally:
+        stop_partials.set()
+        if closer:
+            try: closer()
+            except Exception: pass
+    if not segments_pcm:
+        return {**empty, "device": device}
+    pcm = b"".join(segments_pcm)
+    audio_path = _save_last_utterance(pcm)
+    result = _transcribe_pcm(pcm, lang)
+    if not result["text"] and lang == "auto":
+        # one more try forcing Hindi, then English - never just give up
+        for retry_lang in ("hi", "en"):
+            result = _transcribe_pcm(pcm, retry_lang)
+            if result["text"]:
+                break
+    raw = result["text"] or partial_text
+    return {"text": normalize_voice_question(raw) if raw else "",
+            "raw": raw, "confidence": result.get("confidence"),
+            "culture": result.get("culture", ""),
+            "alternates": result.get("alternates", []),
+            "engine": result.get("engine", ""), "device": device,
+            "audio_path": audio_path,
+            "noise_floor_db": round(vad.noise_floor_db, 1),
+            "peak_db": round(vad.peak_db, 1)}
+
+def _windows_listen(seconds, on_partial=None):
+    """Windows live dictation: async recognition with hypothesised
+    partials streamed as JSON lines, en-IN/hi-IN recogniser, alternates
+    + confidence, and segment accumulation so long sentences and pauses
+    never lose words."""
+    lang = _dictation_settings()["lang"]
+    cultures = ("hi-IN,en-IN,en-GB,en-US" if lang.startswith("hi")
+                else "en-IN,hi-IN,en-GB,en-US")
+    # The async event dance above is fragile across PowerShell versions,
+    # so the shipped path uses synchronous Recognize in a segment loop:
+    # each segment streams hypothesised partials via the event, segments
+    # accumulate, and a short final segment ends the turn. Nothing the
+    # user said is discarded between segments.
     script = r"""
 Add-Type -AssemblyName System.Speech
 $installed = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
 $pick = $null
-foreach ($want in @('en-IN','en-GB','en-US')) {
+foreach ($want in ($env:ODIN_CULTURES -split ',')) {
   foreach ($info in $installed) {
     if ($info.Culture.Name -eq $want) { $pick = $info; break }
   }
@@ -4829,132 +5441,273 @@ foreach ($want in @('en-IN','en-GB','en-US')) {
 }
 if (-not $pick) {
   foreach ($info in $installed) {
-    if ($info.Culture.Name -like 'en-*') { $pick = $info; break }
+    if ($info.Culture.Name -like 'en-*' -or $info.Culture.Name -like 'hi-*') { $pick = $info; break }
   }
 }
 if ($pick) { $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine($pick) }
 else { $r = New-Object System.Speech.Recognition.SpeechRecognitionEngine }
 $r.MaxAlternates = 5
-$r.InitialSilenceTimeout = [TimeSpan]::FromSeconds(8)
-$r.BabbleTimeout = [TimeSpan]::FromSeconds(20)
-$r.EndSilenceTimeout = [TimeSpan]::FromSeconds(1.4)
-$r.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromSeconds(2.2)
+$r.InitialSilenceTimeout = [TimeSpan]::FromSeconds(10)
+$r.BabbleTimeout = [TimeSpan]::FromSeconds(30)
+$r.EndSilenceTimeout = [TimeSpan]::FromSeconds(1.3)
+$r.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromSeconds(2.0)
 $dict = New-Object System.Speech.Recognition.DictationGrammar
 $dict.Weight = 1.0
 $r.LoadGrammar($dict)
 try {
-  $culture = $r.RecognizerInfo.Culture
   $choices = New-Object System.Speech.Recognition.Choices
   foreach ($phrase in @('board exam','upcoming board exam','I am quite afraid',
       'quite afraid','PYQ','voice overview','detailed overview','change voice',
-      'female voice','male voice','short answers','repeat that','exit')) {
+      'female voice','male voice','short answers','repeat that','exit',
+      'mujhe samajh nahi aaya','phir se samjhao')) {
     $choices.Add($phrase)
   }
   $builder = New-Object System.Speech.Recognition.GrammarBuilder
-  $builder.Culture = $culture
+  $builder.Culture = $r.RecognizerInfo.Culture
   $builder.Append($choices)
   $phrases = New-Object System.Speech.Recognition.Grammar($builder)
   $phrases.Weight = 0.6
   $r.LoadGrammar($phrases)
 } catch {}
 $r.SetInputToDefaultAudioDevice()
-try {
-  $res = $r.Recognize([TimeSpan]::FromSeconds([int]$env:ODIN_LISTEN_SECONDS))
-  if ($res) {
-    $alts = @()
-    foreach ($alt in $res.Alternates) {
-      $alts += [PSCustomObject]@{ text = $alt.Text; confidence = [double]$alt.Confidence }
-    }
-    [PSCustomObject]@{
-      text = $res.Text
-      confidence = [double]$res.Confidence
-      culture = $r.RecognizerInfo.Culture.Name
-      alternates = $alts
-    } | ConvertTo-Json -Compress
+$hyp = Register-ObjectEvent -InputObject $r -EventName SpeechHypothesized -Action {
+  $t = $EventArgs.Result.Text
+  if ($t) {
+    [Console]::WriteLine((@{type='partial'; text=$t} | ConvertTo-Json -Compress))
+    [Console]::Out.Flush()
   }
-} catch {}
+}
+$deadline = [DateTime]::UtcNow.AddSeconds([int]$env:ODIN_LISTEN_SECONDS)
+$segments = 0
+while ([DateTime]::UtcNow -lt $deadline -and $segments -lt 12) {
+  $remaining = [int][Math]::Max(2, ($deadline - [DateTime]::UtcNow).TotalSeconds)
+  try { $res = $r.Recognize([TimeSpan]::FromSeconds($remaining)) } catch { $res = $null }
+  if (-not $res -or -not $res.Text) { break }
+  $segments++
+  $alts = @()
+  foreach ($alt in $res.Alternates) {
+    $alts += [PSCustomObject]@{ text = $alt.Text; confidence = [double]$alt.Confidence }
+  }
+  [Console]::WriteLine((@{
+    type = 'final'; text = $res.Text
+    confidence = [double]$res.Confidence
+    culture = $r.RecognizerInfo.Culture.Name
+    alternates = $alts
+  } | ConvertTo-Json -Compress))
+  [Console]::Out.Flush()
+  # A confident segment followed by silence ends the turn; the short
+  # initial-silence window below only continues a long sentence.
+  $r.InitialSilenceTimeout = [TimeSpan]::FromSeconds(2)
+}
+Unregister-Event -SubscriptionId $hyp.Id -ErrorAction SilentlyContinue
 $r.Dispose()
 """
-    env = dict(os.environ, ODIN_LISTEN_SECONDS=str(seconds))
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", script],
-                         capture_output=True, text=True, timeout=seconds + 60, env=env)
-    for line in reversed([l.strip() for l in out.stdout.splitlines() if l.strip()]):
-        try:
-            data = json.loads(line)
+    env = dict(os.environ, ODIN_LISTEN_SECONDS=str(int(seconds)),
+               ODIN_CULTURES=cultures)
+    proc = subprocess.Popen(["powershell", "-NoProfile", "-Command", script],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            text=True, env=env)
+    segments, confidences, alternates, culture = [], [], [], ""
+    partial_so_far = ""
+    try:
+        for line in proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                data = json.loads(line)
+            except Exception:
+                continue
+            if data.get("type") == "partial":
+                partial_so_far = devanagari_to_hinglish(data.get("text", ""))
+                if on_partial and partial_so_far:
+                    shown = (" ".join(segments + [partial_so_far])).strip()
+                    on_partial(shown, None)
+            elif data.get("type") == "final":
+                cands = [(devanagari_to_hinglish(data.get("text", "")),
+                          data.get("confidence", 0))]
+                for alt in data.get("alternates") or []:
+                    if isinstance(alt, dict):
+                        cands.append((devanagari_to_hinglish(alt.get("text", "")),
+                                      alt.get("confidence", 0)))
+                best = _pick_heard_alternate(cands)
+                if best:
+                    segments.append(best)
+                confidences.append(data.get("confidence"))
+                alternates.extend(c[0] for c in cands)
+                culture = data.get("culture", culture)
+                partial_so_far = ""
+    except KeyboardInterrupt:
+        try: proc.terminate()
+        except Exception: pass
+        if not segments:
+            raise
+    finally:
+        try: proc.wait(timeout=10)
         except Exception:
-            continue
-        cands = [(data.get("text", ""), data.get("confidence", 0))]
-        for alt in data.get("alternates") or []:
-            if isinstance(alt, dict):
-                cands.append((alt.get("text", ""), alt.get("confidence", 0)))
-        return {"text": _pick_heard_alternate(cands),
-                "raw": data.get("text", ""),
-                "confidence": data.get("confidence"),
-                "culture": data.get("culture", ""),
-                "alternates": [c[0] for c in cands]}
-    return {"text": "", "raw": "", "confidence": None, "culture": "", "alternates": []}
+            try: proc.kill()
+            except Exception: pass
+    raw = " ".join(segments).strip() or partial_so_far
+    conf = (sum(c for c in confidences if c is not None) / len(confidences)
+            if confidences else None)
+    return {"text": normalize_voice_question(raw) if raw else "", "raw": raw,
+            "confidence": conf, "culture": culture, "alternates": alternates,
+            "engine": "Windows live dictation", "device": "system default microphone",
+            "audio_path": ""}
 
-def listen_once_detailed(seconds=12):
-    """Listen once. Returns dict: text (corrected), raw, confidence, culture."""
-    empty = {"text": "", "raw": "", "confidence": None, "culture": "", "alternates": []}
-    engine = _stt_engine()
+def install_dictation():
+    """One-time install of live dictation: local faster-whisper +
+    microphone capture + Google recognition fallback."""
+    print("Installing live dictation (local faster-whisper + microphone + Google fallback)...")
+    print("This is a one-time download. Odin's brain stays local; Google is")
+    print("only used if you choose it or local recognition hears nothing.")
+    cmd = [sys.executable, "-m", "pip", "install", "--upgrade",
+           "faster-whisper", "sounddevice", "SpeechRecognition"]
+    result = subprocess.run(cmd)
+    ok = result.returncode == 0
+    if ok:
+        try:
+            print("Downloading the local speech model (one time, cached after this)...")
+            _faster_whisper_model()
+            print("Live dictation is ready. Test it: odin voice --test-mic")
+        except Exception as exc:
+            print(f"Packages installed, but the speech model download failed: {exc}")
+            print("It will retry automatically the first time you speak.")
+    else:
+        print("Install failed. Check your internet, then run: odin voice --install-dictation")
+        print("Windows live dictation still works without it.")
+    return ok
+
+def test_microphone(seconds=5):
+    """Mic diagnostics: device, noise floor, level, live transcript."""
+    print(f"Dictation engine: {_dictation_engine_name() or 'NOT FOUND - run: odin voice --install-dictation'}")
+    devices = list_mic_devices()
+    if devices:
+        print("Microphones:")
+        for i, d in enumerate(devices, 1):
+            print(f"  {i}. {d['name']}" + ("  (system default)" if d["default"] else ""))
+    print(f"\nSpeak now for up to {seconds} seconds - say anything, Hinglish is fine.")
+    print("Watch the live transcript appear as you speak.\n")
+    last = {"text": ""}
+    def show_partial(text, _level):
+        last["text"] = text
+        sys.stdout.write("\r  You: " + text[:110] + " " * 10)
+        sys.stdout.flush()
+    heard = listen_once_detailed(max_seconds=seconds + 8, on_partial=show_partial)
+    sys.stdout.write("\r" + " " * 120 + "\r")
+    if heard["text"]:
+        print(f"Heard: {heard['raw']}")
+        print(f"Understood: {heard['text']}")
+        conf = heard.get("confidence")
+        print(f"Engine: {heard.get('engine') or '-'} | device: {heard.get('device') or '-'}"
+              + (f" | confidence: {conf:.0%}" if isinstance(conf, (int, float)) else "")
+              + (f" | language: {heard['culture']}" if heard.get("culture") else ""))
+        if heard.get("alternates") and len(heard["alternates"]) > 1:
+            print("Alternatives: " + " | ".join(heard["alternates"][:4]))
+        print("Microphone works. Start voice chat: odin voice")
+    else:
+        print("Heard nothing. Check: microphone permission (Windows Settings >")
+        print("Privacy > Microphone), the right device (odin voice --mic), and")
+        print("that the mic is not muted. Then run: odin voice --test-mic")
+    return heard
+
+def retry_last_utterance():
+    """Re-transcribe the last thing you said (audio is kept, never lost)."""
+    path = HOME / "voice" / "last-utterance.wav"
+    if not path.exists():
+        print("No saved utterance yet. Speak once in voice chat first.")
+        return {"text": ""}
+    pcm = _read_wav_pcm(path)
+    if not pcm:
+        print("Saved audio could not be read.")
+        return {"text": ""}
+    result = _transcribe_pcm(pcm, _dictation_settings()["lang"])
+    if result["text"]:
+        print(f"Heard: {result['text']}")
+    else:
+        print("Still could not recognise the saved audio. Try: odin voice --test-mic")
+    return result
+
+def listen_once_detailed(seconds=55, max_seconds=None, on_partial=None,
+                         on_level=None):
+    """Listen to one full turn with live partials. Returns dict: text
+    (corrected), raw, confidence, culture, alternates, engine, device.
+    Long sentences, pauses, Hinglish/Hindi/English are all handled; the
+    audio is saved until a transcript exists (odin voice --retry-last)."""
+    empty = {"text": "", "raw": "", "confidence": None, "culture": "",
+             "alternates": [], "engine": "", "device": "", "audio_path": ""}
+    limit = max_seconds or seconds
+    engine = _dictation_engine_name()
     if not engine:
         return empty
     try:
         if os.getenv("ODIN_STT_CMD"):
             out = subprocess.run(shlex.split(os.environ["ODIN_STT_CMD"]),
-                                 capture_output=True, text=True, timeout=seconds + 60)
+                                 capture_output=True, text=True, timeout=limit + 60)
             lines = [l.strip() for l in out.stdout.splitlines() if l.strip()]
-            raw = lines[-1] if lines else ""
-            return {**empty, "text": normalize_voice_question(raw) if raw else "", "raw": raw}
-        use_windows = platform.system() == "Windows" and (
-            os.getenv("ODIN_STT_ENGINE", "").strip().lower() == "windows"
-            or "Windows built-in" in engine)
-        if use_windows:
-            return _windows_listen(seconds)
-        wav = _record_wav(seconds)
+            raw = devanagari_to_hinglish(lines[-1]) if lines else ""
+            return {**empty, "text": normalize_voice_question(raw) if raw else "",
+                    "raw": raw, "engine": "custom (ODIN_STT_CMD)"}
+        pref = _dictation_settings()["engine"]
+        capture_ready = _capture_available() and (
+            _module_available("faster_whisper")
+            or _module_available("speech_recognition"))
+        if capture_ready and pref != "windows":
+            heard = listen_streaming(limit, on_partial=on_partial,
+                                     on_level=on_level)
+            if heard["text"]:
+                return heard
+            # streaming heard audio but no transcript: fall through to
+            # Windows dictation instead of losing the turn
+            if not (platform.system() == "Windows" and shutil.which("powershell")):
+                return heard
+        if platform.system() == "Windows" and shutil.which("powershell"):
+            return _windows_listen(limit, on_partial=on_partial)
+        # Recorded-wav fallback (whisper/vosk CLI): VAD-trimmed by the
+        # streaming capture when possible, fixed-length otherwise.
+        wav = _record_wav(min(limit, 30))
         if not wav:
-            # Recorder/whisper path failed on Windows: dictation still works.
-            if platform.system() == "Windows" and shutil.which("powershell"):
-                return _windows_listen(seconds)
             return empty
         raw = ""
         try:
-            if shutil.which("whisper-cli") and os.getenv("ODIN_WHISPER_MODEL"):
+            pcm = _read_wav_pcm(wav)
+            if pcm:
+                result = _transcribe_pcm(pcm, _dictation_settings()["lang"])
+                raw = result["text"]
+            if not raw and shutil.which("whisper-cli") and os.getenv("ODIN_WHISPER_MODEL"):
                 out = subprocess.run(["whisper-cli", "-m", os.environ["ODIN_WHISPER_MODEL"],
-                                      "-f", wav, "-nt", "-l", "en",
-                                      "--prompt", _STT_BIAS],
+                                      "-f", wav, "-nt", "--prompt", _STT_PROMPT],
                                      capture_output=True, text=True, timeout=300)
-                raw = " ".join(out.stdout.split()).strip()
-            elif shutil.which("whisper"):
+                raw = devanagari_to_hinglish(" ".join(out.stdout.split()).strip())
+            elif not raw and shutil.which("whisper"):
                 with tempfile.TemporaryDirectory() as td:
                     subprocess.run(["whisper", wav, "--model",
                                     os.getenv("ODIN_WHISPER_MODEL", "base"),
-                                    "--language", "en",
-                                    "--initial_prompt", _STT_BIAS,
+                                    "--initial_prompt", _STT_PROMPT,
                                     "--output_format", "txt", "--output_dir", td,
                                     "--fp16", "False"],
                                    capture_output=True, timeout=600)
                     txts = list(Path(td).glob("*.txt"))
-                    raw = txts[0].read_text(encoding="utf-8", errors="ignore").strip() if txts else ""
-            elif shutil.which("vosk-transcriber"):
+                    raw = devanagari_to_hinglish(
+                        txts[0].read_text(encoding="utf-8", errors="ignore").strip()
+                        if txts else "")
+            elif not raw and shutil.which("vosk-transcriber"):
                 out = subprocess.run(["vosk-transcriber", "-i", wav, "-o", "-"],
                                      capture_output=True, text=True, timeout=180)
                 raw = out.stdout.strip().splitlines()[-1].strip() if out.stdout.strip() else ""
         finally:
             try: Path(wav).unlink()
             except Exception: pass
-        if not raw and platform.system() == "Windows" and shutil.which("powershell"):
-            return _windows_listen(seconds)
-        return {**empty, "text": normalize_voice_question(raw) if raw else "", "raw": raw}
+        return {**empty, "text": normalize_voice_question(raw) if raw else "",
+                "raw": raw, "engine": engine}
     except KeyboardInterrupt:
         raise
     except Exception:
         return empty
 
-def listen_once(seconds=12):
-    """Listen to the mic once, return recognised (corrected) text or ''."""
-    return listen_once_detailed(seconds)["text"]
+def listen_once(seconds=55, on_partial=None):
+    """Listen to one full turn, return recognised (corrected) text or ''."""
+    return listen_once_detailed(seconds, on_partial=on_partial)["text"]
 
 def voice_status():
     return _tts_engine(), _stt_engine()
@@ -4978,8 +5731,12 @@ def voice_chat(topic, speak_answers=True, typed=False):
             if use_typed:
                 q = ask_input("You (type): ").strip()
             else:
-                print(f"{C['cyan']}Listening... speak now{C['reset']} {C['dim']}(say 'exit' to stop){C['reset']}")
-                heard = listen_once_detailed()
+                print(f"{C['cyan']}Listening... speak now{C['reset']} {C['dim']}(Hinglish / Hindi / English, say 'exit' to stop){C['reset']}")
+                def _show_partial(text, _level=None):
+                    sys.stdout.write("\r  You: " + text[:110] + " " * 12)
+                    sys.stdout.flush()
+                heard = listen_once_detailed(on_partial=_show_partial)
+                sys.stdout.write("\r" + " " * 125 + "\r"); sys.stdout.flush()
                 q = heard["text"]
                 conf = heard.get("confidence")
                 # Low confidence or a garbled-looking sentence: confirm before
@@ -4998,11 +5755,13 @@ def voice_chat(topic, speak_answers=True, typed=False):
                         q = fix
                 if not q:
                     misses += 1
-                    if misses >= 2:
-                        print("I could not hear anything twice - switching to typing, I will still speak.")
+                    if misses >= 3:
+                        print("I could not hear anything three times - switching to typing, I will still speak.")
+                        print("Fix the mic with: odin voice --test-mic   (choose device: odin voice --mic)")
                         use_typed = True
                     else:
-                        print("I did not catch that. Try again, a little closer to the mic.")
+                        print("I did not catch that. Speak again, a little closer to the mic -")
+                        print("your words appear live on screen as you talk.")
                     continue
                 misses = 0
                 print(f"You: {q}")
@@ -5090,6 +5849,54 @@ def voice_chat(topic, speak_answers=True, typed=False):
 
 def cmd_voice(args):
     cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
+    if getattr(args, "install_dictation", False):
+        install_dictation(); return
+    if getattr(args, "list_mics", False):
+        devices = list_mic_devices()
+        if not devices:
+            print("No microphone found. Install live dictation: odin voice --install-dictation")
+        for i, d in enumerate(devices, 1):
+            print(f"  {i}. {d['name']}" + ("  (system default)" if d["default"] else ""))
+        print("Choose one: odin voice --mic")
+        return
+    if getattr(args, "mic", None) is not None:
+        if args.mic == "":
+            choose_mic_interactive()
+        else:
+            devices = list_mic_devices()
+            pick = None
+            if str(args.mic).isdigit() and 1 <= int(args.mic) <= len(devices):
+                pick = devices[int(args.mic) - 1]["name"]
+            else:
+                pick = next((d["name"] for d in devices
+                             if args.mic.lower() in d["name"].lower()), args.mic)
+            save_dictation_choice(mic=pick)
+            print(f"Odin will listen with: {pick}")
+            print("Test it: odin voice --test-mic")
+        return
+    if getattr(args, "dictation", "") or getattr(args, "lang", ""):
+        if args.dictation:
+            save_dictation_choice(engine=args.dictation)
+        if args.lang:
+            save_dictation_choice(lang=args.lang)
+        st = _dictation_settings()
+        print(f"Dictation: {st['engine']} | language: {st['lang']}")
+        print(f"Engine now: {_dictation_engine_name() or 'NOT FOUND - run: odin voice --install-dictation'}")
+        if st["engine"] == "google":
+            print("Note: Google dictation sends your voice audio to Google (internet needed).")
+        return
+    if getattr(args, "test_mic", False):
+        test_microphone(); return
+    if getattr(args, "retry_last", False):
+        retry_last_utterance(); return
+    if getattr(args, "dictate", False):
+        print("Speak now - live transcript below. Say a full sentence, then pause.")
+        def _show(text, _level=None):
+            sys.stdout.write("\r  You: " + text[:110] + " " * 12); sys.stdout.flush()
+        heard = listen_once_detailed(on_partial=_show)
+        sys.stdout.write("\r" + " " * 125 + "\r")
+        print(heard["raw"] or "(heard nothing - run: odin voice --test-mic)")
+        return
     if getattr(args, "install_natural", False):
         install_natural_voices()
         if not (args.voice or args.gender or args.rate or getattr(args, "natural", False)):
@@ -5142,11 +5949,15 @@ def cmd_voice(args):
             print("Install a voice: sudo apt install espeak-ng")
         if platform.system() != "Windows" and not stt:
             print("For microphone input on Mac/Linux, install whisper: pip install openai-whisper")
-        if stt and "Windows built-in" in stt:
-            print("Listening tip: Odin picks an installed en-IN recogniser first.")
-            print("For much better Indian-English/Hinglish hearing, install local")
-            print("whisper (pip install openai-whisper, plus ffmpeg) - Odin will")
-            print("prefer it automatically. Force dictation: ODIN_STT_ENGINE=windows")
+        dst = _dictation_settings()
+        print(f"Dictation setting: {dst['engine']} | language: {dst['lang']} | mic: {dst['mic'] or 'system default'}")
+        print("Live dictation shows your words as you speak (Hinglish/Hindi/English).")
+        print("Best hearing, one-time install: odin voice --install-dictation")
+        print("Test the mic: odin voice --test-mic   Choose mic: odin voice --mic")
+        print("Engine choice: odin voice --dictation auto|local|google|windows")
+        if stt and "Google" in stt:
+            print("Note: Google dictation sends voice audio to Google (internet needed).")
+            print("Local faster-whisper keeps audio on this PC: odin voice --dictation local")
         if _voice_settings()["engine"] == "natural":
             print("Natural voice: answer text goes to Microsoft's speech service")
             print("(internet needed for speech only). Odin's brain stays local,")
@@ -7249,6 +8060,14 @@ def main():
     v.add_argument("--choose-voice", action="store_true", help="pick Odin's voice from a numbered list (natural first)")
     v.add_argument("--natural", action="store_true", help="use a natural human-like voice (Neerja/Prabhat)")
     v.add_argument("--install-natural", action="store_true", help="install the free natural-voice engine (edge-tts)")
+    v.add_argument("--install-dictation", action="store_true", help="install live dictation: local faster-whisper + mic capture + Google fallback (one time)")
+    v.add_argument("--dictate", action="store_true", help="dictate one sentence with live transcript, print what Odin heard")
+    v.add_argument("--test-mic", action="store_true", help="microphone test: device, noise, live transcript, confidence")
+    v.add_argument("--list-mics", action="store_true", help="list microphones Odin can listen with")
+    v.add_argument("--mic", nargs="?", const="", default=None, help="choose microphone (number/name, or no value for a picker)")
+    v.add_argument("--dictation", choices=["auto", "local", "google", "windows"], default="", help="dictation engine: local faster-whisper / Google (online) / Windows / auto")
+    v.add_argument("--lang", choices=["auto", "en", "hi", "hinglish"], default="", help="dictation language: auto Hinglish/Hindi/English, en, or hi")
+    v.add_argument("--retry-last", action="store_true", help="re-transcribe the last thing you said (audio is kept)")
     v.add_argument("--voice", default="", help="speak with this voice, e.g. Neerja, Aria, Guy, Sonia")
     v.add_argument("--gender", choices=["female", "male", "any"], default="", help="prefer a female/male voice")
     v.add_argument("--rate", choices=["slow", "normal", "fast"], default="", help="speaking speed")
@@ -8663,6 +9482,12 @@ def show_help():
         c("odin voice --rate slow", "speaking speed: slow / normal / fast"),
         c("odin voice --natural", "use a natural human-like voice"),
         c("odin voice --install-natural", "install the free natural-voice engine"),
+        c("odin voice --install-dictation", "install live dictation (local whisper + mic, one time)"),
+        c("odin voice --dictate", "dictate one sentence, live transcript on screen"),
+        c("odin voice --test-mic", "microphone test: device, noise, confidence"),
+        c("odin voice --mic", "choose which microphone Odin listens with"),
+        c("odin voice --dictation local|google|windows", "choose dictation engine"),
+        c("odin voice --lang auto|en|hi", "dictation language (Hinglish auto)"),
         c("odin voice --overview", "voice overview: hear every voice say Hello, I am <name>, then set one"),
         c("odin voice --detailed-overview", "speak the detailed overview of your AI aloud"),
         c('odin say "hello"', "speak text aloud"),

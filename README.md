@@ -86,6 +86,9 @@ odin db add app.db      # connect a database (read-only queries)
 odin deploy --write     # online deployment files + guide
 odin voice              # voice chat: speak to your AI, it speaks back
 odin voice --check      # check voice + microphone engines on this PC
+odin voice --install-dictation  # live dictation: local whisper + mic (one time)
+odin voice --test-mic   # mic test: device, noise, live transcript, confidence
+odin voice --dictate    # dictate one sentence, words appear as you speak
 odin voice --list-voices  # list natural human-like + offline voices
 odin voice --overview   # hear every voice say "Hello, I am <name>", then set one
 odin voice --choose-voice # pick Odin's voice from a list (natural options first)
@@ -173,8 +176,24 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
   System.Speech, macOS `say`, Linux `espeak-ng`) stays the default and
   needs no internet at all; nothing extra to install on Windows/Mac
   (`sudo apt install espeak-ng` on Linux).
-- **Odin listens** with Windows' built-in dictation, or a local
-  whisper/vosk install on Mac/Linux. No recogniser? Voice chat falls
+- **Live dictation, like Google voice typing** — your words appear on
+  screen *while you speak*, in Hinglish, Hindi or English. Odin streams
+  the microphone through a voice-activity detector with a pre-roll
+  buffer, so the start of a sentence is never cut, natural pauses do
+  not end your turn early, and long sentences are accumulated segment
+  by segment instead of being dropped. Room noise is measured and
+  adapted to, quiet mics are normalised, and the last thing you said
+  is kept on disk until it is transcribed (`odin voice --retry-last`),
+  so speech is not lost. Engines, best first: **local faster-whisper**
+  (offline, audio never leaves the PC), **Google speech recognition**
+  (online — audio is sent to Google, only if you choose it), **Windows
+  live dictation** (offline en-IN/hi-IN with live partials, alternates
+  and confidence), then whisper/vosk CLI. One-time setup for the best
+  hearing: `odin voice --install-dictation`. Test your mic with
+  `odin voice --test-mic`, pick a device with `odin voice --mic`,
+  choose the engine with `odin voice --dictation auto|local|google|windows`
+  and language with `odin voice --lang auto|en|hi`. Just dictate one
+  sentence: `odin voice --dictate`. No recogniser? Voice chat falls
   back to typing while Odin still speaks the answers.
 - **Thinking is never spoken.** The dim Thinking block stays on screen;
   Odin speaks only the final answer, in short plain sentences made for

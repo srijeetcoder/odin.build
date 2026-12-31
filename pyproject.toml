@@ -24,7 +24,7 @@ dependencies = []
 
 [project.optional-dependencies]
 pdf = ["pypdf"]
-voice = ["edge-tts"]  # natural human-like voices (optional)
+voice = ["edge-tts", "faster-whisper", "sounddevice", "SpeechRecognition"]  # natural voices + live dictation (optional)
 
 [project.scripts]
 odin = "odin.cli:main"
