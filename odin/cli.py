@@ -375,10 +375,30 @@ GENERAL_KNOWLEDGE = [
     (("git and github", "what is git", "what is github"), "Git is version control software that tracks changes to code on your machine, so you can undo mistakes and work in branches. GitHub is a website that hosts Git repositories online for backup and collaboration. Odin itself lives on GitHub."),
     (("sql",), "SQL (Structured Query Language) is how you ask a relational database questions. Example: SELECT name FROM students WHERE marks > 90; returns high scorers. INSERT adds rows, UPDATE changes them, DELETE removes them."),
     (("http", "https"), "HTTP is the protocol browsers use to request web pages from servers; HTTPS is the encrypted, secure version (the padlock in the address bar). A request like GET /index.html gets a response with a status code - 200 means OK, 404 means not found."),
+    (("pyq", "previous year question", "previous year paper", "past paper"), "PYQ means Previous Year Questions - the actual questions asked in earlier exams. They are gold for preparation: they show the examiner's pattern, repeated topics and difficulty level. Example: if binary search appeared in 3 of the last 5 papers, it is a high-priority topic. Odin's pyq-gen-ai uses PYQs to generate fresh practice questions in the same style."),
+    (("bloom",), "Bloom's Taxonomy classifies learning objectives from simple to complex: Remember, Understand, Apply, Analyse, Evaluate, Create. Example: 'Define gravity' is Remember, 'Calculate the force' is Apply, 'Design an experiment' is Create. Good question papers mix levels so they test thinking, not only memory."),
+    (("mock test", "mock exam", "practice test"), "A mock test is a full practice exam taken under real conditions - same time limit, no notes. After it, analyse every mistake by topic, revise the weak topics, then retest. Odin can build mock tests from PYQs so the pattern matches your real exam."),
+    (("question paper", "generate questions", "make questions", "set a paper"), "A good question paper balances topics, marks and difficulty: easy questions to start, medium in the middle, a few hard ones to separate toppers, all mapped to the syllabus. Generating questions from PYQs keeps the style realistic while making every question fresh, so students cannot just memorise old answers."),
+    (("exam preparation", "how to study", "study plan", "revise for exam"), "Effective exam preparation: 1) list topics from the syllabus, 2) solve PYQs topic-wise, 3) note every mistake and its reason, 4) revise weak topics first, 5) take timed mock tests in the final days. Short daily revision beats one long cramming session."),
+    (("difficulty level", "easy medium hard questions"), "Question difficulty: easy questions test recall (definitions, direct formulas), medium questions need application (multi-step problems), hard questions need analysis (unseen combinations). A balanced paper is roughly 30% easy, 50% medium, 20% hard."),
 ]
 
 def _clean_answer(text, prompt=""):
-    text = text.strip()
+    m = re.search(r"<think>(.*?)</think>", text, flags=re.S)
+    if m:
+        thought = " ".join(m.group(1).split())
+        rest = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+        if thought:
+            if len(thought) > 240: thought = thought[:240] + "..."
+            text = f"\033[2;3m✦ Thinking\033[0m\n\033[2m│ {thought}\033[0m\n\n" + rest
+        else:
+            text = rest
+    elif "<think>" in text:  # unclosed think block: show dimmed, never raw
+        before, _, after = text.partition("<think>")
+        thought = " ".join(after.split())
+        if len(thought) > 240: thought = thought[:240] + "..."
+        text = (before.strip() + f"\n\n\033[2;3m✦ Thinking\033[0m\n\033[2m│ {thought}\033[0m").strip() if thought else before.strip()
+    text = text.replace("> EOF by user", "").strip()
     for tok in ("<|im_end|>", "<|endoftext|>", "<end_of_turn>", "</s>", "Question:", "Answer:"):
         if tok in text:
             text = text.split(tok)[0].strip() if tok != "Answer:" else text.rsplit(tok, 1)[-1].strip()
@@ -476,10 +496,10 @@ def ask(topic, question):
     model_path = cfg.get("model_path")
     llama = find_llama()
     if model_path and Path(model_path).exists() and llama:
-        prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. Answer directly and clearly, with an example when useful. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
+        prompt = f"You are Odin, a helpful local AI about {topic}. Use the context if relevant, otherwise use your own general knowledge. Answer directly and clearly, with an example when useful. Think briefly, then give the final answer after your thinking. Never say you have no information if you know the answer.\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
         for extra in (["-c", "2048", "--temp", "0.7"], []):
             try:
-                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "256", "--no-display-prompt"] + extra,
+                out = subprocess.run([llama, "-m", model_path, "-p", prompt, "-n", "384", "--no-display-prompt"] + extra,
                                      capture_output=True, text=True, timeout=180, input="")
                 text = _clean_answer(out.stdout)
                 if text:
@@ -646,14 +666,19 @@ def _dispatch(args):
 import itertools, threading, time, urllib.parse
 def spinner(msg, fn):
     msg = msg[:60] + ("..." if len(msg) > 60 else "")
+    if not sys.stdout.isatty():
+        return fn()
     stop = threading.Event()
     def spin():
-        for ch in itertools.cycle(["🕷  ", " 🕷 ", "  🕷", " 🕷 "]):
+        frames = ["🕷     ", " 🕷    ", "  🕷   ", "   🕷  ", "    🕷 ", "     🕷", "    🕷 ", "   🕷  ", "  🕷   ", " 🕷    "]
+        for ch in itertools.cycle(frames):
             if stop.is_set(): break
-            print(f"\r{msg} {ch}", end="", flush=True); time.sleep(0.12)
+            sys.stdout.write(f"\r\033[38;5;220m✦\033[0m {msg} {ch}"); sys.stdout.flush(); time.sleep(0.12)
     t = threading.Thread(target=spin, daemon=True); t.start()
     try: return fn()
-    finally: stop.set(); print(f"\r{msg} done   ")
+    finally:
+        stop.set(); t.join(timeout=0.5)
+        sys.stdout.write("\r" + " " * (len(msg) + 16) + "\r"); sys.stdout.flush()
 
 def wiki_topic(topic):
     title = urllib.parse.quote(topic.replace("-", " ").title())
@@ -843,7 +868,8 @@ def menu_test():
         if not q: continue
         sys.stdout.write("\033[r\033[2J\033[H"); sys.stdout.flush()
         print(f"{C['cyan']}{C['b']}You:{C['reset']} {q}\n")
-        print(f"{C['green']}{C['b']}Odin:{C['reset']} {ask(topic, q)}\n")
+        ans = spinner("Odin is thinking", lambda: ask(topic, q))
+        print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}\n")
         print(f"{C['dim']}Type exit to return to main menu.{C['reset']}")
 
 def box(title, lines):
