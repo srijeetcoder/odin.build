@@ -95,8 +95,8 @@ def download(model):
             pct = min(100, block * size * 100 // total)
             filled = pct * 30 // 100
             bar = "#" * filled + "-" * (30 - filled)
-            spider = " " * (pct % 5) + chr(0x1F577)
-            sys.stdout.write(f"\r  [{bar}] {pct}% {spider}   "); sys.stdout.flush()
+            bubble = ("·", "○", "◯", "◎", "✦", "*")[pct % 6]  # bubble grows, then pops
+            sys.stdout.write(f"\r  [{bar}] {pct}% {bubble}   "); sys.stdout.flush()
     urllib.request.urlretrieve(model["url"], dest, hook)
     print(f"\n{C['green']}Done:{C['reset']} {dest}")
     return dest
@@ -670,15 +670,19 @@ def spinner(msg, fn):
         return fn()
     stop = threading.Event()
     def spin():
-        frames = ["🕷     ", " 🕷    ", "  🕷   ", "   🕷  ", "    🕷 ", "     🕷", "    🕷 ", "   🕷  ", "  🕷   ", " 🕷    "]
+        # bubble-pop: a bubble grows beside the text, pops into sparkles, repeat
+        frames = ["·        ", "○        ", "◯        ", "◎        ",
+                  "✦        ", "* ✦ *    ", "         ",
+                  "·  ·     ", "○  ○     ", "◯  ◯     ", "✦  ✦     ",
+                  "*  *  *  ", "         "]
         for ch in itertools.cycle(frames):
             if stop.is_set(): break
-            sys.stdout.write(f"\r\033[38;5;220m✦\033[0m {msg} {ch}"); sys.stdout.flush(); time.sleep(0.12)
+            sys.stdout.write(f"\r\033[38;5;220m✦\033[0m {msg}  \033[38;5;220m{ch}\033[0m"); sys.stdout.flush(); time.sleep(0.14)
     t = threading.Thread(target=spin, daemon=True); t.start()
     try: return fn()
     finally:
         stop.set(); t.join(timeout=0.5)
-        sys.stdout.write("\r" + " " * (len(msg) + 16) + "\r"); sys.stdout.flush()
+        sys.stdout.write("\r" + " " * (len(msg) + 24) + "\r"); sys.stdout.flush()
 
 def wiki_topic(topic):
     title = urllib.parse.quote(topic.replace("-", " ").title())
@@ -890,6 +894,10 @@ def logo():
     for l in left:
         print(l)
     if os.getenv("WT_SESSION") or os.getenv("TERM_PROGRAM") in {"WezTerm", "ghostty"}:
+        if sys.stdout.isatty():
+            for pad in (40, 30, 20, 12, 6, 2):
+                sys.stdout.write("\033[1A" + " " * pad + SPEAR_SIXEL + "\n"); sys.stdout.flush(); time.sleep(0.09)
+                sys.stdout.write("\033[1A\033[2K"); sys.stdout.flush()
         sys.stdout.write("\033[1A  " + SPEAR_SIXEL + "\n"); sys.stdout.flush()
     print(f"  \033[38;5;220mmake your own AI{C['reset']}")
     # fallback for old terminals: ODIN only, nothing else
