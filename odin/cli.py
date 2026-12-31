@@ -1114,6 +1114,119 @@ def _general_answer(q):
         return (f"Currency rates change every day and I have no live rate, so I will not guess a wrong number. "
                 f"Method: {m.group(1)} x today's {m.group(2)}-to-{m.group(3)} rate = your answer. "
                 "Check today's rate on your bank app or a currency converter, then multiply - or tell me the rate and I will calculate it exactly.")
+    # --- General everyday plans, comparisons and support -------------------
+    # Any random request should get a somewhat-correct, complete answer even
+    # before a local model is downloaded: plans are delivered with sensible
+    # assumptions, comparisons name the real difference, and feelings get
+    # warm practical support - in the user's language.
+    _plan_words = ("plan", "routine", "schedule", "banakar do", "bana do", "banao", "make me", "give me")
+    if any(w in q for w in _plan_words):
+        plans = [
+            (("diet", "khana", "weight loss", "weight gain", "vajan"),
+             ("Bilkul, ye raha ek simple ek-din ka diet plan (ghar ka khana, bina fancy cheezon ke):\n"
+              "Subah uthkar: 1 glass garam paani.\n"
+              "Nashta (8 baje): poha/upma/oats + 1 ubla anda ya paneer, saath me bina cheeni ki chai.\n"
+              "Mid-morning (11 baje): 1 phal (kela/seb) ya mutthi bhar bhune chane.\n"
+              "Lunch (1 baje): 2 roti + 1 katori dal + 1 katori sabzi + salad + dahi. Chawal lo to sirf 1 chhoti katori.\n"
+              "Shaam (5 baje): chai + bhuna makhana ya sprouts.\n"
+              "Dinner (8 baje tak): halka khana - khichdi, dal-sabzi + 1-2 roti, ya soup + grilled paneer/chicken.\n"
+              "Sone se pehle bhookh lage to 1 glass garam doodh.\n"
+              "Rule: har khane me protein (dal, anda, paneer, dahi, chana) zaroor rakho, din bhar 2-3 litre paani piyo, "
+              "aur mithaas/cold drink hafte me sirf 1-2 baar. Ye general plan hai - bimari, allergy ya khaas goal ho to doctor/dietitian se salah lo. "
+              "Batao, vajan kam karna hai ya badhana? Us hisaab se quantity badal dunga."),
+             ("Here is a simple one-day diet plan with normal home food:\n"
+              "On waking: a glass of warm water. Breakfast: oats/poha + an egg or paneer, unsweetened tea. "
+              "Mid-morning: one fruit or roasted chickpeas. Lunch: 2 rotis + dal + sabzi + salad + curd. "
+              "Evening: tea + makhana or sprouts. Dinner by 8 pm: light food like khichdi or dal-sabzi with 1-2 rotis. "
+              "Keep protein in every meal, drink 2-3 litres of water, and keep sweets/soft drinks to 1-2 times a week. "
+              "This is general guidance, not medical advice. Tell me if your goal is weight loss or gain and I will adjust quantities.")),
+            (("workout", "exercise", "gym", "fitness", "kasrat"),
+             ("Bilkul, bina gym ke ghar par beginner workout plan:\n"
+              "Warm-up 5 minute: jagah par march, haath-pair ghumao.\n"
+              "Phir 3 round, har exercise 40 second, beech me 20 second rest:\n"
+              "1) Squats  2) Push-ups (ghutno par bhi chalega)  3) Lunges  4) Plank  5) Glute bridge  6) Jumping jacks\n"
+              "Aakhir me 5 minute stretching. Hafte me 4-5 din karo, 2 din rest. Dard ho to ruk jao, halki thakan normal hai. "
+              "Roz 20-30 minute tez chalana bhi jodo - fitness ka aadha kaam wahi karta hai. Batao, vajan kam karna hai ya muscle banana?"),
+             ("Here is a beginner home workout, no gym needed:\n"
+              "Warm up 5 minutes. Then 3 rounds of 40 seconds work / 20 seconds rest: squats, push-ups (knees are fine), "
+              "lunges, plank, glute bridge, jumping jacks. Finish with 5 minutes of stretching. Do it 4-5 days a week with 2 rest days, "
+              "and add a brisk 20-30 minute walk daily. Stop if something hurts; mild tiredness is normal.")),
+            (("interview",),
+             ("Bilkul, interview ki taiyaari ka simple plan:\n"
+              "1) Company/role ke baare me 20 minute padho - woh kya banate hain, tumhara kaam kya hoga.\n"
+              "2) Apne 3 strong point aur 1 kamzori, example ke saath, zor se bolkar practice karo.\n"
+              "3) 'Apne baare me batao' ka 1-minute jawab taiyaar rakho.\n"
+              "4) Role ke 10 common sawal likho aur jawab bolo, likho mat - bolna practice hai.\n"
+              "5) Ek din pehle: kapde, documents, route ready. Jaldi so jao.\n"
+              "Interview wale din: 15 minute pehle pahuncho, paani piyo, sawal dhyaan se suno, na aaye to sach bolo 'ye mujhe abhi nahi aata, lekin main seekh lunga'. "
+              "Batao, kis role ka interview hai? Uske common sawal deta hu."),
+             ("Here is a simple interview preparation plan:\n"
+              "1) Spend 20 minutes learning what the company does and what your role would be. "
+              "2) Prepare 3 strengths and 1 weakness, each with a real example, and say them out loud. "
+              "3) Practise a 1-minute 'tell me about yourself'. 4) Write 10 common questions for the role and answer them aloud. "
+              "5) The day before: clothes, documents and route ready, sleep early. On the day, arrive 15 minutes early and answer honestly.")),
+            (("budget", "saving", "bachat", "paise bachau", "money plan"),
+             ("Bilkul, simple paisa plan - 50/30/20 rule:\n"
+              "Apni aamdani ka 50% zaroorat (kiraya, khana, bill, travel), 30% shauk (bahar khana, ghumna, shopping), "
+              "aur 20% bachat pehle din hi alag account me daal do - bachat bachi hui rakam nahi, pehli rakam hoti hai.\n"
+              "Har kharcha ek note/app me likho, hafte me ek baar dekho paisa kahan gaya. Chhoti bachat bhi chalegi: roz 50 rupaye matlab saal me 18,000 se zyada. "
+              "Batao, mahine ki aamdani kitni hai? Us hisaab se exact hisaab bana dunga."),
+             ("Use the 50/30/20 rule: 50% of income for needs (rent, food, bills), 30% for wants, and move 20% to savings on day one - "
+              "savings is the first amount, not what is left. Track every expense in a note or app and review weekly. "
+              "Even 50 rupees a day is over 18,000 a year.")),
+            (("travel", "trip", "ghumne", "yatra"),
+             ("Bilkul, trip plan karne ka simple tareeka:\n"
+              "1) Pehle budget aur din pakke karo - yahi sab decide karta hai.\n"
+              "2) Aana-jaana aur rukna pehle book karo (train/flight + hotel), baki baad me.\n"
+              "3) Har din sirf 2-3 jagah rakho, zyada bharoge to thak jaoge, maza nahi aayega.\n"
+              "4) Ek din halka rakho - aaram aur aas-paas ghumna.\n"
+              "5) Documents, charger, dawaai aur kuch cash alag chhote bag me rakho.\n"
+              "Batao, kahan jaana hai aur kitne din? Main din-wise plan bana dunga."),
+             ("Plan a trip simply: fix budget and days first, book travel and stay before anything else, "
+              "keep only 2-3 places per day, leave one light day for rest, and carry documents, charger, medicines and some cash separately. "
+              "Tell me where and for how many days and I will make a day-wise plan.")),
+        ]
+        for keys, hing_ans, eng_ans in plans:
+            if any(k in q for k in keys):
+                return hing_ans if hing else eng_ans
+    # Comparisons: difference between X and Y, in either language.
+    if any(w in q for w in ("difference", "fark", "antar", " vs ", "versus", "compare")):
+        pairs = [
+            (("list", "tuple"),
+             "Python me list aur tuple ka asli fark ye hai: list badli ja sakti hai (mutable) - append, remove, item change sab hota hai, aur woh [] me likhi jati hai. Tuple badla nahi ja sakta (immutable) - ek baar ban gaya to fix, woh () me likha jata hai. Example: nums = [1, 2, 3]; nums.append(4) chalega. point = (10, 20); point[0] = 5 error dega. Kab kya use karein: badalne wala data ho to list, fix data (coordinates, date) ho to tuple - tuple tez aur surakshit bhi hai.",
+             "In Python, a list is mutable - you can append, remove and change items; it is written with []. A tuple is immutable - once created it cannot change; it is written with (). Example: nums = [1, 2, 3]; nums.append(4) works. point = (10, 20); point[0] = 5 raises an error. Use a list for changing data, a tuple for fixed data like coordinates."),
+            (("ram", "rom"),
+             "RAM aur ROM ka fark: RAM asthayi memory hai - computer band hote hi saaf ho jati hai, aur chalte hue program wahi rehte hain, isiliye RAM zyada ho to computer tez lagta hai. ROM sthayi hai - band hone par bhi data rehta hai, usme computer ko start karne wale nirdesh hote hain. Example: phone ki 8 GB RAM chalte apps ke liye hai, storage/ROM tumhari photos ke liye.",
+             "RAM is temporary memory - it clears when the computer switches off, and running programs live there, so more RAM feels faster. ROM is permanent - it keeps its data without power and holds the startup instructions."),
+            (("tcp", "udp"),
+             "TCP aur UDP ka fark: TCP bharosemand hai - har packet pahuncha ya nahi, check karta hai aur khoya hua dobara bhejta hai, isiliye website, email, file download me use hota hai. UDP tez hai lekin guarantee nahi - packet kho jaye to chhod deta hai, isiliye live video, gaming aur call me use hota hai jahan der se zyada nuksan hota hai.",
+             "TCP is reliable - it checks every packet arrived and resends lost ones, so websites, email and downloads use it. UDP is fast with no guarantee - lost packets are dropped, so live video, gaming and calls use it."),
+            (("mitosis", "meiosis"),
+             "Mitosis aur meiosis ka fark: mitosis me ek cell se 2 ek-jaise cell bante hain, chromosome ki sankhya wahi rehti hai - ye sharir ki vriddhi aur marammat ke liye hai. Meiosis me ek cell se 4 alag cell bante hain, chromosome aadhe ho jate hain - ye shukranu/andanu banane ke liye hai, taaki bacche ko dono mata-pita se aadha-aadha mile.",
+             "Mitosis makes 2 identical cells with the same chromosome number, for growth and repair. Meiosis makes 4 different cells with half the chromosomes, for sperm and egg cells."),
+            (("ac", "dc"),
+             "AC aur DC ka fark: AC (alternating current) me bijli ki disha baar-baar badalti hai - ghar ki bijli AC hai, kyunki use door tak bhejna asaan hai. DC (direct current) ek hi disha me behti hai - battery, phone charger ka output aur solar panel DC dete hain.",
+             "AC alternates direction many times a second - home electricity is AC because it travels far efficiently. DC flows one way - batteries, chargers and solar panels give DC."),
+        ]
+        for keys, hing_ans, eng_ans in pairs:
+            if all(k in q for k in keys):
+                return hing_ans if hing else eng_ans
+    # Feelings: warm, practical support for any situation, not only exams.
+    _feel = ("nervous", "anxious", "anxiety", "stressed", "stress", "tension", "ghabra",
+             "dar lag", "daar lag", "sad", "udaas", "lonely", "akela", "akeli", "pareshan",
+             "depressed", "thak gaya", "thak gayi", "haar gaya", "haar gayi")
+    if any(w in q for w in _feel):
+        if hing:
+            return ("Samajh sakta hu, ye feeling mushkil hoti hai - aur tum akele nahi ho. Abhi bas itna karo: "
+                    "gehri saans lo (4 second andar, 4 second roko, 6 second bahar), paani piyo, aur sabse chhota agla step lo - "
+                    "poori problem ek saath mat dekho. Kisi apne se baat karo, thodi der bahar chalo, phone side me rakho. "
+                    "Agar ye feeling roz ki ho gayi hai ya neend/bhookh bigad gayi hai, to kisi bharosemand bade ya doctor se zaroor baat karo - madad mangna kamzori nahi hai. "
+                    "Batao, sabse zyada kis baat ki tension hai? Saath me chhota plan banate hain.")
+        return ("That feeling is hard, and you are not alone in it. Right now: breathe slowly (in 4 seconds, hold 4, out 6), "
+                "drink some water, and take only the smallest next step instead of facing the whole problem at once. "
+                "Talk to someone you trust and step outside for a bit. If this feeling is daily or your sleep and appetite are suffering, "
+                "please talk to a trusted adult or a doctor - asking for help is strength, not weakness. "
+                "Tell me what is worrying you most and we will make a small plan together.")
     return None
 
 def ask(topic, question, voice=False, brief=False, fast=False, history=None):
@@ -4230,13 +4343,18 @@ def main():
     sy = sub.add_parser("say", help="speak text aloud with the local OS voice"); sy.add_argument("text", nargs="+")
     sy.add_argument("--voice", default="", help="speak with this voice, e.g. Neerja, Aria, Guy")
     sy.add_argument("--gender", choices=["female", "male", "any"], default="", help="prefer a female/male voice")
-    if "--help" in sys.argv or "-h" in sys.argv:
-        show_help(); return
-    args = p.parse_args()
     try:
+        if "--help" in sys.argv or "-h" in sys.argv:
+            show_help(); return
+        args = p.parse_args()
         _dispatch(args)
     except MenuExit:
         print("Bye.")
+    except BrokenPipeError:
+        try:
+            sys.stdout.close()
+        except Exception:
+            pass
 def cmd_history(args):
     """Show the QnA log (share/API sessions by IP) saved on this PC."""
     log_file = HOME / "logs" / "qna.log"
@@ -6055,6 +6173,142 @@ def quality_rows(topic, limit):
         topic, limit=limit, chunk_texts=chunk_texts, use_teacher=True)
     return train_rows + eval_rows
 
+# Robust adapter packaging, run on the Colab VM after training (and again
+# as a recovery step if a download ever fails). Absolute /content path,
+# checkpoint subfolders excluded, zip verified before ODIN_ADAPTER_READY.
+ADAPTER_PACKAGE_SNIPPET = '''
+import os as _os2, zipfile as _zipfile
+def _odin_package_adapter():
+    src = "/content/odin-adapter" if _os2.path.isdir("/content/odin-adapter") else "odin-adapter"
+    if not _os2.path.isdir(src):
+        _base = "/content" if _os2.path.isdir("/content") else "."
+        for _root, _dirs, _files in _os2.walk(_base):
+            if _os2.path.basename(_root) == "odin-adapter" and (
+                    "adapter_config.json" in _files
+                    or any(_f.endswith(".safetensors") for _f in _files)):
+                src = _root
+                break
+    if not _os2.path.isdir(src):
+        print("ODIN_ADAPTER_MISSING: no odin-adapter folder found")
+        return ""
+    out_dir = "/content" if _os2.path.isdir("/content") else _os2.getcwd()
+    out = _os2.path.join(out_dir, "odin-adapter.zip")
+    tmp = out + ".part"
+    parent = _os2.path.dirname(_os2.path.abspath(src))
+    with _zipfile.ZipFile(tmp, "w", _zipfile.ZIP_DEFLATED) as _z:
+        for _root, _dirs, _files in _os2.walk(src):
+            _dirs[:] = [_d for _d in _dirs if not _d.startswith("checkpoint")]
+            for _f in _files:
+                _full = _os2.path.join(_root, _f)
+                if _os2.path.abspath(_full) in (_os2.path.abspath(out), _os2.path.abspath(tmp)):
+                    continue
+                _z.write(_full, _os2.path.relpath(_full, parent))
+    _os2.replace(tmp, out)
+    with _zipfile.ZipFile(out) as _z:
+        _bad = _z.testzip()
+        _listed = _z.namelist()
+    print("ODIN_ZIP_PATH=" + out)
+    print("ODIN_ZIP_SIZE=" + str(_os2.path.getsize(out)))
+    print("ODIN_ZIP_FILES=" + ",".join(_listed[:30]))
+    _ok = (not _bad) and any(_n.endswith("adapter_config.json")
+                             or _n.endswith(".safetensors") for _n in _listed)
+    print("ODIN_ZIP_OK" if _ok else "ODIN_ZIP_BAD")
+    return out if _ok else ""
+_odin_zip = _odin_package_adapter()
+'''
+
+def _adapter_zip_ok(path):
+    """True only for a complete, readable adapter zip on this PC."""
+    import zipfile
+    try:
+        p = Path(path)
+        if not p.is_file() or p.stat().st_size <= 1024:
+            return False
+        with zipfile.ZipFile(p) as z:
+            names = [n for n in z.namelist() if not n.endswith("/")]
+            return bool(names) and any(
+                n.endswith("adapter_config.json") or n.endswith(".safetensors")
+                for n in names)
+    except Exception:
+        return False
+
+def _colab_ls(session, remote=None):
+    """List remote Colab files (diagnostics + proof before download)."""
+    cmd = ["colab", "ls", "-s", session] + ([remote] if remote else [])
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        out = ((r.stdout or "") + (r.stderr or "")).strip()
+    except Exception as e:
+        out = f"(colab ls failed: {e})"
+    print(f"  [colab] ls {remote or ''}: {out[:2000] if out else '(empty)'}")
+    return out
+
+def _colab_download_adapter(session, zip_path, recover=True):
+    """Download odin-adapter.zip from a live Colab session, retrying hard.
+
+    The Colab CLI talks to the Jupyter contents API, where the VM file
+    /content/odin-adapter.zip is addressed as content/odin-adapter.zip;
+    a bare odin-adapter.zip is 'not found' even when training succeeded.
+    Try every plausible remote path, list the remote files, and if the
+    zip is still missing run a recovery snippet on the VM that finds the
+    adapter folder and (re)creates + verifies /content/odin-adapter.zip.
+    The session is never stopped here: callers stop it only after this
+    returns True, so a trained adapter is never thrown away."""
+    zip_path = Path(zip_path)
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+    if _adapter_zip_ok(zip_path):
+        return True
+    remotes = ["content/odin-adapter.zip", "/content/odin-adapter.zip",
+               "odin-adapter.zip", "content/odin-adapter/odin-adapter.zip"]
+    for attempt in range(1, 4):
+        _colab_ls(session)
+        _colab_ls(session, "content")
+        for remote in remotes:
+            part = zip_path.with_suffix(".zip.part")
+            try:
+                part.unlink(missing_ok=True)
+            except OSError:
+                pass
+            print(f"  [colab] Downloading adapter (try {attempt}): {remote}")
+            try:
+                r = subprocess.run(["colab", "download", "-s", session, remote, str(part)],
+                                   capture_output=True, text=True, timeout=900)
+                msg = ((r.stdout or "") + (r.stderr or "")).strip()
+                if msg:
+                    print(f"  [colab] {msg[:500]}")
+            except Exception as e:
+                print(f"  [colab] Download error: {e}")
+                continue
+            if _adapter_zip_ok(part):
+                shutil.move(str(part), str(zip_path))
+                print(f"  [colab] Adapter zip verified on this PC "
+                      f"({zip_path.stat().st_size // 1024} KB): {zip_path}")
+                return True
+            try:
+                part.unlink(missing_ok=True)
+            except OSError:
+                pass
+        if not recover or attempt == 3:
+            break
+        print("  [colab] Zip not downloaded yet - recovering it on the Colab VM "
+              "(finding the adapter folder and re-zipping it)...")
+        rec = HOME / "colab" / "recover_adapter.py"
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        rec.write_text(ADAPTER_PACKAGE_SNIPPET + "\nprint('ODIN_ADAPTER_READY')\n",
+                       encoding="ascii")
+        try:
+            r = subprocess.run(["colab", "exec", "-s", session, "-f", str(rec)],
+                               capture_output=True, text=True, timeout=900)
+            out = ((r.stdout or "") + (r.stderr or "")).strip()
+            if out:
+                print("  [colab] " + out[:2000].replace("\n", "\n  [colab] "))
+            if "ODIN_ADAPTER_MISSING" in out:
+                print("  [colab] No adapter folder on the VM - training did not save one.")
+                return False
+        except Exception as e:
+            print(f"  [colab] Recovery exec failed: {e}")
+    return _adapter_zip_ok(zip_path)
+
 def colab_finetune(topic, limit, epochs, mode="auto"):
     import zipfile, webbrowser
     _save_job(topic, "drive" if mode == "drive" else "colab", "running")
@@ -6064,9 +6318,18 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
     out = HOME / "colab"; out.mkdir(parents=True, exist_ok=True)
     data = out / "train.jsonl"
     data.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
-    script = TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs))
-    script = "from google.colab import drive; drive.mount('/content/drive')\nimport shutil, glob; hits = glob.glob('/content/drive/MyDrive/train.jsonl'); shutil.copy(hits[0], 'train.jsonl') if hits else None\n" + script
-    script += "\nimport shutil, os; shutil.make_archive('odin-adapter', 'zip', 'odin-adapter')\ntry:\n    os.path.isdir('/content/drive/MyDrive') and shutil.copy('odin-adapter.zip', '/content/drive/MyDrive/odin-adapter.zip')\nexcept Exception:\n    pass\nfrom google.colab import files; files.download('odin-adapter.zip')\n"
+    train_script = TRAIN_SCRIPT.replace("EPOCHS_PLACEHOLDER", str(epochs))
+    script = ("from google.colab import drive; drive.mount('/content/drive')\n"
+              "import shutil, glob; hits = glob.glob('/content/drive/MyDrive/train.jsonl'); "
+              "shutil.copy(hits[0], 'train.jsonl') if hits else None\n" + train_script
+              + ADAPTER_PACKAGE_SNIPPET
+              + "\ntry:\n    import shutil as _sh, os as _os3\n"
+                "    if _odin_zip and _os3.path.isdir('/content/drive/MyDrive'):\n"
+                "        _sh.copy(_odin_zip, '/content/drive/MyDrive/odin-adapter.zip')\n"
+                "        print('Adapter zip also saved to Google Drive.')\n"
+                "except Exception as _e:\n    print('Drive copy skipped:', _e)\n"
+                "from google.colab import files\n"
+                "if _odin_zip:\n    files.download(_odin_zip)\n")
     nb = {"cells": [
         {"cell_type": "markdown", "metadata": {}, "source": ["# Odin fine-tuning\n", "1. Runtime menu, Change runtime type, choose T4 GPU.\n", "2. Upload train.jsonl using the folder icon on the left.\n", "3. Run the cell below. The adapter zip downloads automatically when done."]},
         {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": script.splitlines(True)}],
@@ -6078,10 +6341,10 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
     print(f"Training data: {data} ({len(rows)} examples)")
     # Fully automatic: Colab CLI provisions T4, runs training, downloads adapter
     script_file = out / "train_colab.py"
-    auto_script = script.replace("from google.colab import drive; drive.mount('/content/drive')\nimport shutil, glob; hits = glob.glob('/content/drive/MyDrive/train.jsonl'); shutil.copy(hits[0], 'train.jsonl') if hits else None\n", "")
-    auto_script = "import json\nrows_data = " + repr(rows) + "\nopen('train.jsonl','w').write('\\n'.join(json.dumps(r) for r in rows_data))\n" + auto_script
-    auto_script = auto_script.replace("from google.colab import files; files.download('odin-adapter.zip')", "print('ODIN_ADAPTER_READY')")
-    if "make_archive" not in auto_script: auto_script += "\nimport shutil; shutil.make_archive('odin-adapter', 'zip', 'odin-adapter')\n"
+    auto_script = ("import json\nrows_data = " + repr(rows)
+                   + "\nopen('train.jsonl','w').write('\\n'.join(json.dumps(r) for r in rows_data))\n"
+                   + train_script + ADAPTER_PACKAGE_SNIPPET
+                   + "\nprint('ODIN_ADAPTER_READY' if _odin_zip else 'ODIN_ADAPTER_PACKAGE_FAILED')\n")
     script_file.write_text(auto_script.encode("ascii", "backslashreplace").decode("ascii"), encoding="ascii")
     if mode != "drive":
         if not shutil.which("colab"):
@@ -6097,29 +6360,56 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
                 subprocess.run(["colab", "stop"])
                 r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
             if r.returncode == 0:
+                _save_job(topic, "colab", "running", session=session)
                 r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script_file)])
-            if r.returncode == 0:
+                # Even if exec reported an error/timeout, training may have
+                # finished and saved the adapter. Always try to fetch it
+                # (with on-VM re-zip recovery) before giving up, and never
+                # stop the session until the zip is verified on this PC -
+                # stopping first is what used to lose the adapter.
                 dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
                 zip_path = dest / "odin-adapter.zip"
+                # A stale zip from an older run must not fake success:
+                # park it, verify the fresh download, restore it on failure.
+                prev_zip = dest / "odin-adapter.prev.zip"
                 try:
-                    subprocess.run(["colab", "download", "-s", session, "odin-adapter.zip", str(zip_path)])
-                finally:
-                    subprocess.run(["colab", "stop", "-s", session])  # always free the GPU session
-                if zip_path.exists() and zip_path.stat().st_size > 1024:
-                    proj_file = HOME / "topics" / topic / "project.json"
-                    proj = load_json(proj_file, {})
-                    proj["finetuned"] = True; proj["adapter_merged"] = False
-                    proj["adapter_base_model"] = "Qwen/Qwen3-4B-Instruct-2507"
-                    proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
-                    _clear_job()
-                    print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest}")
-                    print(_adapter_merge_guide(topic))
-                    score = evaluate_ai(topic, phase="after fine-tuning (adapter fetched, merge pending)")
-                    if score:
-                        ui_ok(f"Held-out test now: {score[0]}/{score[1]}. Compare with the before score in evaluation.md; "
-                              "the local model only changes after the merge step above.")
+                    if zip_path.exists():
+                        shutil.move(str(zip_path), str(prev_zip))
+                except OSError:
+                    pass
+                got = _colab_download_adapter(session, zip_path)
+                if got:
+                    try:
+                        prev_zip.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                elif prev_zip.exists() and not zip_path.exists():
+                    shutil.move(str(prev_zip), str(zip_path))
+                if got:
+                    count = _install_adapter_zip(zip_path, topic)
+                    subprocess.run(["colab", "stop", "-s", session])
+                    if count:
+                        _clear_job()
+                        print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest} ({count} files)")
+                        print(_adapter_merge_guide(topic))
+                        score = evaluate_ai(topic, phase="after fine-tuning (adapter fetched, merge pending)")
+                        if score:
+                            ui_ok(f"Held-out test now: {score[0]}/{score[1]}. Compare with the before score in evaluation.md; "
+                                  "the local model only changes after the merge step above.")
+                        return
+                    print("Adapter zip downloaded but held no adapter files. Not marking as fine-tuned.")
+                elif r.returncode == 0:
+                    # Training succeeded but download still failed: keep the
+                    # session alive so the adapter can be fetched later
+                    # instead of being deleted with the VM.
+                    _save_job(topic, "colab", "adapter-ready-download-pending", session=session)
+                    print("Colab training finished, but the adapter zip could not be downloaded yet.")
+                    print(f"The Colab session '{session}' is being kept alive on purpose so the")
+                    print("adapter is NOT lost. Fetch it any time with menu option 6 (Ongoing jobs)")
+                    print("or: odin finetune-status  - Odin retries the download from that session.")
                     return
-                print("Colab training ran but the adapter zip did not download. Not marking as fine-tuned; try again or use the notebook below.")
+                else:
+                    subprocess.run(["colab", "stop", "-s", session])
             else:
                 subprocess.run(["colab", "stop", "-s", session])
             print("Automatic Colab run failed, falling back to browser notebook.")
@@ -6573,6 +6863,8 @@ def ongoing_jobs():
         print(f"  Notebook: {job['notebook_url']}")
     if job.get("kernel"):
         print(f"  Kernel: https://www.kaggle.com/code/{job['kernel']}")
+    if job.get("session"):
+        print(f"  Colab session: {job['session']} (kept alive until the adapter zip is verified here)")
     print()
     print("  Odin fetches the finished adapter by itself: it checks your Drive")
     print("  directly, plus Downloads, Desktop and your local Drive folder, on")
@@ -6619,6 +6911,26 @@ def check_finetune(wait=False, quiet=False):
     poll = max(1, int(os.getenv("ODIN_JOB_POLL_SECONDS", "15") or 15))
     announced = False
     while True:
+        if job.get("backend") == "colab" and job.get("session") and shutil.which("colab"):
+            # A kept-alive Colab session still holds the trained adapter:
+            # retry the download (with on-VM re-zip recovery) from it.
+            dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
+            zip_path = dest / "odin-adapter.zip"
+            if _colab_download_adapter(job["session"], zip_path):
+                count = _install_adapter_zip(zip_path, topic)
+                if count:
+                    subprocess.run(["colab", "stop", "-s", job["session"]])
+                    _clear_job()
+                    print(f"  \aFine-tuning finished on Colab. Adapter for '{topic}' "
+                          f"downloaded from the kept-alive session ({count} files).")
+                    print("  Test it with menu option 3.")
+                    print("  Note: merging the adapter into the base model is still pending.\n")
+                    return True
+            if not wait:
+                print(f"  Adapter is still on the Colab session '{job['session']}' - "
+                      "download did not succeed yet, session kept alive so it is not lost.")
+                print("  Check again here, or wait for it with option 2.\n")
+                return False
         if job.get("backend") == "kaggle" and _check_kaggle_job(job):
             _clear_job()
             print(f"  \u0007Fine-tuning finished on Kaggle. Adapter for '{ai_display_name(topic)}' installed.")
@@ -6922,4 +7234,7 @@ def force_main():
     cmd_force(auto="--auto" in sys.argv)
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BrokenPipeError:
+        pass
