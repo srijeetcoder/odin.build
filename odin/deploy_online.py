@@ -168,7 +168,16 @@ AI, downloads llama.cpp + the model ({model or "your model"}, about
 {ram} GB RAM wanted) by itself, then serves the API on $PORT with an
 API key required. Health check: GET /health.
 
-## Pick ONE host (2-3 clicks each)
+## Automated (default)
+`odin deploy online {name}` then pick a host: Odin checks your
+GitHub account, creates/pushes the repo (Git LFS automatically when
+ai.odin is over 95 MB), deploys via the provider API/CLI when
+credentials exist (otherwise opens the exact prefilled page),
+generates ODIN_API_KEY, polls /health, and updates your Vercel
+frontend env + redeploys with `--frontend <folder>`. Finish a
+browser deploy with `--url https://your-service-url`.
+
+## Pick ONE host manually (2-3 clicks each)
 """
     for label, url, steps in PROVIDERS.values():
         guide += f"\n### {label}" + (f" - {url}" if url else "") + "\n"
@@ -268,6 +277,14 @@ def cmd_deploy(cli, args):
     cli.ui_heading(f"{name} is ready to go online on {label}")
     cli.ui_ok(f"Folder: {out}  (your AI + Dockerfile + start.py inside)")
     cli.ui_note("The server imports the AI and downloads llama.cpp + the model itself.")
+    if not getattr(args, "no_auto", False):
+        # Selection made -> automate: GitHub account check, repo
+        # create/push (Git LFS for a large ai.odin), provider deploy,
+        # API key env, /health check, frontend env update.
+        from .deploy_auto import automate
+        automate(cli, args, provider, out, name, topic, model)
+        cli.ui_note(f"Simple guide: {out / 'DEPLOY.md'}")
+        return
     for i, step in enumerate(steps, 1):
         cli.ui_option(i, step)
     cli.ui_note("Then connect your frontend (Vercel env): "

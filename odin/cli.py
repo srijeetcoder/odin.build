@@ -17,7 +17,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "deploy-online-1"  # visible stamp: proves which build served a page
+BUILD = "deploy-auto-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 
 # --- Purified answers -------------------------------------------------------
@@ -8869,7 +8869,7 @@ def main():
     sdk.add_argument("--out", default="", help="folder for --write")
     sdk.add_argument("--base-url", default="", help="API base URL baked into snippets (default http://127.0.0.1:8765)")
     mc = sub.add_parser("mcp", help="MCP server for Claude Desktop / Cursor (stdio)"); mc.add_argument("--config", action="store_true", help="print the config JSON to paste into the app")
-    dp = sub.add_parser("deploy", help="deploy your AI online, guided: odin deploy online THOR (Render/Railway/Fly/VPS)"); dp.add_argument("ai", nargs="*", default=[], help="online + AI name, e.g. odin deploy online THOR"); dp.add_argument("--provider", choices=["render","railway","fly","vps"], default="", help="skip the guided pick"); dp.add_argument("--online", action="store_true", help="online deployment (same as the word online)"); dp.add_argument("--yes", "-y", action="store_true", help="no questions, Render default"); dp.add_argument("--open", action="store_true", help="open the provider page in your browser"); dp.add_argument("--write", action="store_true", help=argparse.SUPPRESS); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true")
+    dp = sub.add_parser("deploy", help="deploy your AI online, guided: odin deploy online THOR (Render/Railway/Fly/VPS)"); dp.add_argument("ai", nargs="*", default=[], help="online + AI name, e.g. odin deploy online THOR"); dp.add_argument("--provider", choices=["render","railway","fly","vps"], default="", help="skip the guided pick"); dp.add_argument("--online", action="store_true", help="online deployment (same as the word online)"); dp.add_argument("--yes", "-y", action="store_true", help="no questions, Render default"); dp.add_argument("--open", action="store_true", help="open the provider page in your browser"); dp.add_argument("--write", action="store_true", help=argparse.SUPPRESS); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true"); dp.add_argument("--no-auto", action="store_true", help="only write the folder, no GitHub/provider automation"); dp.add_argument("--repo", default="", help="GitHub repo owner/name to create/push (default: <ai>.odin.build)"); dp.add_argument("--public", action="store_true", help="create the deploy repo public (default private)"); dp.add_argument("--frontend", default="", help="Vercel project folder to update ODIN_API_URL/KEY and redeploy"); dp.add_argument("--url", default="", help="existing service URL: health-check + frontend update only"); dp.add_argument("--skip-push", action="store_true", help="skip GitHub repo create/push")
     db = sub.add_parser("db", help="connect a database (SQLite built in, Postgres/MySQL via ODIN_DATABASE_URL)"); db.add_argument("action", choices=["add", "list", "tables", "query", "learn", "remove"], nargs="?", default="list"); db.add_argument("rest", nargs="*"); db.add_argument("--name", default=""); db.add_argument("--topic"); db.add_argument("--limit", type=int, default=100)
     sh = sub.add_parser("share", help="share a try-link: friends chat with your AI in a phone/PC browser, no install (this PC stays on)")
     sh.add_argument("topic", nargs="?", default="", help="which AI to share (topic or AI name); omit to pick from your AIs")
@@ -10827,7 +10827,7 @@ def show_help():
         c("odin db add app.db --name NAME", "connect a database with a name you choose"),
         c("odin db learn TABLE --topic NAME", "teach a specific AI from database rows"),
         c("odin db learn TABLE --limit 200", "how many database rows to learn from"),
-        c("odin deploy online THOR", "guided online deploy: pick Render/Railway/Fly/VPS, ready folder"),
+        c("odin deploy online THOR", "pick a host, Odin automates GitHub+LFS push, deploy, key, health, frontend"),
         c("odin deploy online THOR --provider railway", "skip the pick, go straight to that host"),
         c("odin deploy online THOR --open", "also open the provider page in your browser"),
         "",

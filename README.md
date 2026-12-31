@@ -358,8 +358,13 @@ via `ODIN_DATABASE_URL` + `pip install psycopg` (or
 
 **Deploy your AI online - one command**: `odin deploy online THOR`
 (your AI's name). Odin asks where - Render, Railway, Fly.io or your
-own VPS - writes a ready `odin-online-<topic>/` folder with your AI
-inside, and prints only the 2-3 clicks left. On the server, Odin
+own VPS - then automates the rest: GitHub account check, repo
+create/push (Git LFS automatically when `ai.odin` is over 95 MB),
+provider deploy via API/CLI when credentials exist (otherwise the
+exact prefilled browser page), `ODIN_API_KEY` generation, `/health`
+polling, and Vercel frontend env update + redeploy with
+`--frontend <folder>`. Finish a browser deploy with
+`--url https://your-service-url`. On the server, Odin
 imports the AI and downloads llama.cpp + the model itself, serves on
 `$PORT` with an API key required, and answers `/health`. Connect
 your frontend (Vercel) with just two env values, `ODIN_API_URL` and
