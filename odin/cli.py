@@ -204,7 +204,11 @@ def rag_search(topic, query, k=3):
     stop = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when","where","which","who","define","explain","benefit","use","used","using"}
     q = Counter(w for w in re.findall(r"[a-z0-9]+", query.lower()) if w not in stop)
     scored = []
-    for ch in data["chunks"]:
+    for raw in data.get("chunks", []) if isinstance(data, dict) else []:
+        ch = raw if isinstance(raw, dict) else {"text": str(raw), "source": "knowledge"}
+        if not str(ch.get("text", "")).strip():
+            continue
+        ch = {"text": str(ch["text"]), "source": str(ch.get("source") or "knowledge")}
         words = Counter(re.findall(r"[a-z0-9]+", ch["text"].lower()))
         score = sum(min(q[w], words[w]) for w in q if w in words) / (1 + math.log(len(ch["text"])))
         if " ".join(q) in ch["text"].lower(): score += 5
@@ -298,7 +302,7 @@ GENERAL_KNOWLEDGE = [
     (("openai compatible", "openai-compatible", "chat completions", "v1/chat"), "Yes - 'odin serve' also speaks the OpenAI chat format: POST /v1/chat/completions with {\"model\": \"odin\", \"messages\": [{\"role\": \"user\", \"content\": \"What is physics?\"}]} and GET /v1/models. So tools that accept a custom OpenAI base URL can point at http://127.0.0.1:8765/v1 with your Odin API key (odin api-key create) as the key. The simple POST /ask {\"question\": ...} endpoint still works too."),
     (("sdk", "rust", "php", "typescript", "golang", "snippet", "snippets", "use odin from", "odin in my app language"), "Run: odin sdk - ready-made client snippets for JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL/PowerShell. Print one with 'odin sdk rust' (or php, typescript...), or write them all into an odin-sdk folder with 'odin sdk all --write'. Each snippet calls POST /ask on your Odin API (start it with: odin serve --require-key) and reads the key from the ODIN_API_KEY environment variable, so no real key is hardcoded. Deployed online? Add --base-url https://your-odin.example.com."),
     (("integrate odin", "integration", "connect odin to my app", "use odin in my app", "javascript", "node js", "nodejs"), "Four easy ways to integrate Odin: 1) Python library - from odin import OdinAI; OdinAI().ask('...'). 2) HTTP API - odin serve, then POST /ask or OpenAI-style /v1/chat/completions from JavaScript, Node, or any language (fetch example in 'odin integrate'). 3) MCP - odin mcp --config for Claude Desktop / Cursor. 4) Database - odin db add app.db. Protect the API with odin api-key create + odin serve --require-key, and deploy online with odin deploy --write. Run 'odin sdk' for ready snippets in JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL, and 'odin integrate' for the full guide."),
-    (("try my ai on phone", "try on phone", "friend try", "friends try", "share my ai", "share link", "try link", "without installing", "no install", "phone browser", "share with friends", "let others try", "others try my ai"), "Yes - run 'odin share' (or menu option 2, then 'Share a try-link'). Odin starts your AI on this PC and prints one private link like http://192.168.1.5:8765/?k=xxxx. Send that link to a friend: it opens a chat page in their phone or PC browser, nothing to install, and answers still come from your local model on this PC - so keep this PC on and Odin running while they try it. The link works on the same Wi-Fi; for friends outside, 'odin share --public' makes a public tunnel link if cloudflared or ngrok is installed. Anyone with the link can ask your AI, so share it only with people you trust and press Ctrl+C to stop sharing."),
+    (("try my ai on phone", "try on phone", "friend try", "friends try", "share my ai", "share link", "try link", "without installing", "no install", "phone browser", "share with friends", "let others try", "others try my ai", "choose which ai to share", "which ai to share", "share which model", "choose ai model to share", "choose which ai model", "which ai model to share", "share choose", "which ai will my friends"), "Yes - run 'odin share' (or menu option 2, then 'Share a try-link'). If you built more than one AI, Odin first asks which AI/model to share - pick its number (name, model and fine-tuned status are shown), or name it directly like 'odin share pyq-gen-ai'. Then Odin starts that AI on this PC and prints one private link like http://192.168.1.5:8765/?k=xxxx. Send that link to a friend: it opens a chat page in their phone or PC browser, nothing to install, and answers still come from your local model on this PC - so keep this PC on and Odin running while they try it. The link works on the same Wi-Fi; for friends outside, 'odin share --public' makes a public tunnel link if cloudflared or ngrok is installed. Anyone with the link can ask your AI, so share it only with people you trust and press Ctrl+C to stop sharing."),
     (("kaggle phone", "phone verify", "phone verification", "verify my phone", "verify phone"), "To phone-verify on Kaggle: sign in at kaggle.com, open your profile picture, then Settings, find Phone Verification, enter your number and the SMS code Kaggle sends. Phone verification unlocks GPU notebooks and internet access in kernels, which Odin needs for Kaggle fine-tuning. In Odin, choose fine-tune, then Kaggle, and Odin walks you through sign-in, phone verification and the API token step by step."),
     (("kaggle api", "kaggle token", "kaggle.json"), "Your Kaggle API token is in the kaggle.json file Kaggle gives you: kaggle.com, profile picture, Settings, API section, Create New Token. It downloads kaggle.json with your username and key. Keep it private like a password. Odin's guided Kaggle setup asks for that file (or the username and key) and saves it only on your PC."),
     (("kaggle",), "Kaggle is a free platform for data science with free GPU notebooks (about 30 GPU hours a week). Odin can fine-tune your AI on a Kaggle GPU: it guides you through Kaggle sign-in, phone verification (needed for GPU), and the API token, then uploads your training examples and starts the job automatically."),
@@ -307,7 +311,8 @@ GENERAL_KNOWLEDGE = [
     (("generate pyq", "generate pyqs", "make pyq", "create pyq", "pyq generation", "generate previous year", "fresh practice questions", "practice questions like"), "To generate fresh PYQ-style practice questions: first study the pattern of real Previous Year Questions (repeated topics, marks, difficulty), then write new questions on the same topics at the same Bloom level without copying the original wording. Example: if a 5-mark binary-search question repeats, make a fresh one with a different array and ask for the trace plus complexity. In Odin, build a pyq topic AI (menu option 1), then ask it in Test your AI (option 3) for a question set with answers and Bloom levels."),
     (("why not chatgpt", "use chatgpt", "instead of chatgpt", "why odin", "purpose of odin", "why not gemini", "use gemini instead", "big ai models", "why a small model"), "Big cloud AIs like ChatGPT and Gemini are more powerful, but they need internet, cost money per use, and your data leaves your PC. Odin makes your own small AI for one topic that runs offline on a weak laptop, costs nothing per question, and keeps documents private - that is the point: ownership and offline use, not beating a frontier model. Teacher APIs in Odin only help create training data and evaluate tests; answering stays local."),
     (("really local", "is this local", "are you local", "is it local", "runs locally", "run locally", "work offline", "works offline"), "Yes - this AI runs locally on this PC. The model file and topic documents are stored on this machine and answers are generated here, so it works with no internet and no API key. An API key is only used while building or fine-tuning (to create training data and evaluate tests), never to answer your questions."),
-    (("detailed overview", "judge questions", "what will judges ask", "explain my ai", "technical details of my ai"), "Open menu option 8, Detailed overview (or run 'odin overview'): it shows bullet-point technical details of your AI - base model, topic, RAG chunks, training examples, fine-tuning status and method, runtime, privacy and limits - plus ready answers to judge questions, and saves it as detailed-overview.md in your AI's folder."),
+    (("voice overview", "speak the detailed overview", "speak detailed overview", "overview aloud", "read the overview", "overview sunao", "overview kaise sunu", "detailed overview sunao"), "Run 'odin overview --speak' (or 'odin voice --overview'): Odin shows the detailed overview and speaks it aloud section by section in your chosen voice - press Ctrl+C to stop speaking. Inside voice chat, just say 'detailed overview'. In menu option 8, Odin also asks after showing it whether to speak it aloud."),
+    (("detailed overview", "judge questions", "what will judges ask", "explain my ai", "technical details of my ai"), "Open menu option 8, Detailed overview (or run 'odin overview'): it shows bullet-point technical details of your AI - base model, topic, RAG chunks, training examples, fine-tuning status and method, runtime, privacy and limits - plus ready answers to judge questions, and saves it as detailed-overview.md in your AI's folder. Add --speak to hear it aloud: 'odin overview --speak'."),
     (("physics",), "Physics is the natural science that studies matter, energy, motion and the fundamental forces of nature. It explains how objects move, how energy transforms, and how the universe behaves from tiny particles to galaxies. Example: Newton's laws describe motion, and F = ma links force, mass and acceleration."),
     (("photosynthesis",), "Photosynthesis is how green plants make food. Using sunlight, water and carbon dioxide, leaves produce glucose and release oxygen: 6CO2 + 6H2O + light -> C6H12O6 + 6O2. Example: a leaf in sunlight stores light energy as chemical energy in glucose."),
     (("gravity", "gravitation"), "Gravity is the attraction between masses. On Earth it pulls objects down with acceleration g = 9.8 m/s^2, so a dropped ball speeds up as it falls. Newton's law: F = G*m1*m2/r^2 - bigger masses attract more, greater distance weakens the pull."),
@@ -1329,7 +1334,7 @@ def voice_chat(topic, speak_answers=True, typed=False):
     if platform.system() == "Linux" and not tts:
         print(f"  {C['dim']}Tip: install a voice with: sudo apt install espeak-ng{C['reset']}")
     print(f"  {C['dim']}Say 'change voice' (natural human-like options), 'female voice', 'male voice', 'speak slower',")
-    print(f"  'short answers', 'repeat that', or 'exit'. Thinking shows on screen, never spoken.{C['reset']}\n")
+    print(f"  'short answers', 'repeat that', 'detailed overview', or 'exit'. Thinking shows on screen, never spoken.{C['reset']}\n")
     use_typed = typed or not stt
     misses = 0
     brief = False
@@ -1382,6 +1387,12 @@ def voice_chat(topic, speak_answers=True, typed=False):
                     except KeyboardInterrupt: print("(stopped speaking)\n")
             else:
                 say_line("I have not answered anything yet. Ask me a question first.")
+            continue
+        if cmd in {"detailed overview", "overview", "voice overview", "speak overview",
+                   "speak the detailed overview", "read the overview", "overview sunao",
+                   "tell me the detailed overview", "explain yourself in detail"}:
+            detailed_overview(topic if topic != "general" else None, speak_overview=True)
+            last_answer = f"That was the detailed overview of {ai_display_name(topic)}."
             continue
         if cmd in {"change voice", "choose voice", "voice choice", "list voices", "show voices", "/voices"}:
             choose_voice_interactive(); continue
@@ -1485,6 +1496,9 @@ def cmd_voice(args):
             print("Offline voice: audio never leaves this PC, no cloud voice API.")
             print("Want a natural human-like voice? odin voice --choose-voice")
         return
+    if getattr(args, "overview", False):
+        detailed_overview(topic if topic != "general" else None, speak_overview=True)
+        return
     if args.once:
         ans = ask(topic, normalize_voice_question(args.once), voice=True)
         print(f"{C['green']}{C['b']}Odin:{C['reset']} {ans}")
@@ -1562,9 +1576,14 @@ def _now_iso():
 def _api_clean(text):
     """API/MCP/library answers: final answer only, no ANSI, no Thinking block."""
     text = re.sub(r"\033\[[0-9;]*m", "", str(text))
-    text = re.sub(r"(?ms)^\s*✦ Thinking\s*\n(?:^\s*│.*\n?)*", "", text)
+    text = re.sub(r"(?m)^\s*[✦*]?\s*Thinking:?\s*\n(?:^\s*[│|][^\n]*\n?)*", "", text)
     text = re.sub(r"(?s)<think>.*?</think>", "", text)
     text = re.sub(r"(?s)<think>.*$", "", text)
+    text = re.sub(r"(?i)^\s*(odin|assistant|answer)\s*:\s*", "", text.strip(), count=1)
+    # model sometimes repeats itself as a trailing "Answer: ..." copy
+    m = re.search(r"(?ms)\n\s*Answer:\s*(.+)$", text)
+    if m and m.group(1).strip()[:60].lower() in text[:m.start()].lower():
+        text = text[:m.start()]
     return text.strip()
 
 def _api_keys_file(): return HOME / "api_keys.json"
@@ -2687,15 +2706,25 @@ def _share_page(name, topic):
 <title>{n} - made with Odin</title>
 <style>
 *{{box-sizing:border-box}}body{{margin:0;background:#0a0a0a;color:#f5f0dc;font-family:system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}}
-header{{padding:14px 16px;border-bottom:2px solid #f5c518}}header b{{color:#ffd700;font-size:20px;letter-spacing:2px}}
+header{{padding:14px 16px;border-bottom:2px solid #f5c518;animation:fadeDown .5s ease both}}header b{{color:#ffd700;font-size:20px;letter-spacing:2px}}
 header span{{display:block;color:#b8a86a;font-size:13px;margin-top:2px}}
-#chat{{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}}
-.msg{{max-width:85%;padding:10px 13px;border-radius:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word}}
-.you{{align-self:flex-end;background:#f5c518;color:#111}}.ai{{align-self:flex-start;background:#1c1a12;border:1px solid #4a3f14}}
+#chat{{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}}
+.msg{{max-width:85%;padding:10px 13px;border-radius:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word;animation:msgIn .35s cubic-bezier(.2,.9,.3,1.2) both}}
+.you{{align-self:flex-end;background:#f5c518;color:#111;border-bottom-right-radius:4px}}.ai{{align-self:flex-start;background:#1c1a12;border:1px solid #4a3f14;border-bottom-left-radius:4px}}
+@keyframes msgIn{{from{{opacity:0;transform:translateY(14px) scale(.97)}}to{{opacity:1;transform:none}}}}
+@keyframes fadeDown{{from{{opacity:0;transform:translateY(-10px)}}to{{opacity:1;transform:none}}}}
+.dots{{display:inline-flex;gap:5px;padding:4px 2px}}.dots i{{width:8px;height:8px;border-radius:50%;background:#f5c518;animation:bounce 1.2s infinite}}
+.dots i:nth-child(2){{animation-delay:.15s}}.dots i:nth-child(3){{animation-delay:.3s}}
+@keyframes bounce{{0%,60%,100%{{transform:translateY(0);opacity:.4}}30%{{transform:translateY(-6px);opacity:1}}}}
+.cursor::after{{content:"▍";color:#f5c518;animation:blink .8s steps(1) infinite}}
+@keyframes blink{{50%{{opacity:0}}}}
 form{{display:flex;gap:8px;padding:12px;border-top:1px solid #333}}
-input{{flex:1;padding:12px;border-radius:10px;border:1px solid #4a3f14;background:#141310;color:#f5f0dc;font-size:16px}}
-button{{padding:12px 18px;border:0;border-radius:10px;background:#f5c518;color:#111;font-weight:700;font-size:16px}}
+input{{flex:1;padding:12px;border-radius:10px;border:1px solid #4a3f14;background:#141310;color:#f5f0dc;font-size:16px;transition:border-color .2s,box-shadow .2s}}
+input:focus{{outline:none;border-color:#f5c518;box-shadow:0 0 0 3px rgba(245,197,24,.18)}}
+button{{padding:12px 18px;border:0;border-radius:10px;background:#f5c518;color:#111;font-weight:700;font-size:16px;cursor:pointer;transition:transform .15s,opacity .2s}}
+button:hover:not(:disabled){{transform:translateY(-1px)}}button:active:not(:disabled){{transform:scale(.96)}}
 button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:12px;padding:0 0 10px}}
+@media (prefers-reduced-motion:reduce){{*{{animation:none!important;transition:none!important}}}}
 </style></head><body>
 <header><b>{n}</b><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.</span></header>
 <div id="chat"><div class="msg ai">Hello! Ask me anything about {t}.</div></div>
@@ -2704,13 +2733,23 @@ button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:1
 <script>
 const k=new URLSearchParams(location.search).get('k')||'';
 const chat=document.getElementById('chat'),q=document.getElementById('q'),b=document.getElementById('b');
-function add(cls,text){{const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d}}
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function scroll(){{chat.scrollTo({{top:chat.scrollHeight,behavior:reduced?'auto':'smooth'}})}}
+function add(cls,text){{const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;chat.appendChild(d);scroll();return d}}
+async function stream(el,text){{ // ChatGPT-style: answer appears word by word
+  if(reduced||text.length<2){{el.textContent=text;scroll();return}}
+  el.textContent='';el.classList.add('cursor');
+  const parts=text.split(/(\\s+)/);let shown='';
+  for(const part of parts){{shown+=part;el.textContent=shown;scroll();
+    await new Promise(r=>setTimeout(r,part.trim()?18:0));}}
+  el.classList.remove('cursor');scroll();}}
 document.getElementById('f').onsubmit=async e=>{{e.preventDefault();const text=q.value.trim();if(!text)return;
-add('you',text);q.value='';b.disabled=true;const wait=add('ai','Thinking...');
+add('you',text);q.value='';b.disabled=true;
+const wait=add('ai','');wait.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';scroll();
 try{{const r=await fetch('/ask?k='+encodeURIComponent(k),{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{question:text}})}});
-const d=await r.json();wait.textContent=d.answer||d.error||'No answer.';}}
+const d=await r.json();await stream(wait,d.answer||d.error||'No answer.');}}
 catch(err){{wait.textContent='Could not reach the AI. The owner PC may be off or sharing stopped.';}}
-b.disabled=false;q.focus();chat.scrollTop=chat.scrollHeight;}};
+b.disabled=false;q.focus();scroll();}};
 </script></body></html>"""
 
 def _start_tunnel(port):
@@ -2746,13 +2785,72 @@ def _start_tunnel(port):
         return None, f"{tool} started but gave no public link in 30 seconds"
     return None, "no tunnel tool found"
 
+
+def list_ai_topics():
+    return sorted(d.name for d in (HOME / "topics").iterdir() if d.is_dir()) if (HOME / "topics").exists() else []
+
+def resolve_ai_topic(wanted, topics=None):
+    """Match a topic slug or the AI's display name, case-insensitively."""
+    topics = list_ai_topics() if topics is None else topics
+    slug = re.sub(r"[^a-z0-9]+", "-", str(wanted or "").lower()).strip("-")
+    if slug in topics:
+        return slug
+    for tp in topics:
+        if re.sub(r"[^a-z0-9]+", "-", ai_display_name(tp).lower()).strip("-") == slug:
+            return tp
+    return None
+
+def choose_ai_topic(purpose="share"):
+    """Numbered picker: which AI (name, model, status) to use. Enter =
+    current AI. Returns topic, or None if no AI is built yet."""
+    cfg = load_config()
+    topics = list_ai_topics()
+    if not topics:
+        return None
+    ui_heading(f"Choose which AI to {purpose}")
+    for i, tp in enumerate(topics, 1):
+        proj = load_json(HOME / "topics" / tp / "project.json", {})
+        model = proj.get("model") or cfg.get("model") or "model not selected yet"
+        status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
+        mark = "  (current)" if tp == cfg.get("topic") else ""
+        print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}{mark}")
+        print(f"     {C['dim']}Model: {model} | Topic: {tp} | Status: {status}{C['reset']}")
+    default = cfg.get("topic") if cfg.get("topic") in topics else topics[0]
+    while True:
+        pick = ask_input(f"Select 1-{len(topics)} [Enter = {ai_display_name(default)}]: ").strip()
+        if not pick:
+            return default
+        if pick.isdigit() and 1 <= int(pick) <= len(topics):
+            return topics[int(pick) - 1]
+        found = resolve_ai_topic(pick, topics)
+        if found:
+            return found
+        ui_warn(f"Enter a number 1-{len(topics)}, the AI name, or exit.")
+
 def cmd_share(args):
     cfg = load_config()
-    topic = getattr(args, "topic", "") or cfg.get("topic", "")
-    topics = [d.name for d in (HOME / "topics").iterdir() if d.is_dir()] if (HOME / "topics").exists() else []
-    if topic not in topics:
-        topic = topics[0] if topics else "general"
+    wanted = getattr(args, "topic", "") or ""
+    topics = list_ai_topics()
+    if wanted:
+        topic = resolve_ai_topic(wanted, topics)
+        if not topic:
+            ui_warn(f"No AI named '{wanted}' on this PC.")
+            if topics:
+                ui_note("Your AIs: " + ", ".join(f"{ai_display_name(t)} ({t})" for t in topics))
+                ui_note("Share one with: odin share <topic>   or pick from a list: odin share --choose")
+            else:
+                ui_note("Build one first with menu option 1 (Make your own AI).")
+            return
+    elif topics and (getattr(args, "choose", False) or len(topics) > 1):  # always ask which AI/model to share
+        topic = choose_ai_topic("share")
+    elif topics:
+        topic = cfg.get("topic") if cfg.get("topic") in topics else topics[0]
+    else:
+        topic = "general"
+        ui_warn("No AI built yet - sharing Odin's built-in general knowledge. Build yours with menu option 1.")
     name = ai_display_name(topic)
+    proj = load_json(HOME / "topics" / topic / "project.json", {})
+    model_name = proj.get("model") or cfg.get("model") or "built-in general knowledge"
     port = getattr(args, "port", 8765) or 8765
     token = secrets.token_urlsafe(9)
     lock = threading.Lock()
@@ -2770,10 +2868,10 @@ def cmd_share(args):
             if path in ("/", "/index.html"):
                 self._send(200, page, "text/html; charset=utf-8")
             elif path == "/health":
-                self._send(200, json.dumps({"ok": True, "ai": name, "topic": topic}))
+                self._send(200, json.dumps({"ok": True, "ai": name, "topic": topic, "model": model_name}))
             elif path == "/api/info":
                 if not self._key_ok(): self._send(403, json.dumps({"error": "Wrong or missing link key."})); return
-                self._send(200, json.dumps({"ai": name, "topic": topic, "model": cfg.get("model"), "local": True}))
+                self._send(200, json.dumps({"ai": name, "topic": topic, "model": model_name, "local": True}))
             else:
                 self._send(404, json.dumps({"error": "Not found. Open the share link Odin printed."}))
         def do_POST(self):
@@ -2790,8 +2888,7 @@ def cmd_share(args):
                 self._send(400, json.dumps({"error": "Type a question first."})); return
             with lock:  # one local model: answer one friend at a time
                 answer = ask(topic, q)
-            answer = re.sub(r"\033\[[0-9;]*m", "", answer)
-            answer = re.sub(r"(?m)^\s*✦ Thinking\s*$", "Thinking:", answer)
+            answer = _api_clean(answer)  # final answer only - no thinking on the share page
             self._send(200, json.dumps({"answer": answer, "ai": name, "topic": topic}))
         def log_message(self, *a): pass
     try:
@@ -2803,6 +2900,7 @@ def cmd_share(args):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     lan = f"http://{_lan_ip()}:{port}/?k={token}"
     ui_heading(f"Share {name} - try-link for phone / PC browser")
+    ui_info(f"Friends will talk to: {name} | Model: {model_name} | Topic: {topic}")
     ui_ok("Your AI is live from this PC. Friends install nothing - they just open the link.")
     print(f"\n  {GOLD}{C['b']}Send this link (same Wi-Fi):{C['reset']}\n  {lan}\n")
     _print_qr(lan)
@@ -2855,7 +2953,7 @@ def menu_connect():
     choice = ask_input("Select 1-7 [Enter = 1]: ").strip()
     if choice in ("", "1"):
         public = ask_input("Public link for friends outside your Wi-Fi too? (y/N): ").strip().lower() in {"y", "yes"}
-        cmd_share(argparse.Namespace(topic="", port=8765, public=public))
+        cmd_share(argparse.Namespace(topic="", port=8765, public=public, choose=True))
     elif choice == "2":
         require = ask_input("Require an API key? (y/N): ").strip().lower() in {"y", "yes"}
         cmd_serve(argparse.Namespace(port=None, host="127.0.0.1", topic=None, api_key="", require_key=require))
@@ -2891,6 +2989,7 @@ def main():
     sub.add_parser("kaggle", help="guided Kaggle sign-in, phone verification and API token setup")
     rn = sub.add_parser("rename", help="name / rename your AI"); rn.add_argument("name", nargs="+"); rn.add_argument("--topic")
     ov = sub.add_parser("overview", help="detailed overview: bullet tech info + judge questions for your AI"); ov.add_argument("topic", nargs="?", default="")
+    ov.add_argument("--speak", "--voice", action="store_true", dest="speak", help="speak the detailed overview aloud, section by section (Ctrl+C stops)")
     ex = sub.add_parser("export", help="export an AI to one shareable .odin file (no API keys, no base model)")
     ex.add_argument("topic", nargs="?", default=""); ex.add_argument("--out", default="")
     im = sub.add_parser("import", help="import an AI from a .odin file")
@@ -2907,13 +3006,16 @@ def main():
     dp = sub.add_parser("deploy", help="online deployment guide (Docker/Render/Railway/Fly/VPS)"); dp.add_argument("--write", action="store_true", help="write deployment files"); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true")
     db = sub.add_parser("db", help="connect a database (SQLite built in, Postgres/MySQL via ODIN_DATABASE_URL)"); db.add_argument("action", choices=["add", "list", "tables", "query", "learn", "remove"], nargs="?", default="list"); db.add_argument("rest", nargs="*"); db.add_argument("--name", default=""); db.add_argument("--topic"); db.add_argument("--limit", type=int, default=100)
     sh = sub.add_parser("share", help="share a try-link: friends chat with your AI in a phone/PC browser, no install (this PC stays on)")
-    sh.add_argument("topic", nargs="?", default=""); sh.add_argument("--port", type=int, default=8765)
+    sh.add_argument("topic", nargs="?", default="", help="which AI to share (topic or AI name); omit to pick from your AIs")
+    sh.add_argument("--choose", action="store_true", help="pick which AI/model to share from a numbered list")
+    sh.add_argument("--port", type=int, default=8765)
     sh.add_argument("--public", action="store_true", help="also make a public link via cloudflared/ngrok if installed")
     v = sub.add_parser("voice", help="voice chat: speak to your AI, it speaks back (natural or offline voices)")
     v.add_argument("--topic"); v.add_argument("--typed", action="store_true", help="type your questions, Odin still speaks")
     v.add_argument("--no-speak", action="store_true", help="do not speak answers aloud")
     v.add_argument("--check", action="store_true", help="show which local voice/mic engines were found")
     v.add_argument("--once", default="", help="ask one question and speak the answer")
+    v.add_argument("--overview", action="store_true", help="speak the detailed overview of your AI aloud, then exit")
     v.add_argument("--list-voices", action="store_true", help="list natural human-like + offline voices")
     v.add_argument("--choose-voice", action="store_true", help="pick Odin's voice from a numbered list (natural first)")
     v.add_argument("--natural", action="store_true", help="use a natural human-like voice (Neerja/Prabhat)")
@@ -2955,7 +3057,7 @@ def _dispatch(args):
     elif args.cmd == "rename":
         cfg = load_config(); topic = args.topic or cfg.get("topic", "general")
         ui_ok(f"Your AI is now called: {set_ai_name(topic, ' '.join(args.name))}")
-    elif args.cmd == "overview": detailed_overview(args.topic or None)
+    elif args.cmd == "overview": detailed_overview(args.topic or None, speak_overview=getattr(args, "speak", False))
     elif args.cmd == "export": export_ai(args.topic or None, args.out or None)
     elif args.cmd == "import": import_ai(args.file, force=args.force)
     elif args.cmd == "serve": cmd_serve(args)
@@ -3259,7 +3361,8 @@ def show_help():
         "odin fine-tune          automatic Colab / Drive / Kaggle LoRA fine-tuning",
         "odin kaggle             guided Kaggle sign-in, phone verify + API token",
         "odin force --auto       full self-debug + auto-fix",
-        "odin share              try-link: friends chat on phone, no install",
+        "odin share              try-link: pick which AI, friends chat on phone, no install",
+        "odin share --choose     choose which AI/model to share from a list",
         "odin share --public     public link too (cloudflared/ngrok)",
         "odin serve --host 0.0.0.0   API for phone/other devices",
         "odin integrate          library + API key + MCP + database + deploy guide",
@@ -3272,6 +3375,8 @@ def show_help():
         "odin deploy --write     online deployment files + guide",
         "odin system             system info + recommended model",
         "odin overview [topic]   detailed overview: bullet tech info + judge Q&A",
+        "odin overview --speak   speak the detailed overview aloud (voice overview)",
+        "odin voice --overview   same: hear your AI\u0027s detailed overview spoken",
         "odin export [topic]     save your AI as one .odin file to share/backup",
         "odin import file.odin   load an exported AI on this PC",
     ])
@@ -3304,7 +3409,7 @@ def list_ais():
         cmd_share(argparse.Namespace(topic=topic, port=8765, public=public)); return
     if action == "5":
         pick = ask_input("Overview of which AI number [Enter = 1]: ").strip()
-        detailed_overview(topics[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(topics) else topics[0])
+        detailed_overview(topics[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(topics) else topics[0], ask_speak=True)
         return
     if action == "4":
         pick = ask_input("Rename which AI number [Enter = 1]: ").strip()
@@ -3495,7 +3600,7 @@ def menu():
             elif choice == "5": menu_account()
             elif choice == "6": ongoing_jobs()
             elif choice == "7": how_ai_made()
-            elif choice == "8": detailed_overview()
+            elif choice == "8": detailed_overview(ask_speak=True)
             elif choice == "9": print("Bye."); return
         except MenuExit as e:
             if e.eof:
@@ -3514,7 +3619,7 @@ def _fmt_size(n):
     if n < 1024 ** 3: return f"{n / 1024 ** 2:.1f} MB"
     return f"{n / 1024 ** 3:.2f} GB"
 
-def detailed_overview(topic=None):
+def detailed_overview(topic=None, speak_overview=False, ask_speak=False):
     """Bullet-point technical overview of one built AI, for judges.
 
     Reads the real files on this PC (project.json, rag.json, train.jsonl,
@@ -3526,23 +3631,14 @@ def detailed_overview(topic=None):
     if not topics:
         print("No AI built yet. Choose option 1 (Make your own AI) first."); return None
     if topic:
-        topic = re.sub(r"[^a-z0-9]+", "-", str(topic).lower()).strip("-")
-        if topic not in topics:
+        found = resolve_ai_topic(topic, topics)
+        if not found:
             print(f"No AI named '{topic}' on this PC. Your AIs: {', '.join(topics)}"); return None
+        topic = found
     elif len(topics) == 1:
         topic = topics[0]
     else:
-        ui_heading("Detailed overview - pick your AI")
-        for i, tp in enumerate(topics, 1):
-            mark = "  (current)" if tp == cfg.get("topic") else ""
-            print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}  {C['dim']}({tp}){mark}{C['reset']}")
-        pick = ask_input(f"Select 1-{len(topics)} [Enter = current]: ").strip()
-        if pick.isdigit() and 1 <= int(pick) <= len(topics):
-            topic = topics[int(pick) - 1]
-        elif cfg.get("topic") in topics:
-            topic = cfg["topic"]
-        else:
-            topic = topics[0]
+        topic = choose_ai_topic("see the detailed overview of")
     folder = HOME / "topics" / topic
     proj = load_json(folder / "project.json", {})
     model_name = proj.get("model") or cfg.get("model") or "not selected yet"
@@ -3670,7 +3766,42 @@ def detailed_overview(topic=None):
         ui_ok(f"Saved: {folder / 'detailed-overview.md'} (show this to judges, or export the AI with menu option 4)")
     except Exception as e:
         ui_warn(f"Could not save detailed-overview.md: {e}")
+    if ask_speak and not speak_overview and sys.stdin.isatty():
+        try:
+            speak_overview = ask_input("Speak this detailed overview aloud? (y/N): ").strip().lower() in {"y", "yes"}
+        except MenuExit:
+            speak_overview = False
+    if speak_overview:
+        speak_detailed_overview(topic, sections)
     return topic
+
+def speak_detailed_overview(topic, sections):
+    """Speak the detailed overview aloud, section by section, in the
+    chosen voice. File paths/sizes stay on screen; Ctrl+C stops."""
+    ui_heading(f"Speaking the detailed overview - {ai_display_name(topic)}")
+    ui_note(f"Voice: {describe_voice(pick_voice())}. Press Ctrl+C to stop speaking.")
+    lines = [f"Detailed overview of {ai_display_name(topic)}."]
+    for title, bullets in sections:
+        if title == "Files on this PC":
+            continue  # paths and sizes are for the screen, not the ear
+        lines.append(title + ".")
+        for b in bullets:
+            if b.startswith("Stored at:"):
+                continue
+            lines.append(b.replace("_", " ").replace("QLoRA", "Q LoRA")
+                         .replace("LoRA", "LoRA").replace("2e-4", "2 times 10 to the power minus 4"))
+    try:
+        for line in lines:
+            if not speak(line):
+                ui_warn("No voice engine found on this PC - the overview is on screen above.")
+                ui_note("On Windows Odin uses the built-in voice; on Linux: sudo apt install espeak-ng")
+                ui_note("Natural voices: odin voice --choose-voice")
+                return False
+    except KeyboardInterrupt:
+        print("\n(stopped speaking)\n")
+        return False
+    ui_ok("Overview finished. Ask me anything, or say exit.")
+    return True
 
 def judge_report(topic, model_name):
     folder = HOME / "topics" / topic
