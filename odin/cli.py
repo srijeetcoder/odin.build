@@ -17,7 +17,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "eval-fast-1"  # visible stamp: proves which build served a page
+BUILD = "auto-merge-1"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -958,8 +958,22 @@ def rag_evaluate(topic, cases=None, k=3):
             "avg_latency_ms": round(sum(latencies) / n, 2),
             "results": results}
 
+_TEACHER_STATE = {"noticed": set(), "dead_until": {}, "dead_models": set(),
+                  "gemini_models": None, "groq_models": None}
+def _teacher_notice(key, msg):
+    """Teacher failures are announced once per run, never spammed per batch."""
+    if key not in _TEACHER_STATE["noticed"]:
+        _TEACHER_STATE["noticed"].add(key)
+        _console_print(f"\033[38;5;214m{msg}\033[0m")
+def _teacher_cooling(provider):
+    return time.time() < _TEACHER_STATE["dead_until"].get(provider, 0)
+def _teacher_cooldown(provider, seconds=240):
+    _TEACHER_STATE["dead_until"][provider] = time.time() + seconds
+
 def teacher(prompt):
-    """Optional: Gemini/Groq only if user set a key. Odin works without it."""
+    """Optional: Gemini/Groq only if user set a key. Odin works without it.
+    A rate-limited provider is cooled down and skipped silently for a few
+    minutes instead of being retried (and re-announced) on every batch."""
     if key_path("teacher_key").exists():
         saved = key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
         if saved.startswith("gsk_"):
@@ -968,50 +982,76 @@ def teacher(prompt):
             os.environ.setdefault("OPENROUTER_API_KEY", saved)
         elif not os.getenv("GEMINI_API_KEY"):
             os.environ["GEMINI_API_KEY"] = saved
-    if os.getenv("GEMINI_API_KEY"):
-        last_err = None
-        models = []
-        try:
-            req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models",
-                headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
-            listing = json.load(urllib.request.urlopen(req, timeout=20))
-            models = [m["name"].split("/")[-1] for m in listing.get("models", [])
-                      if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"]]
-            models.sort(key=lambda n: ("lite" not in n, "preview" in n, n))
-        except Exception:
-            models = ["gemini-flash-latest"]
-        for model_name in models[:3]:
+    if os.getenv("GEMINI_API_KEY") and not _teacher_cooling("gemini"):
+        models = _TEACHER_STATE["gemini_models"]
+        if models is None:
+            try:
+                req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models",
+                    headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]})
+                listing = json.load(urllib.request.urlopen(req, timeout=20))
+                models = [m["name"].split("/")[-1] for m in listing.get("models", [])
+                          if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"]]
+                models.sort(key=lambda n: ("lite" not in n, "preview" in n, n))
+            except Exception:
+                models = ["gemini-flash-latest"]
+            _TEACHER_STATE["gemini_models"] = models
+        for model_name in models[:2]:
+            if model_name in _TEACHER_STATE["dead_models"]:
+                continue
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
                 data=json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"thinkingConfig": {"thinkingBudget": 0}, "maxOutputTokens": 16384}}).encode(),
                 headers={"content-type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
             try:
                 d = json.load(urllib.request.urlopen(req, timeout=90))
+                _TEACHER_STATE["dead_until"].pop("gemini", None)
                 return d["candidates"][0]["content"]["parts"][0]["text"]
             except urllib.error.HTTPError as e:
-                last_err = f"{model_name}: HTTP {e.code} {e.read().decode()[:200]}"
-        _console_print(f"\033[38;5;214mGemini unavailable, trying other saved APIs...\033[0m")
+                if e.code in (400, 403, 404):
+                    _TEACHER_STATE["dead_models"].add(model_name)
+                if e.code == 429:
+                    break
+            except Exception:
+                break
+        _teacher_cooldown("gemini")
+        _teacher_notice("gemini", "Gemini unavailable/rate-limited - trying other saved APIs, "
+                                  "then research + saved data. (shown once)")
     for env_name, file_name in [("GROQ_API_KEY", "groq_key"), ("OPENROUTER_API_KEY", "openrouter_key")]:
         if not os.getenv(env_name) and key_path(file_name).exists():
             os.environ[env_name] = key_path(file_name).read_text(encoding="utf-8", errors="ignore").strip()
-    if os.getenv("GROQ_API_KEY"):
+    if os.getenv("GROQ_API_KEY") and not _teacher_cooling("groq"):
         headers = {"content-type": "application/json", "authorization": f"Bearer {os.environ['GROQ_API_KEY']}", "user-agent": "Mozilla/5.0 Odin/1.0"}
-        models = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b"]
-        try:
-            req = urllib.request.Request("https://api.groq.com/openai/v1/models", headers=headers)
-            listing = json.load(urllib.request.urlopen(req, timeout=20))
-            found = [m["id"] for m in listing.get("data", []) if "whisper" not in m["id"] and "guard" not in m["id"] and "orpheus" not in m["id"] and "tts" not in m["id"]]
-            if found: models = found
-        except Exception:
-            pass
+        models = _TEACHER_STATE["groq_models"]
+        if models is None:
+            # Only proven chat models, best first. The raw catalogue also
+            # lists allam/whisper/guard/tts models that 400 on chat prompts.
+            prefer = ["llama-3.3-70b-versatile", "openai/gpt-oss-120b",
+                      "qwen/qwen3-32b", "llama-3.1-8b-instant", "openai/gpt-oss-20b"]
+            try:
+                req = urllib.request.Request("https://api.groq.com/openai/v1/models", headers=headers)
+                listing = json.load(urllib.request.urlopen(req, timeout=20))
+                found = {m["id"] for m in listing.get("data", [])}
+                models = [m for m in prefer if m in found] or prefer[:3]
+            except Exception:
+                models = prefer[:3]
+            _TEACHER_STATE["groq_models"] = models
+        groq_prompt = prompt if len(prompt) <= 30000 else prompt[:18000] + "\n...[trimmed]...\n" + prompt[-10000:]
         for model_name in models[:4]:
+            if model_name in _TEACHER_STATE["dead_models"]:
+                continue
             req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions",
-                data=json.dumps({"model": model_name, "messages": [{"role": "user", "content": prompt}], "max_tokens": 8192}).encode(), headers=headers)
+                data=json.dumps({"model": model_name, "messages": [{"role": "user", "content": groq_prompt}], "max_tokens": 8192}).encode(), headers=headers)
             try:
                 d = json.load(urllib.request.urlopen(req, timeout=90))
+                _TEACHER_STATE["dead_until"].pop("groq", None)
                 return d["choices"][0]["message"]["content"]
-            except Exception as e:
-                print(f"\033[38;5;214mGroq {model_name} unavailable ({e})\033[0m")
-    if os.getenv("OPENROUTER_API_KEY"):
+            except urllib.error.HTTPError as e:
+                if e.code in (400, 404, 413, 429):
+                    _TEACHER_STATE["dead_models"].add(model_name)
+            except Exception:
+                break
+        _teacher_cooldown("groq")
+        _teacher_notice("groq", "Groq unavailable/rate-limited - continuing with research + saved data. (shown once)")
+    if os.getenv("OPENROUTER_API_KEY") and not _teacher_cooling("openrouter"):
         req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
             data=json.dumps({"model": "meta-llama/llama-3.3-70b-instruct:free", "messages": [{"role": "user", "content": prompt}]}).encode(),
             headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}", "user-agent": "Mozilla/5.0 Odin/1.0"})
@@ -1019,7 +1059,8 @@ def teacher(prompt):
             d = json.load(urllib.request.urlopen(req, timeout=90))
             return d["choices"][0]["message"]["content"]
         except Exception:
-            print("\033[38;5;214mOpenRouter unavailable.\033[0m")
+            _teacher_cooldown("openrouter")
+            _teacher_notice("openrouter", "OpenRouter unavailable. (shown once)")
     return None
 
 def find_llama():
@@ -6730,7 +6771,7 @@ def cmd_train_data(args):
     print(f"Duplicates removed: {stats['duplicates_removed']} | garbage rejected: {sum(stats['rejected'].values())}")
     print("Categories: " + ", ".join(f"{k} {v}" for k, v in sorted(stats["categories"].items())))
     print(_specialization_note(topic))
-    print("Fine-tune it with: odin fine-tune   (merge guidance: MERGE-GUIDE.md)")
+    print("Fine-tune it with: odin fine-tune   (merge + GGUF download happen automatically)")
 
 
 # --- Easy integration: Python library, API keys, MCP, deployment, database ---
@@ -8694,6 +8735,7 @@ def main():
     fp = sub.add_parser("force", help="full AI + code self-debug with auto-fix"); fp.add_argument("--auto", action="store_true", help="auto-fix everything possible, including model download")
     f = sub.add_parser("fine-tune", help="expand training data for a topic/project path"); f.add_argument("path", nargs="?", default="")
     fs = sub.add_parser("finetune-status", help="check Colab/Drive fine-tune, install the adapter when it downloads"); fs.add_argument("--wait", action="store_true")
+    mg = sub.add_parser("merge", help="automatically merge the fine-tuned adapter into its base, quantize Q4_K_M GGUF, download and select it"); mg.add_argument("topic", nargs="?", default="")
     sub.add_parser("forget-keys", help="forget all API keys for this account")
     sub.add_parser("kaggle", help="guided Kaggle sign-in, phone verification and API token setup")
     rn = sub.add_parser("rename", help="name / rename your AI"); rn.add_argument("name", nargs="+"); rn.add_argument("--topic")
@@ -8985,6 +9027,8 @@ def _dispatch(args):
         finetune_menu()
     elif args.cmd == "finetune-status":
         check_finetune(wait=args.wait)
+    elif args.cmd == "merge":
+        cmd_merge_adapter(args.topic or None)
     elif args.cmd == "forget-keys":
         n = 0
         for name in ("teacher_key", "kaggle_token", "kaggle_username", "groq_key", "openrouter_key"):
@@ -9168,6 +9212,21 @@ def _is_exam_topic(topic):
     return any(w in t for w in ("pyq", "board", "exam", "syllabus", "class-", "class ",
                                 "cbse", "icse", "jee", "neet", "upsc", "education", "study"))
 
+def _research_score(topic, title, text):
+    """How relevant a research hit is to the topic. Distinctive topic
+    words must actually appear - a Physics Wallah / CLAT / TV-series page
+    is not research for an offline exam doubt solver."""
+    generic = {"ai", "model", "system", "offline", "online", "app", "tool",
+               "using", "based", "free", "smart", "the", "for", "and", "with"}
+    terms = [w for w in re.findall(r"[a-z0-9]+", topic.lower().replace("-", " "))
+             if len(w) > 3 and w not in generic]
+    if not terms:
+        return 1
+    title_l, text_l = str(title or "").lower(), str(text or "").lower()
+    in_title = sum(1 for t in terms if t in title_l)
+    in_text = sum(1 for t in terms if t in text_l)
+    return in_title * 2 + in_text
+
 def research_topic(topic, max_sources=12):
     """Free internet research for ANY topic, no API limit used:
     Wikipedia + web articles + official/government websites + recent data.
@@ -9201,7 +9260,7 @@ def research_topic(topic, max_sources=12):
                 headers={"user-agent": "OdinCLI/1.0"})
             d = json.load(urllib.request.urlopen(req, timeout=20))
             extract = (d.get("extract") or "").strip()
-            if len(extract) > 200:
+            if len(extract) > 200 and _research_score(topic, t, extract) >= 2:
                 texts.append(f"[Wikipedia: {t}] {extract}")
                 labels.append(f"Wikipedia: {t}")
         except Exception:
@@ -9211,6 +9270,8 @@ def research_topic(topic, max_sources=12):
         for title, url, snippet in _web_search(q, limit=3):
             if url.lower() in seen or len(labels) >= max_sources:
                 continue
+            if _research_score(topic, title, snippet) < 1:
+                continue  # irrelevant hit - never becomes knowledge
             seen.add(url.lower())
             kind = ("government/official" if re.search(r"\.(gov|nic|gov\.in|org)(/|$)", url)
                     else "recent" if year in (title + snippet) else "article")
@@ -9650,25 +9711,24 @@ def _teacher_training_rows(topic, target, progress=True):
     return rows[:target], rejected
 
 def _adapter_merge_guide(topic):
+    """Automatic merge status. There are no manual merge steps any more:
+    Odin merges the adapter into its base on the cloud GPU, quantizes the
+    result to a Q4_K_M GGUF, downloads it and selects it as the model."""
     _proj = load_json(HOME / "topics" / topic / "project.json", {})
     _model = model_by_name(_proj.get("model") or load_config().get("model", "")) or {}
     _base = _proj.get("adapter_base_model") or _model.get("train_base") or "Qwen/Qwen3-4B-Instruct-2507"
-    return (
-        "# Using your fine-tuned adapter\n\n"
-        f"The adapter was trained on the base model {_base}. "
-        "It only works merged into that same base - it cannot be attached to a "
-        "different size or family model (for example a 0.6B GGUF).\n\n"
-        "1. Merge: load the base model and the adapter with PEFT "
-        "(`PeftModel.from_pretrained(base, adapter_dir)`), call `merge_and_unload()`, "
-        "and save the merged model and tokenizer.\n"
-        "2. Convert: use llama.cpp's `convert_hf_to_gguf.py` on the merged folder to make a GGUF file.\n"
-        "3. Quantize (optional, for weak laptops): `llama-quantize model.gguf model-q4.gguf Q4_K_M`.\n"
-        f"4. Use it in Odin: copy the GGUF into ~/.odin/models/, then set it as the model for '{topic}' "
-        "from menu option 1 (your knowledge, name and training data stay), or point model_path in "
-        "~/.odin/config.json at the new file.\n"
-        "5. Prove it: ask the held-out questions in eval.jsonl before and after merging and compare "
-        "with evaluation.md - Odin scores them for you after fine-tuning.\n\n"
-        "Until the merge is done, Odin keeps answering with the base model plus RAG and says so honestly.\n")
+    if _proj.get("adapter_merged") and _proj.get("merged_model_path"):
+        return ("# Fine-tuned model (merged automatically)\n\n"
+                f"The LoRA adapter was merged into {_base} on the cloud GPU, quantized to "
+                f"Q4_K_M GGUF and selected as this AI's model:\n{_proj['merged_model_path']}\n\n"
+                "Nothing manual was needed. Held-out scores before/after are in evaluation.md.\n")
+    return ("# Fine-tuned adapter (merge is automatic)\n\n"
+            f"The adapter was trained on {_base} and only merges into that same base. "
+            "Odin does the merge itself: on the next fine-tune run it merges + quantizes "
+            "on the cloud GPU, downloads the GGUF and selects it as the model. "
+            "For an adapter already on this PC, run one command:\n\n"
+            "    odin merge\n\n"
+            "Until the merged GGUF lands, Odin answers with the base model plus RAG and says so honestly.\n")
 
 def build_training_dataset(topic, limit=200, chunk_texts=None, teacher_rows=None,
                            existing_rows=None, use_teacher=True, ai_name=None, progress=True):
@@ -9857,7 +9917,7 @@ def prepare_finetune_dataset(topic, limit, progress=True):
     score = evaluate_ai(topic, phase="before fine-tuning")
     if score:
         ui_ok(f"Before fine-tuning: {score[0]}/{score[1]} held-out questions passed.")
-    ui_step(4, total, "Dataset ready. Adapter merge guidance saved as MERGE-GUIDE.md.")
+    ui_step(4, total, "Dataset ready. After training Odin merges + quantizes automatically - no manual steps.")
     return train_rows + eval_rows, stats
 
 
@@ -10578,6 +10638,7 @@ def show_help():
         c("odin fine-tune", "automatic Colab / Drive / Kaggle LoRA fine-tuning"),
         c("odin fine-tune PATH", "fine-tune the AI in that project folder"),
         c("odin finetune-status", "check fine-tuning, auto-fetch the adapter"),
+        c("odin merge", "merge adapter into base + Q4_K_M GGUF, download and select it (automatic)"),
         c("odin finetune-status --wait", "wait here until fine-tuning finishes"),
         c("odin kaggle", "guided Kaggle sign-in, phone verify + API token"),
         "",
@@ -11191,11 +11252,7 @@ trainer.save_model("odin-adapter")
 tok.save_pretrained("odin-adapter")
 import os as _os
 with open(_os.path.join("odin-adapter", "MERGE-GUIDE.md"), "w") as _f:
-    _f.write("# Using this adapter\\n\\nTrained on base " + BASE + ". Merge it into that same base "
-             "with PEFT (merge_and_unload), convert the merged model to GGUF with llama.cpp "
-             "convert_hf_to_gguf.py, optionally quantize Q4_K_M, copy the GGUF into ~/.odin/models/ "
-             "and select it in Odin menu option 1. It cannot attach to a different size model. "
-             "This AI is specialized only on its topic; bigger base models may answer broader topics better.\\n")
+    _f.write("# Fine-tuned adapter\\n\\nTrained on base " + BASE + ". Odin merges it into that same base automatically on the cloud GPU, quantizes to Q4_K_M GGUF, downloads it and selects it - no manual steps. It cannot attach to a different size model. This AI is specialized only on its topic; bigger base models may answer broader topics better.\\n")
 with open(_os.path.join("odin-adapter", "training-summary.json"), "w") as _f:
     json.dump({"base_model": BASE, "params_b": PARAMS_B, "epochs": EPOCHS_PLACEHOLDER, "train_examples": len(_train), "held_out_examples": len(_holdout), "train_seconds": round(_time.time() - _started, 1)}, _f, indent=2)
 if _holdout:
@@ -11262,6 +11319,361 @@ def _odin_package_adapter():
     return out if _ok else ""
 _odin_zip = _odin_package_adapter()
 '''
+
+# Automatic merge + quantize, run on the cloud GPU right after training
+# (Colab / Kaggle / Drive notebook). No manual merge guide any more:
+# adapter -> merged base -> GGUF f16 -> Q4_K_M -> downloaded + selected.
+# Any failure leaves the adapter zip as the honest fallback.
+MERGE_GGUF_SNIPPET = """
+import os as _os4, gc as _gc, json as _json4, shutil as _sh4
+import subprocess as _sp4, sys as _sys4, threading as _th4, time as _time4
+_odin_gguf = ""
+_odin_hb_stop = _th4.Event()
+def _odin_heartbeat():
+    while not _odin_hb_stop.wait(25):
+        print("ODIN_MERGE_WORKING merge/quantize still running...", flush=True)
+_th4.Thread(target=_odin_heartbeat, daemon=True).start()
+def _odin_run(cmd, **kw):
+    print("ODIN_MERGE_CMD " + " ".join(str(c) for c in cmd[:6]), flush=True)
+    _r = _sp4.run(cmd, **kw)
+    if _r.returncode != 0:
+        raise RuntimeError(f"command failed ({_r.returncode}): {cmd[0]}")
+    return _r
+try:
+    print("ODIN_MERGE_START merging adapter into " + BASE + " ...", flush=True)
+    for _name in ("trainer", "model"):
+        globals().pop(_name, None)
+    _gc.collect()
+    try:
+        import torch as _torch
+        if _torch.cuda.is_available():
+            _torch.cuda.empty_cache()
+    except Exception:
+        pass
+    _adapter_dir = next((d for d in ("/content/odin-adapter", "odin-adapter",
+                                     "/kaggle/working/odin-adapter")
+                        if _os4.path.isdir(d)), "odin-adapter")
+    from transformers import AutoModelForCausalLM as _AM, AutoTokenizer as _AT
+    from peft import PeftModel as _PM
+    _kw = {"torch_dtype": _torch.float16}
+    if _torch.cuda.is_available():
+        _kw.update(device_map="auto", max_memory={0: "13GiB", "cpu": "40GiB"})
+    _base_model = _AM.from_pretrained(BASE, **_kw)
+    _merged = _PM.from_pretrained(_base_model, _adapter_dir).merge_and_unload()
+    _merged.save_pretrained("odin-merged", safe_serialization=True)
+    try:
+        _AT.from_pretrained(BASE).save_pretrained("odin-merged")
+    except Exception:
+        pass
+    del _merged, _base_model
+    _gc.collect()
+    if _torch.cuda.is_available():
+        _torch.cuda.empty_cache()
+    print("ODIN_MERGE_DONE converting to GGUF...", flush=True)
+    if not _os4.path.isdir("llama.cpp"):
+        _odin_run(["git", "clone", "--depth", "1",
+                   "https://github.com/ggml-org/llama.cpp", "llama.cpp"])
+    _sp4.run([_sys4.executable, "-m", "pip", "install", "-q", "gguf",
+              "sentencepiece", "protobuf"])
+    _odin_run([_sys4.executable, "llama.cpp/convert_hf_to_gguf.py",
+               "odin-merged", "--outfile", "odin-model-f16.gguf",
+               "--outtype", "f16"])
+    _quantize = None
+    try:  # prebuilt llama-quantize from the latest llama.cpp release
+        import urllib.request as _ur, zipfile as _zf
+        _req = _ur.Request("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest",
+                           headers={"User-Agent": "OdinCLI/1.0"})
+        _rel = _json4.load(_ur.urlopen(_req, timeout=30))
+        _assets = [a for a in _rel.get("assets", [])
+                   if "ubuntu" in a["name"] and "x64" in a["name"]
+                   and a["name"].endswith(".zip")]
+        _assets.sort(key=lambda a: any(k in a["name"] for k in
+                                       ("vulkan", "cuda", "rocm", "sycl", "opencl")))
+        if _assets:
+            _ur.urlretrieve(_assets[0]["browser_download_url"], "llama-bin.zip")
+            _zf.ZipFile("llama-bin.zip").extractall("llama-bin")
+            for _root, _dirs, _files in _os4.walk("llama-bin"):
+                if "llama-quantize" in _files:
+                    _quantize = _os4.path.join(_root, "llama-quantize")
+                    break
+    except Exception as _e:
+        print("ODIN_MERGE_NOTE prebuilt quantize unavailable:", _e, flush=True)
+    if not _quantize:  # build just the quantize tool
+        _odin_run(["cmake", "-S", "llama.cpp", "-B", "llama-build",
+                   "-DLLAMA_CURL=OFF", "-DCMAKE_BUILD_TYPE=Release"])
+        _odin_run(["cmake", "--build", "llama-build", "--target",
+                   "llama-quantize", "-j", "4"])
+        for _cand in ("llama-build/bin/llama-quantize",
+                      "llama-build/llama-quantize"):
+            if _os4.path.isfile(_cand):
+                _quantize = _cand
+                break
+    if not _quantize:
+        raise RuntimeError("llama-quantize not found")
+    _os4.chmod(_quantize, 0o755)
+    _out_dir = "/content" if _os4.path.isdir("/content") else _os4.getcwd()
+    _gguf_out = _os4.path.join(_out_dir, "odin-model-q4_k_m.gguf")
+    _env = dict(_os4.environ)
+    _env["LD_LIBRARY_PATH"] = _os4.path.dirname(_os4.path.abspath(_quantize)) + ":" + _env.get("LD_LIBRARY_PATH", "")
+    _odin_run([_quantize, "odin-model-f16.gguf", _gguf_out, "Q4_K_M"], env=_env)
+    with open(_gguf_out, "rb") as _f:
+        _magic = _f.read(4)
+    _size = _os4.path.getsize(_gguf_out)
+    if _magic != b"GGUF" or _size < 50_000_000:
+        raise RuntimeError(f"GGUF verify failed (magic={_magic!r}, bytes={_size})")
+    with open(_os4.path.join(_out_dir, "odin-model.json"), "w") as _f:
+        _json4.dump({"base_model": BASE, "quant": "Q4_K_M", "bytes": _size,
+                     "merged": True, "file": "odin-model-q4_k_m.gguf"}, _f, indent=2)
+    _odin_gguf = _gguf_out
+    print(f"ODIN_GGUF_READY {_gguf_out} {_size} bytes", flush=True)
+    _sh4.rmtree("odin-merged", ignore_errors=True)
+    try:
+        _os4.remove("odin-model-f16.gguf")
+    except OSError:
+        pass
+except Exception as _e:
+    print("ODIN_GGUF_FAILED " + str(_e)[:300], flush=True)
+    print("Adapter zip is still packaged; Odin will say merge is pending.", flush=True)
+finally:
+    _odin_hb_stop.set()
+"""
+
+def _gguf_ok(path):
+    """True only for a complete GGUF model file on this PC."""
+    try:
+        p = Path(path)
+        if not p.is_file() or p.stat().st_size < 50_000_000:
+            return False
+        with p.open("rb") as f:
+            return f.read(4) == b"GGUF"
+    except Exception:
+        return False
+
+def _install_merged_gguf(src, topic):
+    """Select a merged fine-tuned GGUF as the AI's model. Returns the
+    installed path or None. Updates project + config, stops any llama
+    server still holding the old base model."""
+    src = Path(src)
+    if not _gguf_ok(src):
+        return None
+    dest_dir = HOME / "models"; dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{topic}-finetuned-q4_k_m.gguf"
+    if src.resolve() != dest.resolve():
+        part = dest.with_suffix(".gguf.part")
+        shutil.copy2(str(src), str(part))
+        if not _gguf_ok(part):
+            part.unlink(missing_ok=True)
+            return None
+        part.replace(dest)
+    proj_file = HOME / "topics" / topic / "project.json"
+    proj = load_json(proj_file, {})
+    proj.update({"finetuned": True, "adapter_merged": True,
+                 "merged_model_path": str(dest),
+                 "merged_at": time.strftime("%Y-%m-%d %H:%M:%S")})
+    proj_file.parent.mkdir(parents=True, exist_ok=True)
+    proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    cfg = load_config()
+    if cfg.get("topic") in (topic, "", None):
+        cfg.update({"topic": topic, "model_path": str(dest),
+                    "merged_model_path": str(dest)})
+        save_config(cfg)
+    try:
+        proc = _LLAMA_SERVER.get("proc")
+        if proc and proc.poll() is None and _LLAMA_SERVER.get("model") != str(dest):
+            proc.terminate(); _LLAMA_SERVER.update(proc=None, model=None)
+    except Exception:
+        pass
+    ui_ok(f"Merged fine-tuned model selected: {dest} "
+          f"({dest.stat().st_size // 1_000_000} MB, Q4_K_M, runs offline).")
+    return dest
+
+def _before_score(topic):
+    proj = load_json(HOME / "topics" / topic / "project.json", {})
+    for entry in reversed(proj.get("eval_history") or []):
+        if "before" in str(entry.get("phase", "")):
+            return entry.get("score"), entry.get("total")
+    return None
+
+def _evaluate_after_merge(topic, merged):
+    phase = ("after fine-tuning (merged GGUF selected)" if merged
+             else "after fine-tuning (adapter fetched, merge pending)")
+    before = _before_score(topic)
+    score = evaluate_ai(topic, phase=phase)
+    if score:
+        if before:
+            ui_ok(f"Held-out score before -> after fine-tuning: "
+                  f"{before[0]}/{before[1]} -> {score[0]}/{score[1]} "
+                  f"({'merged model' if merged else 'base + RAG, merge pending'}).")
+        else:
+            ui_ok(f"Held-out test now: {score[0]}/{score[1]}.")
+    return score
+
+def _colab_download_gguf(session, dest, topic=""):
+    """Download the merged Q4_K_M GGUF from a live Colab session.
+    If it is missing, one recovery exec re-runs merge+quantize on the VM
+    from the adapter still sitting there. Session is never stopped here."""
+    dest = Path(dest); dest.parent.mkdir(parents=True, exist_ok=True)
+    if _gguf_ok(dest):
+        return True
+    remotes = ["content/odin-model-q4_k_m.gguf", "/content/odin-model-q4_k_m.gguf",
+               "odin-model-q4_k_m.gguf"]
+    for attempt in range(1, 3):
+        for remote in remotes:
+            part = dest.with_suffix(".gguf.part")
+            part.unlink(missing_ok=True)
+            print(f"  [colab] Downloading merged GGUF (try {attempt}): {remote}")
+            try:
+                r = subprocess.run(["colab", "download", "-s", session, remote, str(part)],
+                                   capture_output=True, text=True, timeout=1800)
+                msg = ((r.stdout or "") + (r.stderr or "")).strip()
+                if msg:
+                    print(f"  [colab] {msg[:300]}")
+            except Exception as e:
+                print(f"  [colab] GGUF download error: {e}")
+                continue
+            if _gguf_ok(part):
+                shutil.move(str(part), str(dest))
+                print(f"  [colab] Merged GGUF verified on this PC "
+                      f"({dest.stat().st_size // 1_000_000} MB): {dest}")
+                return True
+            part.unlink(missing_ok=True)
+        if attempt == 2:
+            break
+        proj = load_json(HOME / "topics" / topic / "project.json", {}) if topic else {}
+        base = (proj.get("adapter_base_model")
+                or (model_by_name(proj.get("model") or load_config().get("model", "")) or {}).get("train_base")
+                or "Qwen/Qwen3-4B-Instruct-2507")
+        print("  [colab] GGUF not on the VM yet - running merge + quantize there...")
+        rec = HOME / "colab" / "merge_gguf.py"
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        rec.write_text(f"BASE = {base!r}\n" + MERGE_GGUF_SNIPPET
+                       + "\nprint('ODIN_GGUF_READY' if _odin_gguf else 'ODIN_GGUF_FAILED')\n",
+                       encoding="ascii")
+        try:
+            r = subprocess.run(["colab", "exec", "-s", session, "-f", str(rec),
+                                "--timeout", "7200"],
+                               capture_output=True, text=True, timeout=7400)
+            out = ((r.stdout or "") + (r.stderr or "")).strip()
+            if out:
+                print("  [colab] " + out[-1500:].replace("\n", "\n  [colab] "))
+        except Exception as e:
+            print(f"  [colab] Merge recovery exec failed: {e}")
+            break
+    return _gguf_ok(dest)
+
+def _gguf_candidates(topic):
+    """Merged GGUFs a finished Drive/Colab job may have dropped locally."""
+    dirs = [Path.home() / "Downloads", Path.home() / "Desktop", HOME,
+            HOME / "topics" / topic / "adapter",
+            Path.home() / "Google Drive" / "My Drive", Path.home() / "My Drive"]
+    found = []
+    for d in dirs:
+        try:
+            if d.is_dir():
+                found += [c for c in d.glob("odin-model*.gguf") if _gguf_ok(c)]
+        except OSError:
+            continue
+    return sorted(found, key=lambda c: c.stat().st_mtime, reverse=True)
+
+def _fetch_merged_gguf(topic):
+    """Install + select a merged GGUF found on this PC. Returns path/None."""
+    proj = load_json(HOME / "topics" / topic / "project.json", {})
+    if proj.get("adapter_merged") and _gguf_ok(proj.get("merged_model_path", "")):
+        return Path(proj["merged_model_path"])
+    for cand in _gguf_candidates(topic):
+        installed = _install_merged_gguf(cand, topic)
+        if installed:
+            return installed
+    return None
+
+def cmd_merge_adapter(topic=None):
+    """One automatic command for an adapter already on this PC: upload it
+    to a Colab T4, merge into its base, quantize Q4_K_M, download the
+    GGUF, select it, and re-score held-out questions. No manual steps."""
+    topic = topic or load_config().get("topic", "")
+    folder = HOME / "topics" / topic
+    proj = load_json(folder / "project.json", {})
+    if proj.get("adapter_merged") and _gguf_ok(proj.get("merged_model_path", "")):
+        ui_ok(f"Already merged and selected: {proj['merged_model_path']}")
+        return True
+    fetched = _fetch_merged_gguf(topic)
+    if fetched:
+        _evaluate_after_merge(topic, merged=True)
+        return True
+    adapter_dir = folder / "adapter"
+    zip_path = adapter_dir / "odin-adapter.zip"
+    if not _adapter_zip_ok(zip_path):
+        if (adapter_dir / "adapter_config.json").exists():
+            import zipfile
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+                for f in adapter_dir.rglob("*"):
+                    if f.is_file() and f.name != "odin-adapter.zip" \
+                            and not f.name.startswith("checkpoint"):
+                        z.write(f, "odin-adapter/" + str(f.relative_to(adapter_dir)))
+        else:
+            ui_warn(f"No fine-tuned adapter found for '{topic}' yet. Run: odin fine-tune")
+            return False
+    if not shutil.which("colab"):
+        ui_info("Installing Colab CLI for automatic merge...")
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "google-colab-cli"])
+    if not shutil.which("colab"):
+        ui_warn("Colab CLI could not be installed; check internet and run: odin merge")
+        return False
+    base = (proj.get("adapter_base_model")
+            or (model_by_name(proj.get("model") or load_config().get("model", "")) or {}).get("train_base")
+            or "Qwen/Qwen3-4B-Instruct-2507")
+    ui_heading(f"Automatic merge: {ai_display_name(topic)}")
+    ui_info(f"Merging the adapter into {base} on a Colab T4, quantizing to "
+            "Q4_K_M GGUF, then downloading and selecting it. No manual steps.")
+    session = f"odin-merge-{topic}"[:30]
+    subprocess.run(["colab", "stop", "-s", session], capture_output=True)
+    r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
+    if r.returncode != 0:
+        ui_warn("Colab is busy right now. Try again in a few minutes: odin merge")
+        return False
+    uploaded = False
+    for remote in ("content/odin-adapter.zip", "odin-adapter.zip"):
+        r = subprocess.run(["colab", "upload", "-s", session, str(zip_path), remote],
+                           capture_output=True, text=True, timeout=900)
+        if r.returncode == 0:
+            uploaded = True
+            break
+        print(f"  [colab] upload to {remote} failed: "
+              f"{((r.stdout or '') + (r.stderr or '')).strip()[:200]}")
+    if not uploaded:
+        subprocess.run(["colab", "stop", "-s", session], capture_output=True)
+        ui_warn("Adapter upload to Colab failed. Your adapter is safe on this PC; "
+                "run odin merge again, or fine-tune again (merge is automatic there).")
+        return False
+    script = HOME / "colab" / "merge_only.py"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(
+        "import zipfile, os\n"
+        "for _p in ('/content/odin-adapter.zip', 'odin-adapter.zip',\n"
+        "           '/content/content/odin-adapter.zip'):\n"
+        "    if os.path.isfile(_p):\n"
+        "        zipfile.ZipFile(_p).extractall('/content')\n"
+        "        break\n"
+        f"BASE = {base!r}\n" + MERGE_GGUF_SNIPPET + ADAPTER_PACKAGE_SNIPPET
+        + "\nprint('ODIN_GGUF_READY' if _odin_gguf else 'ODIN_GGUF_FAILED')\n",
+        encoding="ascii")
+    r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script),
+                        "--timeout", "7200"])
+    gguf_dest = adapter_dir / "odin-model-q4_k_m.gguf"
+    got_gguf = _colab_download_gguf(session, gguf_dest, topic)
+    if got_gguf:
+        subprocess.run(["colab", "stop", "-s", session], capture_output=True)
+        if _install_merged_gguf(gguf_dest, topic):
+            _clear_job()
+            _evaluate_after_merge(topic, merged=True)
+            ui_ok("Merge complete. Test your fine-tuned AI with menu option 3.")
+            return True
+    _save_job(topic, "colab", "adapter-ready-download-pending", session=session)
+    ui_warn("Merge did not finish downloading yet. The Colab session is kept "
+            "alive so nothing is lost; fetch it from menu option 6 or: "
+            "odin finetune-status")
+    return False
+
 
 def _adapter_zip_ok(path):
     """True only for a complete, readable adapter zip on this PC."""
@@ -11387,13 +11799,17 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
     script = ("from google.colab import drive; drive.mount('/content/drive')\n"
               "import shutil, glob; hits = glob.glob('/content/drive/MyDrive/train.jsonl'); "
               "shutil.copy(hits[0], 'train.jsonl') if hits else None\n" + train_script
-              + ADAPTER_PACKAGE_SNIPPET
+              + MERGE_GGUF_SNIPPET + ADAPTER_PACKAGE_SNIPPET
               + "\ntry:\n    import shutil as _sh, os as _os3\n"
                 "    if _odin_zip and _os3.path.isdir('/content/drive/MyDrive'):\n"
                 "        _sh.copy(_odin_zip, '/content/drive/MyDrive/odin-adapter.zip')\n"
+                "    if _odin_gguf and _os3.path.isdir('/content/drive/MyDrive'):\n"
+                "        _sh.copy(_odin_gguf, '/content/drive/MyDrive/odin-model-q4_k_m.gguf')\n"
+                "        print('Merged GGUF also saved to Google Drive.')\n"
                 "        print('Adapter zip also saved to Google Drive.')\n"
                 "except Exception as _e:\n    print('Drive copy skipped:', _e)\n"
                 "from google.colab import files\n"
+                "if _odin_gguf:\n    files.download(_odin_gguf)\n"
                 "if _odin_zip:\n    files.download(_odin_zip)\n")
     nb = {"cells": [
         {"cell_type": "markdown", "metadata": {}, "source": ["# Odin fine-tuning\n", "1. Runtime menu, Change runtime type, choose T4 GPU.\n", "2. Upload train.jsonl using the folder icon on the left.\n", "3. Run the cell below. The adapter zip downloads automatically when done."]},
@@ -11408,8 +11824,9 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
     script_file = out / "train_colab.py"
     auto_script = ("import json\nrows_data = " + repr(rows)
                    + "\nopen('train.jsonl','w').write('\\n'.join(json.dumps(r) for r in rows_data))\n"
-                   + train_script + ADAPTER_PACKAGE_SNIPPET
-                   + "\nprint('ODIN_ADAPTER_READY' if _odin_zip else 'ODIN_ADAPTER_PACKAGE_FAILED')\n")
+                   + train_script + MERGE_GGUF_SNIPPET + ADAPTER_PACKAGE_SNIPPET
+                   + "\nprint('ODIN_ADAPTER_READY' if _odin_zip else 'ODIN_ADAPTER_PACKAGE_FAILED')\n"
+                   + "print('ODIN_GGUF_READY' if _odin_gguf else 'ODIN_GGUF_FAILED')\n")
     script_file.write_text(auto_script.encode("ascii", "backslashreplace").decode("ascii"), encoding="ascii")
     if mode != "drive":
         if not shutil.which("colab"):
@@ -11426,7 +11843,7 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
                 r = subprocess.run(["colab", "new", "-s", session, "--gpu", "T4"])
             if r.returncode == 0:
                 _save_job(topic, "colab", "running", session=session)
-                r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script_file)])
+                r = subprocess.run(["colab", "exec", "-s", session, "-f", str(script_file), "--timeout", "7200"])
                 # Even if exec reported an error/timeout, training may have
                 # finished and saved the adapter. Always try to fetch it
                 # (with on-VM re-zip recovery) before giving up, and never
@@ -11442,6 +11859,13 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
                         shutil.move(str(zip_path), str(prev_zip))
                 except OSError:
                     pass
+                gguf_dest = dest / "odin-model-q4_k_m.gguf"
+                try:
+                    if gguf_dest.exists():
+                        shutil.move(str(gguf_dest), str(dest / "odin-model.prev.gguf"))
+                except OSError:
+                    pass
+                got_gguf = _colab_download_gguf(session, gguf_dest, topic)
                 got = _colab_download_adapter(session, zip_path)
                 if got:
                     try:
@@ -11450,25 +11874,27 @@ def colab_finetune(topic, limit, epochs, mode="auto"):
                         pass
                 elif prev_zip.exists() and not zip_path.exists():
                     shutil.move(str(prev_zip), str(zip_path))
-                if got:
-                    count = _install_adapter_zip(zip_path, topic)
+                if got or got_gguf:
+                    count = _install_adapter_zip(zip_path, topic) if got else 0
+                    merged = bool(got_gguf and _install_merged_gguf(gguf_dest, topic))
                     subprocess.run(["colab", "stop", "-s", session])
-                    if count:
+                    if count or merged:
                         _clear_job()
                         print(f"Fine-tuning finished on Colab. Adapter downloaded to {dest} ({count} files)")
-                        print(_adapter_merge_guide(topic))
-                        score = evaluate_ai(topic, phase="after fine-tuning (adapter fetched, merge pending)")
-                        if score:
-                            ui_ok(f"Held-out test now: {score[0]}/{score[1]}. Compare with the before score in evaluation.md; "
-                                  "the local model only changes after the merge step above.")
+                        if merged:
+                            print("Merged Q4_K_M GGUF downloaded and selected automatically - no manual merge.")
+                        else:
+                            print("Merged GGUF did not land this time; adapter is safe. "
+                                  "Run one command to finish automatically: odin merge")
+                        _evaluate_after_merge(topic, merged=merged)
                         return
-                    print("Adapter zip downloaded but held no adapter files. Not marking as fine-tuned.")
+                    print("Downloads held no usable adapter/GGUF. Not marking as fine-tuned.")
                 elif r.returncode == 0:
                     # Training succeeded but download still failed: keep the
                     # session alive so the adapter can be fetched later
                     # instead of being deleted with the VM.
                     _save_job(topic, "colab", "adapter-ready-download-pending", session=session)
-                    print("Colab training finished, but the adapter zip could not be downloaded yet.")
+                    print("Colab training finished, but the merged GGUF/adapter could not be downloaded yet.")
                     print(f"The Colab session '{session}' is being kept alive on purpose so the")
                     print("adapter is NOT lost. Fetch it any time with menu option 6 (Ongoing jobs)")
                     print("or: odin finetune-status  - Odin retries the download from that session.")
@@ -11614,9 +12040,10 @@ def kaggle_finetune(topic, limit, epochs):
     script, _train_model = train_script_for(topic, epochs)
     script = script.replace('files = ["train.jsonl"]',
         'import glob as _g; files = _g.glob("/kaggle/input/**/train.jsonl", recursive=True) or ["train.jsonl"]')
-    script += ("\nimport shutil, os\n"
+    script += MERGE_GGUF_SNIPPET + ("\nimport shutil, os\n"
                "shutil.make_archive('/kaggle/working/odin-adapter', 'zip', 'odin-adapter')\n"
-               "print('ODIN_ADAPTER_READY')\n")
+               "print('ODIN_ADAPTER_READY')\n"
+               "print('ODIN_GGUF_READY' if _odin_gguf else 'ODIN_GGUF_FAILED')\n")
     (work / "kernel" / "train.py").write_text(script, encoding="utf-8")
     kernel_slug = f"{username}/odin-{topic}-finetune"[:60].rstrip("-")
     (work / "kernel" / "kernel-metadata.json").write_text(json.dumps({
@@ -11658,7 +12085,7 @@ def kaggle_finetune(topic, limit, epochs):
     ui_ok("Kaggle GPU job started. It runs by itself, PC can stay off.")
     ui_info(f"Kernel: https://www.kaggle.com/code/{kernel_slug}")
     ui_note("Track it in menu option 6 (Ongoing jobs). When it finishes,")
-    ui_note("Odin downloads the adapter and marks your AI fine-tuned.")
+    ui_note("Odin downloads the merged GGUF + adapter, selects the model, and marks your AI fine-tuned.")
 
 
 def finetune_menu():
@@ -11805,10 +12232,16 @@ def _check_kaggle_job(job):
                        capture_output=True, text=True, env=env, timeout=600)
     except Exception:
         return False
+    topic = job.get("topic", "general")
+    installed = False
     zip_path = dest / "odin-adapter.zip"
-    if zip_path.exists() and _install_adapter_zip(zip_path, job.get("topic", "general")):
-        return True
-    return False
+    if zip_path.exists() and _install_adapter_zip(zip_path, topic):
+        installed = True
+    gguf = dest / "odin-model-q4_k_m.gguf"
+    if _gguf_ok(gguf) and _install_merged_gguf(gguf, topic):
+        installed = True
+        _evaluate_after_merge(topic, merged=True)
+    return installed
 
 def _adapter_candidates(topic):
     """Every place a finished Colab/Drive job can drop odin-adapter.zip:
@@ -11963,11 +12396,15 @@ def check_finetune(wait=False, quiet=False):
     job = load_json(_job_file(), {}) if _job_file().exists() else {}
     topic = job.get("topic") or load_config().get("topic", "")
     if topic and (HOME / "topics" / topic / "adapter" / "adapter_config.json").exists() and not wait:
-        if job:
+        merged = _fetch_merged_gguf(topic)
+        if job and (merged or job.get("backend") != "colab"):
             _clear_job()
-            if not quiet:
-                print(f"  {C['green']}Fine-tuning already finished:{C['reset']} adapter for '{topic}' is on this PC.")
-                print("  Merging it into the base model is still pending. Test with menu option 3.\n")
+        if not quiet:
+            print(f"  {C['green']}Fine-tuning already finished:{C['reset']} adapter for '{topic}' is on this PC.")
+            if merged:
+                print(f"  Merged model selected: {merged}. Test with menu option 3.\n")
+            else:
+                print("  Finish the automatic merge with one command: odin merge\n")
         return True
     if not job and not wait:
         n, src = _fetch_adapter_zip(topic, force_drive=not quiet)
@@ -11987,15 +12424,18 @@ def check_finetune(wait=False, quiet=False):
             # retry the download (with on-VM re-zip recovery) from it.
             dest = HOME / "topics" / topic / "adapter"; dest.mkdir(parents=True, exist_ok=True)
             zip_path = dest / "odin-adapter.zip"
-            if _colab_download_adapter(job["session"], zip_path):
-                count = _install_adapter_zip(zip_path, topic)
-                if count:
+            gguf_dest = dest / "odin-model-q4_k_m.gguf"
+            got_gguf = _colab_download_gguf(job["session"], gguf_dest, topic)
+            if _colab_download_adapter(job["session"], zip_path) or got_gguf:
+                count = _install_adapter_zip(zip_path, topic) if zip_path.exists() else 0
+                merged = bool(got_gguf and _install_merged_gguf(gguf_dest, topic))
+                if count or merged:
                     subprocess.run(["colab", "stop", "-s", job["session"]])
                     _clear_job()
                     print(f"  \aFine-tuning finished on Colab. Adapter for '{topic}' "
                           f"downloaded from the kept-alive session ({count} files).")
                     print("  Test it with menu option 3.")
-                    print("  Note: merging the adapter into the base model is still pending.\n")
+                    print("  Finish the automatic merge with one command: odin merge\n")
                     return True
             if not wait:
                 print(f"  Adapter is still on the Colab session '{job['session']}' - "
@@ -12006,14 +12446,14 @@ def check_finetune(wait=False, quiet=False):
             _clear_job()
             print(f"  \u0007Fine-tuning finished on Kaggle. Adapter for '{ai_display_name(topic)}' installed.")
             print("  Test it with menu option 3.")
-            print("  Note: merging the adapter into the base model is still pending.\n")
+            print("  Finish the automatic merge with one command: odin merge\n")
             return True
         n, src = _fetch_adapter_zip(topic, force_drive=not wait and not quiet)
         if n:
             _clear_job()
             print(f"  Fine-tuning finished. Adapter for '{topic}' installed from {src} ({n} files).")
             print("  Test it with menu option 3.")
-            print("  Note: merging the adapter into the base model is still pending.\n")
+            print("  Finish the automatic merge with one command: odin merge\n")
             return True
         if not wait:
             if quiet:
@@ -12194,7 +12634,8 @@ def _install_adapter_zip(zpath, topic):
     if count:
         proj_file = HOME / "topics" / topic / "project.json"
         proj = load_json(proj_file, {}); proj["finetuned"] = True
-        proj["adapter_merged"] = False
+        if not (proj.get("adapter_merged") and _gguf_ok(proj.get("merged_model_path", ""))):
+            proj["adapter_merged"] = False
         proj["adapter_base_model"] = (model_by_name(proj.get("model") or load_config().get("model", "")) or {}).get("train_base", "Qwen/Qwen3-4B-Instruct-2507")
         proj["adapter_fetched_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         try:
@@ -12232,14 +12673,14 @@ def auto_fetch_on_launch(force_drive=False, announce=True):
                 if job:
                     _clear_job()
                     lines.append(f"  {C['green']}Fine-tuning finished:{C['reset']} adapter for '{topic}' is on this PC.")
-                    lines.append("  Merging it into the base model is still pending. Test with menu option 3.")
+                    lines.append("  Finish the automatic merge with one command: odin merge")
             else:
                 n, src = _fetch_adapter_zip(topic, force_drive=force_drive)
                 if n:
                     _clear_job()
                     lines.append(f"  {C['green']}Fine-tune fetched automatically:{C['reset']} adapter for '{topic}'")
                     lines.append(f"  installed from {src} ({n} files, works offline).")
-                    lines.append("  Adapter is on this PC; merging it into the base model is still pending.")
+                    lines.append("  Adapter is on this PC; finish the automatic merge with: odin merge")
                 elif job and not _AUTO_FETCH_SHOWN:
                     lines.append(f"  {C['dim']}Fine-tune job tracked ({_backend_label(job)}): '{topic}'. "
                                  f"Odin fetches the adapter itself when it finishes; option 6 shows status.{C['reset']}")
