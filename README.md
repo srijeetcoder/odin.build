@@ -53,6 +53,12 @@ odin import file.odin   # load an exported AI on any PC
 odin share              # try-link: friends chat on phone/PC browser, no install
 odin share --public     # public link too (cloudflared/ngrok if installed)
 odin serve              # local API on http://127.0.0.1:8765
+odin integrate          # library + API key + MCP + database + deploy guide
+odin api-key create     # make a key that protects your Odin API
+odin serve --require-key # API only key holders can ask (OpenAI-style too)
+odin mcp --config       # add Odin to Claude Desktop / Cursor (MCP)
+odin db add app.db      # connect a database (read-only queries)
+odin deploy --write     # online deployment files + guide
 odin voice              # voice chat: speak to your AI, it speaks back
 odin voice --check      # check voice + microphone engines on this PC
 odin voice --list-voices  # list natural human-like + offline voices
@@ -131,16 +137,57 @@ Say "exit" to stop, Ctrl+C stops Odin mid-sentence.
 
 `odin fine-tune` runs QLoRA training on a free cloud GPU. Pick **Google Colab (automatic)** and Odin provisions a T4 GPU, trains, and downloads the adapter by itself; **Google Drive notebook** uploads the notebook + training data to your Drive and opens it in Colab for one Run All click; or **Kaggle GPU**, where Odin guides you step by step through Kaggle sign-in, phone verification (Kaggle requires it for GPU) and creating the API token (`kaggle.json`, saved only on your PC), then uploads your training data and starts the job automatically. Small (~30 min), Medium (~1-2 hrs) and Large (~3-5 hrs) sizes are built in. Menu option **6. Ongoing jobs** tracks the Colab/Drive/Kaggle job (Kaggle kernels are checked directly and the finished adapter is downloaded for you), and and Odin fetches the finished adapter by itself — on every launch and every return to the main menu it checks your Google Drive directly (when signed in), plus Downloads (including browser duplicates like `odin-adapter (1).zip`), Desktop and your local Drive folder, then installs it and tells you. No manual download or unzip needed.
 
-## Frontend integration
+## Easy integration: library, API key, MCP, database, deploy
+
+Run `odin integrate` for copy-paste snippets, or read
+[docs/INTEGRATION.md](docs/INTEGRATION.md). In short:
+
+**Python library** (no server, offline):
+
+```python
+from odin import OdinAI
+ai = OdinAI()                    # or OdinAI("pyq-gen-ai")
+print(ai.ask("What is physics?"))
+ai.add_documents(["notes.pdf"])
+ai.connect_database("app.db")
+print(ai.query_database("SELECT name FROM students LIMIT 5"))
+```
+
+**HTTP API + API key** (JavaScript, Node, any frontend/backend):
+
+```bash
+odin api-key create my-app   # copy the odin_sk_... key, shown once
+odin serve --require-key
+```
 
 ```js
 const res = await fetch("http://127.0.0.1:8765/ask", {
   method: "POST",
-  headers: { "content-type": "application/json" },
+  headers: { "content-type": "application/json",
+             "authorization": "Bearer odin_sk_..." },
   body: JSON.stringify({ question: "your question" })
 });
 const { answer } = await res.json();
 ```
+
+OpenAI-compatible too: `POST /v1/chat/completions`, `GET /v1/models`
+(base URL `http://127.0.0.1:8765/v1`, model `odin`).
+
+**MCP** for Claude Desktop / Cursor: `odin mcp --config`, paste the JSON.
+Tools: `odin_ask`, `odin_list_ais`, `odin_search_knowledge`,
+`odin_query_database`, `odin_info`.
+
+**Database**: `odin db add app.db` (SQLite built in), `odin db tables`,
+`odin db query "SELECT ..."` (read-only, writes refused),
+`odin db learn students` teaches your AI from the rows. Postgres/MySQL
+via `ODIN_DATABASE_URL` + `pip install psycopg` (or
+`mysql-connector-python`); the password stays in the environment.
+
+**Deploy online**: `odin deploy --write` generates a Dockerfile,
+docker-compose.yml, render.yaml, fly.toml, .env.example and a
+step-by-step DEPLOY.md (Docker / Render / Railway / Fly.io / VPS).
+Production refuses to start without `ODIN_API_KEY` and binds
+`0.0.0.0:$PORT` automatically.
 
 ## Honest limits
 

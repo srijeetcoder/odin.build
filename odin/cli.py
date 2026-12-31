@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Odin - build your own local AI from the terminal. No GPU, no API key required."""
-import argparse, html, json, time, math, os, platform, re, secrets, shlex, shutil, socket, subprocess, sys, tempfile, textwrap, urllib.parse, urllib.request
+import argparse, hashlib, html, json, time, math, os, platform, re, secrets, shlex, shutil, socket, sqlite3, subprocess, sys, tempfile, textwrap, urllib.parse, urllib.request
+from datetime import datetime, timezone
+import threading
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
@@ -284,6 +286,13 @@ def find_llama():
 
 
 GENERAL_KNOWLEDGE = [
+    (("import odin", "use odin as a library", "odin as a library", "python library", "use odin in my python", "use odin in python", "odinai", "from odin import"), "Yes - Odin is also a Python library, no server needed: from odin import OdinAI, then ai = OdinAI() uses your current AI (or OdinAI('pyq-gen-ai') for a specific one), and print(ai.ask('What is physics?')). You can also ai.add_documents(['notes.pdf']), ai.search('binary search'), ai.connect_database('app.db') and ai.query_database('SELECT ...'). Install once with: pip install git+https://github.com/srijeetcoder/odin.build.git - answers still come from your local model, fully offline. Full guide: run 'odin integrate'."),
+    (("create an api key", "api key for odin", "odin api key", "make an api key", "generate api key"), "Run: odin api-key create my-app - Odin prints a key like odin_sk_... once; copy it then, because Odin stores only its hash and cannot show it again. Start the API with: odin serve --require-key, and send the key as 'Authorization: Bearer odin_sk_...' (or X-Odin-Api-Key header). Manage keys with: odin api-key list and odin api-key revoke <name>. This key protects YOUR Odin API; it is separate from teacher keys (Gemini/Groq), which are only for training."),
+    (("mcp", "model context protocol", "connect odin to claude", "odin in cursor", "odin in claude"), "MCP (Model Context Protocol) is the standard plug that lets AI apps like Claude Desktop and Cursor call tools. Odin ships an MCP server: run 'odin mcp --config' and paste the printed JSON into your app's MCP settings. Then Claude/Cursor can call odin_ask (ask your local AI), odin_list_ais, odin_search_knowledge and odin_query_database - your model and documents stay on this PC, the other app only sends the question."),
+    (("deploy odin", "deploy online", "put odin online", "host odin", "odin on render", "odin on railway", "deploy my ai online", "online deployment"), "Run: odin deploy --write - Odin creates an odin-deploy folder with a Dockerfile, docker-compose.yml, render.yaml, fly.toml, .env.example and a step-by-step DEPLOY.md for Docker, Render, Railway, Fly.io and a plain VPS. Set ODIN_API_KEY and ODIN_ENV=production on the host so only key holders can ask, and the server binds 0.0.0.0:$PORT automatically. Honest note: a free host may not have RAM for a big model, and your topic data must be copied there (odin export / import) - for a quick demo from your own PC, 'odin share --public' is simpler."),
+    (("connect odin to a database", "connect to a database", "database connection", "read my sqlite", "sqlite database", "connect my database", "odin database", "postgres", "mysql"), "Yes: run 'odin db add app.db' to connect a SQLite database (built in, nothing to install), then 'odin db tables', 'odin db query \"SELECT name FROM students LIMIT 5\"' (read-only - Odin refuses INSERT/UPDATE/DELETE), and 'odin db learn students' to teach your AI from a table's rows. In Python: ai.connect_database('app.db'); ai.query_database('SELECT ...'). For Postgres/MySQL set ODIN_DATABASE_URL and install the driver (pip install psycopg, or mysql-connector-python); the password stays in the environment, never in Odin's files."),
+    (("openai compatible", "openai-compatible", "chat completions", "v1/chat"), "Yes - 'odin serve' also speaks the OpenAI chat format: POST /v1/chat/completions with {\"model\": \"odin\", \"messages\": [{\"role\": \"user\", \"content\": \"What is physics?\"}]} and GET /v1/models. So tools that accept a custom OpenAI base URL can point at http://127.0.0.1:8765/v1 with your Odin API key (odin api-key create) as the key. The simple POST /ask {\"question\": ...} endpoint still works too."),
+    (("integrate odin", "integration", "connect odin to my app", "use odin in my app", "odin sdk", "javascript", "node js", "nodejs"), "Four easy ways to integrate Odin: 1) Python library - from odin import OdinAI; OdinAI().ask('...'). 2) HTTP API - odin serve, then POST /ask or OpenAI-style /v1/chat/completions from JavaScript, Node, or any language (fetch example in 'odin integrate'). 3) MCP - odin mcp --config for Claude Desktop / Cursor. 4) Database - odin db add app.db. Protect the API with odin api-key create + odin serve --require-key, and deploy online with odin deploy --write. Run 'odin integrate' for copy-paste snippets for every option."),
     (("try my ai on phone", "try on phone", "friend try", "friends try", "share my ai", "share link", "try link", "without installing", "no install", "phone browser", "share with friends", "let others try", "others try my ai"), "Yes - run 'odin share' (or menu option 2, then 'Share a try-link'). Odin starts your AI on this PC and prints one private link like http://192.168.1.5:8765/?k=xxxx. Send that link to a friend: it opens a chat page in their phone or PC browser, nothing to install, and answers still come from your local model on this PC - so keep this PC on and Odin running while they try it. The link works on the same Wi-Fi; for friends outside, 'odin share --public' makes a public tunnel link if cloudflared or ngrok is installed. Anyone with the link can ask your AI, so share it only with people you trust and press Ctrl+C to stop sharing."),
     (("kaggle phone", "phone verify", "phone verification", "verify my phone", "verify phone"), "To phone-verify on Kaggle: sign in at kaggle.com, open your profile picture, then Settings, find Phone Verification, enter your number and the SMS code Kaggle sends. Phone verification unlocks GPU notebooks and internet access in kernels, which Odin needs for Kaggle fine-tuning. In Odin, choose fine-tune, then Kaggle, and Odin walks you through sign-in, phone verification and the API token step by step."),
     (("kaggle api", "kaggle token", "kaggle.json"), "Your Kaggle API token is in the kaggle.json file Kaggle gives you: kaggle.com, profile picture, Settings, API section, Create New Token. It downloads kaggle.json with your username and key. Keep it private like a password. Odin's guided Kaggle setup asks for that file (or the username and key) and saves it only on your PC."),
@@ -1538,46 +1547,674 @@ def cmd_train_data(args):
     print(f"{C['green']}Wrote {len(rows)} training examples:{C['reset']} {out}")
     print("Use this for LoRA fine-tuning on Google Colab, then merge and convert to GGUF.")
 
+
+# --- Easy integration: Python library, API keys, MCP, deployment, database ---
+# Everything below is standard-library only. The local model stays the core;
+# API keys here protect YOUR Odin API (they are not teacher/Gemini keys).
+def _now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def _api_clean(text):
+    """API/MCP/library answers: final answer only, no ANSI, no Thinking block."""
+    text = re.sub(r"\033\[[0-9;]*m", "", str(text))
+    text = re.sub(r"(?ms)^\s*✦ Thinking\s*\n(?:^\s*│.*\n?)*", "", text)
+    text = re.sub(r"(?s)<think>.*?</think>", "", text)
+    text = re.sub(r"(?s)<think>.*$", "", text)
+    return text.strip()
+
+def _api_keys_file(): return HOME / "api_keys.json"
+def _load_api_keys():
+    data = load_json(_api_keys_file(), [])
+    return data if isinstance(data, list) else []
+def _save_api_keys(keys):
+    HOME.mkdir(parents=True, exist_ok=True)
+    _api_keys_file().write_text(json.dumps(keys, indent=2), encoding="utf-8")
+    try: os.chmod(_api_keys_file(), 0o600)
+    except Exception: pass
+
+def create_api_key(name="default"):
+    """Create an Odin API key. Returns (record, plain_key); only the hash is stored."""
+    name = (str(name or "default").strip() or "default")[:60]
+    plain = "odin_sk_" + secrets.token_urlsafe(32)
+    record = {"id": secrets.token_hex(4), "name": name, "prefix": plain[:16],
+              "hash": hashlib.sha256(plain.encode()).hexdigest(),
+              "created": _now_iso(), "last_used": "", "revoked": False}
+    keys = _load_api_keys(); keys.append(record); _save_api_keys(keys)
+    return record, plain
+
+def verify_api_key(plain):
+    """True if plain is the ODIN_API_KEY env key or a live created key."""
+    plain = str(plain or "").strip()
+    if not plain: return False
+    env_key = os.environ.get("ODIN_API_KEY", "").strip()
+    if env_key and secrets.compare_digest(plain, env_key): return True
+    digest = hashlib.sha256(plain.encode()).hexdigest()
+    keys = _load_api_keys(); ok = False
+    for k in keys:
+        if not k.get("revoked") and secrets.compare_digest(str(k.get("hash", "")), digest):
+            k["last_used"] = _now_iso(); ok = True
+    if ok: _save_api_keys(keys)
+    return ok
+
+def revoke_api_key(name_or_id):
+    keys = _load_api_keys(); n = 0
+    for k in keys:
+        if not k.get("revoked") and name_or_id in (k.get("name"), k.get("id"), k.get("prefix")):
+            k["revoked"] = True; n += 1
+    if n: _save_api_keys(keys)
+    return n
+
+def cmd_api_key(args):
+    action = getattr(args, "action", "list")
+    if action == "create":
+        record, plain = create_api_key(" ".join(getattr(args, "name", []) or []) or "default")
+        ui_heading("Your new Odin API key")
+        print(f"  {GOLD}{C['b']}{plain}{C['reset']}\n")
+        ui_warn("Copy it now - Odin stores only its hash and cannot show it again.")
+        ui_info(f"Name: {record['name']}   id: {record['id']}")
+        ui_note("Use it:  odin serve --require-key")
+        ui_note('Then send header:  Authorization: Bearer <key>   (or X-Odin-Api-Key: <key>)')
+        ui_note(f"Revoke any time:  odin api-key revoke {record['name']}")
+    elif action == "revoke":
+        target = " ".join(getattr(args, "name", []) or []).strip()
+        if not target:
+            ui_warn("Tell Odin which key: odin api-key revoke <name-or-id>"); return
+        n = revoke_api_key(target)
+        ui_ok(f"Revoked {n} key(s) named/id '{target}'." if n else f"No live key named/id '{target}'. See: odin api-key list")
+    else:
+        keys = _load_api_keys()
+        ui_heading("Odin API keys (protect your Odin API)")
+        if os.environ.get("ODIN_API_KEY"):
+            ui_info("ODIN_API_KEY environment key is set (value hidden).")
+        if not keys:
+            ui_note("No keys yet. Create one:  odin api-key create my-app")
+        for k in keys:
+            state = "revoked" if k.get("revoked") else "live"
+            ui_info(f"{k.get('name')}  id={k.get('id')}  {k.get('prefix')}...  {state}  created {k.get('created','')}"
+                    + (f"  last used {k['last_used']}" if k.get("last_used") else ""))
+        ui_note("Start a protected API:  odin serve --require-key")
+
+# --- Database connection (SQLite built in; Postgres/MySQL via env + driver) ---
+def _databases_file(): return HOME / "databases.json"
+def _load_databases():
+    data = load_json(_databases_file(), {})
+    return data if isinstance(data, dict) else {}
+def _save_databases(dbs):
+    HOME.mkdir(parents=True, exist_ok=True)
+    _databases_file().write_text(json.dumps(dbs, indent=2), encoding="utf-8")
+
+def connect_database(source, name="default"):
+    """Register a database for this AI. SQLite path, or a postgres:// /
+    mysql:// URL whose password is read from ODIN_DATABASE_URL at use time
+    (the URL itself is never written to disk for external databases)."""
+    source = str(source).strip()
+    name = (str(name or "default").strip() or "default")[:60]
+    dbs = _load_databases()
+    if source.startswith(("postgres://", "postgresql://")):
+        dbs[name] = {"kind": "postgres", "url_env": "ODIN_DATABASE_URL"}
+    elif source.startswith("mysql://"):
+        dbs[name] = {"kind": "mysql", "url_env": "ODIN_DATABASE_URL"}
+    else:
+        path = Path(source.replace("sqlite:///", "").replace("sqlite://", "")).expanduser()
+        if not path.exists():
+            raise FileNotFoundError(f"SQLite database not found: {path}")
+        dbs[name] = {"kind": "sqlite", "path": str(path.resolve())}
+    _save_databases(dbs)
+    return dbs[name]
+
+def _db_entry(name="default"):
+    dbs = _load_databases()
+    if name in dbs: return dbs[name]
+    if dbs: return next(iter(dbs.values()))
+    if os.environ.get("ODIN_DATABASE_URL"):
+        url = os.environ["ODIN_DATABASE_URL"]
+        kind = "postgres" if url.startswith(("postgres://", "postgresql://")) else "mysql" if url.startswith("mysql://") else "sqlite"
+        return {"kind": kind, "url_env": "ODIN_DATABASE_URL"} if kind != "sqlite" else {"kind": "sqlite", "path": url}
+    raise RuntimeError("No database connected yet. Run: odin db add app.db")
+
+def _db_connect(entry):
+    kind = entry.get("kind", "sqlite")
+    if kind == "sqlite":
+        conn = sqlite3.connect(f"file:{entry['path']}?mode=ro", uri=True, timeout=10)
+        conn.row_factory = sqlite3.Row
+        return conn
+    url = os.environ.get(entry.get("url_env", "ODIN_DATABASE_URL"), "")
+    if not url:
+        raise RuntimeError("Set ODIN_DATABASE_URL first (it holds the password, so Odin never stores it).")
+    if kind == "postgres":
+        try:
+            import psycopg
+        except ImportError:
+            raise RuntimeError("Postgres driver missing. Install once: pip install psycopg")
+        return psycopg.connect(url, connect_timeout=10)
+    try:
+        import mysql.connector
+    except ImportError:
+        raise RuntimeError("MySQL driver missing. Install once: pip install mysql-connector-python")
+    u = urllib.parse.urlparse(url)
+    return mysql.connector.connect(host=u.hostname, port=u.port or 3306, user=urllib.parse.unquote(u.username or ""),
+                                   password=urllib.parse.unquote(u.password or ""), database=(u.path or "/").lstrip("/"))
+
+_READ_ONLY = re.compile(r"^\s*(select|with|pragma|explain)\b", re.I)
+_MUTATING = re.compile(r"\b(insert|update|delete|drop|alter|create|replace|truncate|attach|detach|vacuum|reindex)\b", re.I)
+def db_query(sql, name="default", limit=100):
+    """Read-only query. Returns list of dicts. Writes are refused on purpose."""
+    sql = str(sql or "").strip().rstrip(";").strip()
+    if not sql or ";" in sql or not _READ_ONLY.match(sql) or _MUTATING.search(sql):
+        raise ValueError("Only one read-only SELECT query is allowed (Odin never writes to your database).")
+    conn = _db_connect(_db_entry(name))
+    try:
+        cur = conn.cursor(); cur.execute(sql)
+        cols = [d[0] for d in (cur.description or [])]
+        rows = cur.fetchmany(max(1, min(int(limit), 1000)))
+        return [dict(zip(cols, [v if isinstance(v, (str, int, float, bool)) or v is None else str(v) for v in row])) for row in rows]
+    finally:
+        try: conn.close()
+        except Exception: pass
+
+def db_tables(name="default"):
+    entry = _db_entry(name)
+    if entry.get("kind") == "sqlite":
+        rows = db_query("SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name", name)
+        return [r["name"] for r in rows]
+    if entry.get("kind") == "postgres":
+        rows = db_query("SELECT table_name FROM information_schema.tables WHERE table_schema='public' ORDER BY table_name", name)
+        return [r.get("table_name") for r in rows]
+    rows = db_query("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() ORDER BY table_name", name)
+    return [list(r.values())[0] for r in rows]
+
+def db_learn(topic, table, name="default", limit=200):
+    """Teach the AI from table rows: each row becomes one RAG chunk."""
+    if not re.fullmatch(r"[A-Za-z0-9_]+", str(table or "")):
+        raise ValueError("Table name must be letters, numbers and underscores only.")
+    rows = db_query(f'SELECT * FROM "{table}"', name, limit=limit)
+    data = load_json(rag_file(topic), {"topic": topic, "chunks": []})
+    added = 0
+    for row in rows:
+        text = f"From database table {table}: " + "; ".join(f"{k} = {v}" for k, v in row.items() if v is not None)
+        if len(text) > 40:
+            data["chunks"].append({"source": f"database:{table}", "text": text}); added += 1
+    rag_file(topic).parent.mkdir(parents=True, exist_ok=True)
+    rag_file(topic).write_text(json.dumps(data), encoding="utf-8")
+    return added
+
+def cmd_db(args):
+    action = getattr(args, "action", "list")
+    cfg = load_config(); topic = getattr(args, "topic", None) or cfg.get("topic", "general")
+    try:
+        if action == "add":
+            src = " ".join(getattr(args, "rest", []) or []).strip()
+            if not src:
+                ui_warn("Usage: odin db add app.db   (or a postgres:// / mysql:// URL with ODIN_DATABASE_URL set)"); return
+            entry = connect_database(src, getattr(args, "name", "") or "default")
+            ui_ok(f"Database connected ({entry['kind']}). Tables: {', '.join(db_tables(getattr(args, 'name', '') or 'default')) or 'none found'}")
+            ui_note('Ask it:  odin db query "SELECT ..."    Teach your AI:  odin db learn <table>')
+        elif action == "tables":
+            ui_heading("Database tables")
+            for t in db_tables(getattr(args, "name", "") or "default"): ui_info(t)
+        elif action == "query":
+            sql = " ".join(getattr(args, "rest", []) or []).strip()
+            rows = db_query(sql, getattr(args, "name", "") or "default", limit=getattr(args, "limit", 100) or 100)
+            print(json.dumps(rows, indent=2, default=str))
+            ui_note(f"{len(rows)} row(s), read-only.")
+        elif action == "learn":
+            table = " ".join(getattr(args, "rest", []) or []).strip()
+            if not table:
+                ui_warn(f"Usage: odin db learn <table>   Tables: {', '.join(db_tables())}"); return
+            n = db_learn(topic, table, getattr(args, "name", "") or "default", limit=getattr(args, "limit", 200) or 200)
+            ui_ok(f"Taught your '{topic}' AI from {n} row(s) of table '{table}'. Test it: odin ask \"...\"")
+        elif action == "remove":
+            dbs = _load_databases(); target = getattr(args, "name", "") or "default"
+            if dbs.pop(target, None) is not None:
+                _save_databases(dbs); ui_ok(f"Database '{target}' disconnected (your data was never touched).")
+            else:
+                ui_warn(f"No database named '{target}'. See: odin db list")
+        else:
+            dbs = _load_databases()
+            ui_heading("Connected databases")
+            if not dbs and not os.environ.get("ODIN_DATABASE_URL"):
+                ui_note("None yet. Connect SQLite in one line:  odin db add app.db")
+            for nm, e in dbs.items():
+                ui_info(f"{nm}: {e.get('kind')} {e.get('path', '(URL from ODIN_DATABASE_URL)')}")
+            if os.environ.get("ODIN_DATABASE_URL"):
+                ui_info("env: ODIN_DATABASE_URL is set (value hidden)")
+    except (ValueError, RuntimeError, FileNotFoundError, sqlite3.Error) as e:
+        ui_warn(str(e))
+
+# --- Python library API: from odin import OdinAI ---
+class OdinAI:
+    """Use your Odin AI from Python, no server needed.
+
+        from odin import OdinAI
+        ai = OdinAI()                  # your current AI
+        print(ai.ask("What is physics?"))
+        ai.add_documents(["notes.pdf"])
+        ai.connect_database("app.db")
+        print(ai.query_database("SELECT name FROM students LIMIT 5"))
+    """
+    def __init__(self, topic=None):
+        cfg = load_config()
+        self.topic = topic or cfg.get("topic", "general")
+        self.name = ai_display_name(self.topic)
+    def ask(self, question):
+        return _api_clean(ask(self.topic, str(question)))
+    def chat(self, messages):
+        """OpenAI-style messages list -> answer string (last user message)."""
+        for m in reversed(list(messages or [])):
+            if isinstance(m, dict) and m.get("role") == "user" and str(m.get("content", "")).strip():
+                return self.ask(str(m["content"]))
+        raise ValueError("messages must contain a user message with content")
+    def add_documents(self, paths):
+        if isinstance(paths, (str, Path)): paths = [paths]
+        rag_add(self.topic, [str(p) for p in paths]); return self
+    def add_text(self, text, source="library"):
+        data = load_json(rag_file(self.topic), {"topic": self.topic, "chunks": []})
+        added = 0
+        for c in chunks(str(text)):
+            data["chunks"].append({"source": source, "text": c}); added += 1
+        rag_file(self.topic).parent.mkdir(parents=True, exist_ok=True)
+        rag_file(self.topic).write_text(json.dumps(data), encoding="utf-8")
+        return added
+    def search(self, query, k=3):
+        return rag_search(self.topic, str(query), k=k)
+    def connect_database(self, source, name="default"):
+        connect_database(source, name); self._db_name = name; return self
+    def query_database(self, sql, limit=100):
+        return db_query(sql, getattr(self, "_db_name", "default"), limit=limit)
+    def learn_from_database(self, table, limit=200):
+        return db_learn(self.topic, table, getattr(self, "_db_name", "default"), limit=limit)
+    def info(self):
+        cfg = load_config()
+        data = load_json(rag_file(self.topic), {"chunks": []})
+        return {"name": self.name, "topic": self.topic, "model": cfg.get("model"),
+                "knowledge_chunks": len(data.get("chunks", [])), "local": True,
+                "databases": list(_load_databases())}
+
+def ask_ai(question, topic=None):
+    """One-line library call: from odin import ask_ai; ask_ai('What is physics?')"""
+    return OdinAI(topic).ask(question)
+
+class OdinClient:
+    """Talk to a running/deployed Odin API from Python (stdlib only).
+
+        from odin import OdinClient
+        client = OdinClient("https://my-odin.example.com", api_key="odin_sk_...")
+        print(client.ask("What is physics?"))
+    """
+    def __init__(self, base_url="http://127.0.0.1:8765", api_key=None, timeout=120):
+        self.base_url = str(base_url).rstrip("/")
+        self.api_key = api_key or os.environ.get("ODIN_API_KEY", "")
+        self.timeout = timeout
+    def _call(self, method, path, payload=None):
+        req = urllib.request.Request(self.base_url + path, method=method,
+            data=json.dumps(payload).encode() if payload is not None else None,
+            headers={"content-type": "application/json",
+                     **({"authorization": f"Bearer {self.api_key}"} if self.api_key else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return json.loads(r.read().decode("utf-8", "ignore") or "{}")
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "ignore")
+            raise RuntimeError(f"Odin API error {e.code}: {body[:300]}") from None
+    def ask(self, question):
+        return self._call("POST", "/ask", {"question": str(question)}).get("answer", "")
+    def chat(self, messages, model="odin"):
+        data = self._call("POST", "/v1/chat/completions", {"model": model, "messages": messages})
+        return data["choices"][0]["message"]["content"]
+    def health(self): return self._call("GET", "/health")
+    def models(self): return self._call("GET", "/v1/models")
+
+# --- MCP server (stdio JSON-RPC): Claude Desktop / Cursor / any MCP client ---
+def _mcp_tools():
+    return [
+        {"name": "odin_ask", "description": "Ask the user's local Odin AI a question. Answers run on this PC, offline.",
+         "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}, "topic": {"type": "string"}}, "required": ["question"]}},
+        {"name": "odin_list_ais", "description": "List the AIs built with Odin on this PC (name, topic, knowledge size).",
+         "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "odin_search_knowledge", "description": "Search the documents/knowledge trained into an Odin AI (RAG).",
+         "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "topic": {"type": "string"}}, "required": ["query"]}},
+        {"name": "odin_query_database", "description": "Run one read-only SELECT query on the database connected with 'odin db add'. Writes are refused.",
+         "inputSchema": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},
+        {"name": "odin_info", "description": "Info about the current Odin AI: name, topic, model, knowledge chunks, connected databases.",
+         "inputSchema": {"type": "object", "properties": {"topic": {"type": "string"}}}},
+    ]
+
+def _mcp_call_tool(name, args):
+    args = args or {}
+    if name == "odin_ask":
+        return OdinAI(args.get("topic") or None).ask(str(args.get("question", "")))
+    if name == "odin_list_ais":
+        topics = sorted(d.name for d in (HOME / "topics").iterdir() if d.is_dir()) if (HOME / "topics").exists() else []
+        return json.dumps([OdinAI(t).info() for t in topics] or [{"note": "No AI built yet. Run odin, option 1."}], indent=2)
+    if name == "odin_search_knowledge":
+        hits = OdinAI(args.get("topic") or None).search(str(args.get("query", "")))
+        return json.dumps(hits, indent=2) if hits else "No matching knowledge found."
+    if name == "odin_query_database":
+        return json.dumps(db_query(str(args.get("sql", ""))), indent=2, default=str)
+    if name == "odin_info":
+        return json.dumps(OdinAI(args.get("topic") or None).info(), indent=2)
+    raise ValueError(f"Unknown tool: {name}")
+
+def handle_mcp_message(msg):
+    """One MCP JSON-RPC message -> response dict, or None for notifications."""
+    if not isinstance(msg, dict): return None
+    method, mid = msg.get("method", ""), msg.get("id")
+    params = msg.get("params") or {}
+    def result(value): return {"jsonrpc": "2.0", "id": mid, "result": value}
+    def error(code, message): return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}
+    if method == "initialize":
+        return result({"protocolVersion": params.get("protocolVersion") or "2024-11-05",
+                       "capabilities": {"tools": {}},
+                       "serverInfo": {"name": "odin", "version": "0.1.0"}})
+    if method in ("notifications/initialized", "notifications/cancelled") or mid is None:
+        return None
+    if method == "ping": return result({})
+    if method == "tools/list": return result({"tools": _mcp_tools()})
+    if method == "tools/call":
+        try:
+            text = _mcp_call_tool(params.get("name", ""), params.get("arguments") or {})
+            return result({"content": [{"type": "text", "text": text}], "isError": False})
+        except Exception as e:
+            return result({"content": [{"type": "text", "text": f"Error: {e}"}], "isError": True})
+    if method == "prompts/list": return result({"prompts": []})
+    if method == "resources/list": return result({"resources": []})
+    return error(-32601, f"Method not found: {method}")
+
+def cmd_mcp(args):
+    if getattr(args, "config", False):
+        ui_heading("Add Odin to Claude Desktop / Cursor (MCP)")
+        ui_note("Paste this into the app's MCP settings (claude_desktop_config.json or Cursor MCP settings), then restart the app:")
+        print(json.dumps({"mcpServers": {"odin": {"command": "odin", "args": ["mcp"]}}}, indent=2))
+        ui_note("If 'odin' is not on PATH there, use command \"python\" with args [\"-m\", \"odin.cli\", \"mcp\"].")
+        ui_note("Tools you get: odin_ask, odin_list_ais, odin_search_knowledge, odin_query_database, odin_info.")
+        return
+    # stdio transport: one JSON-RPC message per line, nothing else on stdout.
+    for line in sys.stdin:
+        line = line.strip()
+        if not line: continue
+        try:
+            msg = json.loads(line)
+        except Exception:
+            continue
+        resp = handle_mcp_message(msg)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp) + "\n"); sys.stdout.flush()
+
+# --- Online deployment guide + generated files ---
+def _deploy_files():
+    dockerfile = """FROM python:3.12-slim
+WORKDIR /app
+COPY . .
+RUN pip install --no-cache-dir .
+ENV ODIN_ENV=production
+EXPOSE 8765
+# PORT is set by the host (Render/Railway/Fly); Odin binds 0.0.0.0:$PORT.
+CMD ["sh", "-c", "odin serve --host 0.0.0.0 --require-key"]
+"""
+    compose = """services:
+  odin:
+    build: .
+    ports:
+      - "8765:8765"
+    environment:
+      ODIN_ENV: production
+      ODIN_API_KEY: ${ODIN_API_KEY:?set ODIN_API_KEY in .env}
+    volumes:
+      - odin-data:/root/.odin
+volumes:
+  odin-data:
+"""
+    render = """services:
+  - type: web
+    name: odin
+    runtime: docker
+    plan: free
+    envVars:
+      - key: ODIN_ENV
+        value: production
+      - key: ODIN_API_KEY
+        generateValue: true
+    healthCheckPath: /health
+"""
+    fly = """app = "my-odin"
+primary_region = "sin"
+
+[build]
+
+[http_service]
+  internal_port = 8765
+  force_https = true
+  auto_stop_machines = "off"
+
+[[vm]]
+  memory = "2gb"
+"""
+    env_example = """# Copy to .env (never commit the real key)
+ODIN_ENV=production
+ODIN_API_KEY=odin_sk_replace_with_your_own_long_secret
+# Optional database (password lives here, never in Odin files):
+# ODIN_DATABASE_URL=postgresql://user:password@host:5432/dbname
+"""
+    guide = """# Deploy Odin online
+
+Your Odin API goes online; people/apps ask it with your API key.
+The model still does the answering - on the server instead of your PC.
+
+## Before you start
+1. Create a key: `odin api-key create my-app` (or invent a long secret for ODIN_API_KEY).
+2. Your AI's knowledge: `odin export` makes one .odin file; on the server run
+   `odin import your-ai.odin`. Without it the server starts as a general AI.
+3. Honest sizing: the smallest model needs about 2 GB RAM. Free tiers with
+   512 MB will be slow or fail - pick at least a 2 GB instance for real use,
+   or keep the AI on your PC and use `odin share --public` for demos.
+
+## Docker (any VPS / your own server)
+    docker build -t odin .
+    docker run -d -p 8765:8765 -e ODIN_ENV=production -e ODIN_API_KEY=odin_sk_... -v odin-data:/root/.odin odin
+Or with compose: copy .env.example to .env, set the key, then `docker compose up -d`.
+
+## Render
+Push this folder to GitHub, then Render dashboard -> New -> Blueprint ->
+pick the repo (render.yaml is read automatically). Render generates
+ODIN_API_KEY for you - copy it from the service Environment tab.
+
+## Railway
+Railway -> New Project -> Deploy from GitHub repo (the Dockerfile is used).
+Add variables ODIN_ENV=production and ODIN_API_KEY=odin_sk_... Railway sets
+PORT automatically and Odin binds it.
+
+## Fly.io
+    fly launch --no-deploy   (uses fly.toml; rename the app)
+    fly secrets set ODIN_API_KEY=odin_sk_...
+    fly deploy
+
+## Plain VPS (Ubuntu)
+    git clone https://github.com/srijeetcoder/odin.build.git && cd odin.build
+    python3 -m pip install .
+    ODIN_ENV=production ODIN_API_KEY=odin_sk_... odin serve --host 0.0.0.0 --require-key
+Put it behind Caddy/Nginx for HTTPS, or use a tunnel. Never expose it
+without ODIN_API_KEY - production mode refuses to start without one.
+
+## Test your deployment
+    curl https://your-odin.example.com/health
+    curl https://your-odin.example.com/ask -H "Authorization: Bearer odin_sk_..." \\
+      -H "content-type: application/json" -d '{"question": "What is physics?"}'
+
+OpenAI-compatible tools: base URL https://your-odin.example.com/v1,
+key = your Odin API key, model = odin.
+"""
+    return {"Dockerfile": dockerfile, "docker-compose.yml": compose, "render.yaml": render,
+            "fly.toml": fly, ".env.example": env_example, "DEPLOY.md": guide}
+
+def cmd_deploy(args):
+    files = _deploy_files()
+    if getattr(args, "write", False):
+        out = Path(getattr(args, "out", "") or "odin-deploy")
+        out.mkdir(parents=True, exist_ok=True)
+        for name, content in files.items():
+            target = out / name
+            if target.exists() and not getattr(args, "force", False):
+                ui_warn(f"Kept existing {target} (use --force to overwrite)"); continue
+            target.write_text(content, encoding="utf-8"); ui_ok(f"Wrote {target}")
+        ui_note(f"Next: read {out / 'DEPLOY.md'} - Docker, Render, Railway, Fly.io and VPS steps are inside.")
+        return
+    ui_heading("Deploy Odin online")
+    ui_note("Generate ready files (Dockerfile, compose, Render, Fly, .env.example, guide):")
+    print("    odin deploy --write\n")
+    print(files["DEPLOY.md"])
+
+def integration_guide():
+    ui_heading("Integrate Odin everywhere")
+    print("""  1. PYTHON LIBRARY (no server, offline)
+       pip install git+https://github.com/srijeetcoder/odin.build.git
+       from odin import OdinAI
+       ai = OdinAI()                       # or OdinAI("pyq-gen-ai")
+       print(ai.ask("What is physics?"))
+       ai.add_documents(["notes.pdf"])     # teach it
+       ai.connect_database("app.db")       # database
+       print(ai.query_database("SELECT name FROM students LIMIT 5"))
+
+  2. HTTP API + API KEY (any language: JS, Node, your frontend/backend)
+       odin api-key create my-app          # copy the odin_sk_... key once
+       odin serve --require-key            # http://127.0.0.1:8765
+       const res = await fetch("http://127.0.0.1:8765/ask", {
+         method: "POST",
+         headers: { "content-type": "application/json",
+                    "authorization": "Bearer odin_sk_..." },
+         body: JSON.stringify({ question: "What is physics?" }) });
+       const { answer } = await res.json();
+     OpenAI-compatible too: POST /v1/chat/completions, GET /v1/models
+     (base URL http://127.0.0.1:8765/v1, key = your Odin API key, model = odin).
+
+  3. MCP (Claude Desktop / Cursor call your local AI as a tool)
+       odin mcp --config                   # paste the JSON into the app
+     Tools: odin_ask, odin_list_ais, odin_search_knowledge,
+            odin_query_database, odin_info.
+
+  4. DATABASE
+       odin db add app.db                  # SQLite, built in
+       odin db tables
+       odin db query "SELECT * FROM students LIMIT 5"   # read-only
+       odin db learn students              # teach your AI from the rows
+     Postgres/MySQL: set ODIN_DATABASE_URL + pip install psycopg
+     (or mysql-connector-python). Password stays in the environment.
+
+  5. DEPLOY ONLINE
+       odin deploy --write                 # Docker/Render/Railway/Fly/VPS files + guide
+       odin deploy                         # read the guide here
+     Production refuses to start without ODIN_API_KEY. For a quick demo
+     from this PC instead: odin share --public.
+""")
+
+def cmd_integrate(args):
+    integration_guide()
+
 def cmd_serve(args):
-    cfg = load_config(); topic = cfg.get("topic", "general")
+    cfg = load_config()
+    topic = getattr(args, "topic", None) or cfg.get("topic", "general")
+    name = ai_display_name(topic)
+    host = getattr(args, "host", None) or os.environ.get("ODIN_HOST", "127.0.0.1")
+    port = getattr(args, "port", None) or int(os.environ.get("PORT", "8765"))
+    extra_key = getattr(args, "api_key", "") or ""
+    require_key = bool(getattr(args, "require_key", False) or extra_key
+                       or os.environ.get("ODIN_API_KEY")
+                       or os.environ.get("ODIN_REQUIRE_API_KEY") == "1")
+    if os.environ.get("ODIN_ENV") == "production" and not (extra_key or os.environ.get("ODIN_API_KEY") or _load_api_keys()):
+        ui_warn("Production mode needs an API key first - refusing to start open to the internet.")
+        ui_note("Set ODIN_API_KEY=odin_sk_... or run: odin api-key create my-app")
+        return
+    lock = threading.Lock()
+    def authorised(headers, query):
+        if not require_key: return True
+        got = ""
+        auth = headers.get("authorization", "")
+        if auth.lower().startswith("bearer "): got = auth[7:].strip()
+        got = got or headers.get("x-odin-api-key", "") or headers.get("x-odin-key", "") \
+              or urllib.parse.parse_qs(query).get("api_key", [""])[0]
+        return bool(got) and ((extra_key and secrets.compare_digest(got, extra_key)) or verify_api_key(got))
     class H(BaseHTTPRequestHandler):
+        def _send(self, code, obj):
+            body = json.dumps(obj).encode()
+            self.send_response(code); self.send_header("content-type", "application/json")
+            self.send_header("access-control-allow-origin", "*"); self.end_headers(); self.wfile.write(body)
+        def _auth_or_401(self):
+            if authorised(self.headers, urllib.parse.urlparse(self.path).query): return True
+            self._send(401, {"error": "Missing or wrong Odin API key. Send header: Authorization: Bearer odin_sk_... (create one: odin api-key create my-app)"})
+            return False
         def do_GET(self):
-            body = json.dumps({"ok": True, "topic": topic, "model": cfg.get("model")}).encode()
-            self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("access-control-allow-origin", "*"); self.end_headers(); self.wfile.write(body)
+            path = urllib.parse.urlparse(self.path).path
+            if path in ("/", "/health"):
+                self._send(200, {"ok": True, "ai": name, "topic": topic, "local": True,
+                                 "auth_required": require_key, "docs": "POST /ask, POST /v1/chat/completions, GET /v1/models"})
+            elif path == "/v1/models":
+                if self._auth_or_401():
+                    self._send(200, {"object": "list", "data": [{"id": "odin", "object": "model", "owned_by": "odin"},
+                                                                {"id": topic, "object": "model", "owned_by": "odin"}]})
+            elif path == "/api/info":
+                if self._auth_or_401():
+                    self._send(200, OdinAI(topic).info())
+            else:
+                self._send(404, {"error": "Not found. Use GET /health, POST /ask or POST /v1/chat/completions."})
         def do_OPTIONS(self):
             self.send_response(204); self.send_header("access-control-allow-origin", "*")
             self.send_header("access-control-allow-methods", "GET, POST, OPTIONS")
-            self.send_header("access-control-allow-headers", "content-type"); self.end_headers()
+            self.send_header("access-control-allow-headers", "content-type, authorization, x-odin-api-key"); self.end_headers()
         def do_POST(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path not in ("/ask", "/chat", "/v1/chat/completions"):
+                self._send(404, {"error": "POST questions to /ask or /v1/chat/completions"}); return
+            if not self._auth_or_401(): return
             try:
-                payload = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
-                q = str(payload.get("question", "")).strip()
+                payload = json.loads(self.rfile.read(min(int(self.headers.get("content-length", 0)), 100000)) or b"{}")
             except Exception:
-                q = ""
+                payload = {}
+            q = str(payload.get("question", "")).strip()
+            if not q and isinstance(payload.get("messages"), list):
+                for m in reversed(payload["messages"]):
+                    if isinstance(m, dict) and m.get("role") == "user" and str(m.get("content", "")).strip():
+                        q = str(m["content"]).strip(); break
             if not q:
-                body = json.dumps({"error": "Send JSON like {\"question\": \"What is physics?\"}"}).encode()
-                self.send_response(400); self.send_header("content-type", "application/json"); self.send_header("access-control-allow-origin", "*"); self.end_headers(); self.wfile.write(body); return
-            body = json.dumps({"answer": ask(topic, q)}).encode()
-            self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("access-control-allow-origin", "*"); self.end_headers(); self.wfile.write(body)
+                self._send(400, {"error": 'Send JSON like {"question": "What is physics?"} or OpenAI-style {"messages": [{"role": "user", "content": "..."}]}'}); return
+            with lock:  # one local model: answer one request at a time
+                answer = _api_clean(ask(topic, q[:4000]))
+            if path == "/v1/chat/completions":
+                self._send(200, {"id": "chatcmpl-odin-" + secrets.token_hex(6), "object": "chat.completion",
+                                 "created": int(time.time()), "model": str(payload.get("model") or "odin"),
+                                 "choices": [{"index": 0, "message": {"role": "assistant", "content": answer},
+                                              "finish_reason": "stop"}],
+                                 "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
+            else:
+                self._send(200, {"answer": answer, "ai": name, "topic": topic})
         def log_message(self, *a): pass
-    host=getattr(args,"host","127.0.0.1")
-    print(f"Odin API on http://{host}:{args.port}  POST /ask {{\"question\": \"...\"}}")
-    print("Type exit and press Enter to return to main menu.")
-    import threading
-    from threading import Thread
-    server = HTTPServer((host, args.port), H)
-    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        server = ThreadingHTTPServer((host, port), H)
+    except OSError as e:
+        ui_warn(f"Could not start the API on {host}:{port}: {e}")
+        ui_note(f"Another Odin may already be serving. Try: odin serve --port {port + 1}")
+        return
+    ui_heading(f"{name} API - integrate from anywhere")
+    ui_ok(f"Listening on http://{host}:{port}  (topic: {topic})")
+    ui_info('POST /ask {"question": "..."}   ·   POST /v1/chat/completions (OpenAI-style)   ·   GET /health')
+    if require_key:
+        ui_info("API key required: send  Authorization: Bearer odin_sk_...  (manage: odin api-key list)")
+    elif host not in ("127.0.0.1", "localhost", "::1"):
+        ui_warn("No API key set and this is reachable beyond this PC. Anyone on the network can ask.")
+        ui_note("Protect it: odin api-key create my-app   then restart with: odin serve --require-key")
+    else:
+        ui_note("Local only, no key needed. For apps/other devices: odin api-key create my-app, then odin serve --require-key")
+    ui_note("Full snippets (Python library, JS, MCP, database, deploy): odin integrate")
+    print("\n  Type exit and press Enter (or Ctrl+C) to stop the API.")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         while True:
             if input("").strip().lower() in {"exit", "quit"}:
                 break
     except (EOFError, KeyboardInterrupt):
-        # No interactive stdin (piped/background): keep serving until Ctrl+C.
-        try:
-            threading.Event().wait()
-        except KeyboardInterrupt:
-            pass
-    server.shutdown(); raise MenuExit()
+        try: threading.Event().wait()
+        except KeyboardInterrupt: pass
+    server.shutdown()
+    ui_ok("API stopped.")
+    raise MenuExit()
 
 # --- Share a try-link: friends chat with your AI in a phone/PC browser,
 # nothing to install. Answers still run on THIS PC (local model core);
@@ -1774,17 +2411,29 @@ def cmd_share(args):
     raise MenuExit()
 
 def menu_connect():
-    ui_heading("Connect / share your AI")
+    ui_heading("Connect / share / integrate your AI")
     ui_option(1, "Share a try-link", "(friends open it on phone/PC browser, no install)")
-    ui_option(2, "Local API for your frontend/backend", "(POST /ask for developers)")
-    ui_option(3, "Back to main menu")
-    choice = ask_input("Select 1-3 [Enter = 1]: ").strip()
+    ui_option(2, "Local API for your frontend/backend", "(POST /ask + OpenAI-style, API key optional)")
+    ui_option(3, "Integration guide", "(Python library, API key, MCP, database, deploy online)")
+    ui_option(4, "Create an API key", "(protect your Odin API)")
+    ui_option(5, "Connect a database", "(SQLite / Postgres / MySQL, read-only)")
+    ui_option(6, "Back to main menu")
+    choice = ask_input("Select 1-6 [Enter = 1]: ").strip()
     if choice in ("", "1"):
         public = ask_input("Public link for friends outside your Wi-Fi too? (y/N): ").strip().lower() in {"y", "yes"}
         cmd_share(argparse.Namespace(topic="", port=8765, public=public))
     elif choice == "2":
-        cmd_serve(argparse.Namespace(port=8765, host="127.0.0.1"))
-
+        require = ask_input("Require an API key? (y/N): ").strip().lower() in {"y", "yes"}
+        cmd_serve(argparse.Namespace(port=None, host="127.0.0.1", topic=None, api_key="", require_key=require))
+    elif choice == "3":
+        integration_guide()
+    elif choice == "4":
+        key_name = ask_input("Key name [Enter = my-app]: ").strip() or "my-app"
+        cmd_api_key(argparse.Namespace(action="create", name=[key_name]))
+    elif choice == "5":
+        src = ask_input("SQLite file path (e.g. app.db): ").strip().strip('"')
+        if src:
+            cmd_db(argparse.Namespace(action="add", rest=[src], name="", topic=None, limit=100))
 
 def main():
     p = argparse.ArgumentParser(prog="odin", description="Build your own local AI from the terminal")
@@ -1805,7 +2454,12 @@ def main():
     ex.add_argument("topic", nargs="?", default=""); ex.add_argument("--out", default="")
     im = sub.add_parser("import", help="import an AI from a .odin file")
     im.add_argument("file"); im.add_argument("--force", action="store_true", help="overwrite an existing AI with the same topic")
-    s = sub.add_parser("serve", help="local HTTP API for frontend integration"); s.add_argument("--port", type=int, default=8765); s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to allow other devices on same Wi-Fi")
+    s = sub.add_parser("serve", help="HTTP API for integration (POST /ask + OpenAI-style /v1/chat/completions)"); s.add_argument("--port", type=int, default=None, help="default 8765 or $PORT"); s.add_argument("--host", default=None, help="0.0.0.0 to allow other devices / deployment"); s.add_argument("--topic"); s.add_argument("--require-key", action="store_true", help="require an Odin API key (odin api-key create)"); s.add_argument("--api-key", default="", help="require exactly this key")
+    ak = sub.add_parser("api-key", help="create/list/revoke Odin API keys that protect your Odin API"); ak.add_argument("action", choices=["create", "list", "revoke"], nargs="?", default="list"); ak.add_argument("name", nargs="*")
+    sub.add_parser("integrate", help="easy integration guide: Python library, API key, MCP, database, deploy")
+    mc = sub.add_parser("mcp", help="MCP server for Claude Desktop / Cursor (stdio)"); mc.add_argument("--config", action="store_true", help="print the config JSON to paste into the app")
+    dp = sub.add_parser("deploy", help="online deployment guide (Docker/Render/Railway/Fly/VPS)"); dp.add_argument("--write", action="store_true", help="write deployment files"); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true")
+    db = sub.add_parser("db", help="connect a database (SQLite built in, Postgres/MySQL via ODIN_DATABASE_URL)"); db.add_argument("action", choices=["add", "list", "tables", "query", "learn", "remove"], nargs="?", default="list"); db.add_argument("rest", nargs="*"); db.add_argument("--name", default=""); db.add_argument("--topic"); db.add_argument("--limit", type=int, default=100)
     sh = sub.add_parser("share", help="share a try-link: friends chat with your AI in a phone/PC browser, no install (this PC stays on)")
     sh.add_argument("topic", nargs="?", default=""); sh.add_argument("--port", type=int, default=8765)
     sh.add_argument("--public", action="store_true", help="also make a public link via cloudflared/ngrok if installed")
@@ -1858,6 +2512,11 @@ def _dispatch(args):
     elif args.cmd == "export": export_ai(args.topic or None, args.out or None)
     elif args.cmd == "import": import_ai(args.file, force=args.force)
     elif args.cmd == "serve": cmd_serve(args)
+    elif args.cmd == "api-key": cmd_api_key(args)
+    elif args.cmd == "integrate": cmd_integrate(args)
+    elif args.cmd == "mcp": cmd_mcp(args)
+    elif args.cmd == "deploy": cmd_deploy(args)
+    elif args.cmd == "db": cmd_db(args)
     elif args.cmd == "share": cmd_share(args)
     elif args.cmd == "voice": cmd_voice(args)
     elif args.cmd == "say": cmd_say(args)
@@ -2130,7 +2789,7 @@ def show_help():
         "odin                    open menu",
         "odin --help             this help",
         "1. Make your own AI     system detect, model select, topic, auto build",
-        "2. Connect / share      try-link for phone browser, or local API",
+        "2. Connect / share      try-link, API, library, MCP, database, deploy",
         "3. Test your AI         chat with your AI, type exit to stop",
         "4. My AIs               name, model, topic, fine-tuned status, rename",
         "5. Account              Google sign-in, API keys",
@@ -2154,6 +2813,12 @@ def show_help():
         "odin share              try-link: friends chat on phone, no install",
         "odin share --public     public link too (cloudflared/ngrok)",
         "odin serve --host 0.0.0.0   API for phone/other devices",
+        "odin integrate          library + API key + MCP + database + deploy guide",
+        "odin api-key create     make a key that protects your Odin API",
+        "odin serve --require-key  API that only key holders can ask",
+        "odin mcp --config       add Odin to Claude Desktop / Cursor (MCP)",
+        "odin db add app.db      connect a database (read-only queries)",
+        "odin deploy --write     online deployment files + guide",
         "odin system             system info + recommended model",
         "odin overview [topic]   detailed overview: bullet tech info + judge Q&A",
         "odin export [topic]     save your AI as one .odin file to share/backup",
@@ -2359,7 +3024,7 @@ def menu():
             ui_info(f"Your AI: {ai_display_name(_cfg['topic'])}  (topic: {_cfg['topic']})")
             print()
         print(f"  \033[38;5;226m{C['b']}1.{C['reset']} Make your own AI")
-        print(f"  \033[38;5;220m{C['b']}2.{C['reset']} Connect / share your AI (try-link for phone, or local API)")
+        print(f"  \033[38;5;220m{C['b']}2.{C['reset']} Connect / share / integrate your AI (try-link, API, MCP, database)")
         print(f"  \033[38;5;214m{C['b']}3.{C['reset']} Test your AI")
         print(f"  \033[38;5;208m{C['b']}4.{C['reset']} My AIs (name, model, topic, fine-tuned status)")
         print(f"  \033[38;5;214m{C['b']}5.{C['reset']} Account (Google sign-in, API keys)")
