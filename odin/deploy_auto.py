@@ -24,6 +24,11 @@ import urllib.request
 from pathlib import Path
 
 LFS_THRESHOLD = 95 * 1024 * 1024  # GitHub hard limit is 100 MB/file
+PART_SIZE = 64 * 1024 * 1024  # chunked ai.odin parts: plain git, no LFS
+# Railway/Docker builds from GitHub do NOT fetch Git LFS objects, so an
+# LFS-tracked ai.odin arrives in the image as a 130-byte pointer and the
+# import fails. Chunked parts (<64 MB each) are ordinary git blobs that
+# every host build context contains; start.py reassembles + verifies.
 
 
 def _run(cmd, cwd=None, timeout=600, input_text=None, check=False):
@@ -44,6 +49,67 @@ def _out(r):
 def repo_slug(name, topic):
     base = re.sub(r"[^a-z0-9._-]+", "-", (name or topic or "odin").lower()).strip("-.")
     return f"{base}.odin.build"
+
+
+def split_ai_export(cli, out):
+    """Ship a large ai.odin as chunked parts instead of Git LFS.
+
+    Returns dict with parts list (empty when the export is small enough
+    to push as one plain file). Idempotent; stale parts are removed."""
+    import hashlib
+    out = Path(out); ai = out / "ai.odin"
+    for stale in list(out.glob("ai.odin.part*")) + [out / "ai.odin.parts.json"]:
+        try: stale.unlink()
+        except OSError: pass
+    if not ai.is_file() or ai.stat().st_size <= LFS_THRESHOLD:
+        _gitignore_line(out, "ai.odin", remove=True)
+        return {"parts": [], "size": ai.stat().st_size if ai.is_file() else 0}
+    data_hash = hashlib.sha256(); parts = []; index = 0
+    with ai.open("rb") as src:
+        while True:
+            chunk = src.read(PART_SIZE)
+            if not chunk:
+                break
+            index += 1
+            name = f"ai.odin.part{index:03d}"
+            (out / name).write_bytes(chunk)
+            data_hash.update(chunk)
+            parts.append({"name": name, "size": len(chunk)})
+    manifest = {"format": "odin-ai-parts", "version": 1,
+                "size": ai.stat().st_size, "sha256": data_hash.hexdigest(),
+                "parts": parts}
+    (out / "ai.odin.parts.json").write_text(json.dumps(manifest, indent=2),
+                                            encoding="utf-8")
+    _gitignore_line(out, "ai.odin")          # real file stays local only
+    _dockerignore_line(out, "ai.odin")       # image gets parts, not both
+    attrs = out / ".gitattributes"
+    if attrs.exists() and "*.odin" in attrs.read_text(encoding="utf-8", errors="ignore"):
+        keep = [ln for ln in attrs.read_text(encoding="utf-8", errors="ignore").splitlines()
+                if "*.odin" not in ln]
+        if keep: attrs.write_text("\n".join(keep) + "\n", encoding="utf-8")
+        else: attrs.unlink()
+    cli.ui_info(f"ai.odin is {ai.stat().st_size // (1024*1024)} MB - shipping as "
+                f"{len(parts)} chunked parts (plain git, no Git LFS: Railway/Docker "
+                f"builds do not fetch LFS, the server reassembles the real file).")
+    return {"parts": parts, "size": manifest["size"], "sha256": manifest["sha256"]}
+
+
+def _gitignore_line(out, line, remove=False):
+    f = Path(out) / ".gitignore"
+    lines = f.read_text(encoding="utf-8", errors="ignore").splitlines() if f.exists() else []
+    if remove:
+        lines = [ln for ln in lines if ln.strip() != line]
+    elif line not in [ln.strip() for ln in lines]:
+        lines.append(line)
+    f.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+
+
+def _dockerignore_line(out, line):
+    f = Path(out) / ".dockerignore"
+    lines = f.read_text(encoding="utf-8", errors="ignore").splitlines() if f.exists() else []
+    if line not in [ln.strip() for ln in lines]:
+        lines.append(line)
+    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def needs_lfs(path):
@@ -191,17 +257,12 @@ def github_push(cli, out, name, topic, repo_arg="", visibility="private",
         return ""
     if not (out / ".git").exists():
         _run(["git", "init", "-b", "main"], cwd=out)
-    if not ensure_lfs(cli, out):
-        return ""
-    # A previous plain root commit may contain the >100 MB file:
-    # rewrite it so an LFS pointer replaces the blob before pushing.
-    head = _run(["git", "rev-parse", "HEAD"], cwd=out)
-    if head.returncode == 0 and needs_lfs(out / "ai.odin"):
-        show = _run(["git", "show", "HEAD:ai.odin"], cwd=out)
-        has_parent = _run(["git", "rev-parse", "HEAD^"], cwd=out).returncode == 0
-        if show.returncode == 0 and not _is_lfs_pointer(show.stdout) and not has_parent:
-            cli.ui_info("Rewriting the earlier non-LFS commit so the large file pushes via LFS.")
-            _run(["git", "update-ref", "-d", "HEAD"], cwd=out)
+    split = split_ai_export(cli, out)
+    if split["parts"]:
+        # A previous deploy may have tracked ai.odin (LFS pointer) in
+        # this repo; untrack it so only the chunked parts ship. The
+        # pointer blob in history is tiny, no history rewrite needed.
+        _run(["git", "rm", "--cached", "-q", "--ignore-unmatch", "ai.odin"], cwd=out)
     login = github_login(cli)
     if shutil.which("gh") and not login and sys.stdin.isatty():
         cli.ui_info("GitHub sign-in needed once - opening the browser flow...")
@@ -247,20 +308,6 @@ def github_push(cli, out, name, topic, repo_arg="", visibility="private",
         _run(["git", "config", "user.email", email], cwd=out)
         _run(["git", "config", "user.name", owner or "Odin"], cwd=out)
     _run(["git", "add", "-A"], cwd=out, timeout=300)
-    if needs_lfs(out / "ai.odin"):
-        staged = _run(["git", "show", ":ai.odin"], cwd=out)
-        if staged.returncode == 0 and not _is_lfs_pointer(staged.stdout):
-            # Filters were not active when it was staged: re-stage so
-            # the clean filter turns the blob into an LFS pointer.
-            _run(["git", "rm", "--cached", "-q", "ai.odin"], cwd=out)
-            _run(["git", "add", ".gitattributes", "ai.odin"], cwd=out, timeout=300)
-            staged = _run(["git", "show", ":ai.odin"], cwd=out)
-            if not _is_lfs_pointer(staged.stdout):
-                cli.ui_warn("ai.odin is still not an LFS pointer after re-staging. "
-                            "Check `git lfs install` in the deploy folder, then rerun "
-                            "odin deploy online - pushing it raw would exceed GitHub's "
-                            "100 MB file limit.")
-                return ""
     if _run(["git", "diff", "--cached", "--quiet"], cwd=out).returncode != 0:
         _run(["git", "commit", "-m", f"Deploy {name} with Odin"], cwd=out, timeout=300)
     url = f"https://github.com/{owner}/{repo}" if repo else origin_url
@@ -293,7 +340,7 @@ def github_push(cli, out, name, topic, repo_arg="", visibility="private",
                         cli.ui_info("Trying to push to the existing origin anyway...")
     if not _sync_with_remote(cli, out):
         return ""
-    cli.ui_info(f"Pushing to {url} (LFS upload can take a few minutes)...")
+    cli.ui_info(f"Pushing to {url} (chunked ai.odin parts can take a few minutes)...")
     r = _run(["git", "push", "-u", "origin", "HEAD:main"], cwd=out, timeout=1800)
     if r.returncode != 0 and ("non-fast-forward" in (r.stderr or "")
                               or "fetch first" in (r.stderr or "")):
@@ -308,9 +355,9 @@ def github_push(cli, out, name, topic, repo_arg="", visibility="private",
                         f"cmdkey /delete:LegacyGeneric:target=git:https://github.com  (Windows) "
                         f"and sign in as {owner}.")
         if "100" in err and "MB" in err:
-            cli.ui_note("A file exceeded GitHub's 100 MB limit. Git LFS must track "
-                        "*.odin (Odin sets this up automatically when git-lfs is "
-                        "installed - git-lfs.com), then rerun odin deploy online.")
+            cli.ui_note("A file exceeded GitHub's 100 MB limit. Rerun odin deploy "
+                        "online with the current Odin - it ships ai.odin as chunked "
+                        "parts (no Git LFS), then pushes again.")
         return ""
     cli.ui_ok(f"Pushed: {url}")
     return url
@@ -332,7 +379,7 @@ def _http_json(method, url, token="", payload=None, timeout=30):
         return 0, {"error": str(e)}
 
 
-def provider_deploy(cli, provider, out, name, topic, repo_url, api_key):
+def provider_deploy(cli, provider, out, name, topic, repo_url, api_key, model=""):
     """Deploy via API/CLI when possible. Returns service URL or ''."""
     out = Path(out)
     if provider == "render":
@@ -354,6 +401,8 @@ def provider_deploy(cli, provider, out, name, topic, repo_url, api_key):
                                        "envSpecificDetails": {"dockerCommand": ""}},
                     "envVars": [{"key": "ODIN_API_KEY", "value": api_key},
                                 {"key": "ODIN_ENV", "value": "production"},
+                                {"key": "ODIN_HOME", "value": "/data/.odin"},
+                                {"key": "ODIN_MODEL", "value": model},
                                 {"key": "ODIN_TOPIC", "value": topic}]})
                 url = ((svc.get("service") or {}).get("serviceDetails") or {}).get("url", "")
                 if status < 300 and url:
@@ -370,8 +419,12 @@ def provider_deploy(cli, provider, out, name, topic, repo_url, api_key):
             cli.ui_info("Deploying with the Railway CLI...")
             _run(["railway", "init", "--name", f"odin-{topic}"], cwd=out, timeout=120)
             _run(["railway", "variables", "--set", f"ODIN_API_KEY={api_key}",
-                  "--set", "ODIN_ENV=production", "--set", f"ODIN_TOPIC={topic}"],
+                  "--set", "ODIN_ENV=production", "--set", f"ODIN_TOPIC={topic}",
+                  "--set", "ODIN_HOME=/data/.odin", "--set", f"ODIN_MODEL={model}"],
                  cwd=out, timeout=120)
+            cli.ui_note("Railway volume: service -> Settings -> Volumes -> mount path "
+                        "/data, 10 GB+ (model + AI live there across redeploys). "
+                        "A small/old volume causes 'No space left on device'.")
             r = _run(["railway", "up", "--detach"], cwd=out, timeout=900)
             d = _run(["railway", "domain"], cwd=out, timeout=120)
             m = re.search(r"https://\S+", d.stdout or "")
@@ -384,7 +437,9 @@ def provider_deploy(cli, provider, out, name, topic, repo_url, api_key):
                         f"{repo_url or 'the pushed repo'}, this push redeploys it "
                         "automatically - do not create a new project. Otherwise: "
                         "New Project -> Deploy from GitHub repo -> pick it, add "
-                        "variable ODIN_API_KEY, then Settings -> Networking -> "
+                        "variable ODIN_API_KEY, attach a Volume mounted at /data "
+                        "(10 GB+; resize any small old volume - 'No space left' "
+                        "means it is too small), then Settings -> Networking -> "
                         "Generate Domain.")
             _open("https://railway.app/new")
         return ""
@@ -393,7 +448,7 @@ def provider_deploy(cli, provider, out, name, topic, repo_url, api_key):
         if fly:
             cli.ui_info("Deploying with flyctl (app, secret, deploy)...")
             _run([fly, "launch", "--no-deploy", "--copy-config", "--yes"], cwd=out, timeout=300)
-            _run([fly, "secrets", "set", f"ODIN_API_KEY={api_key}"], cwd=out, timeout=120)
+            _run([fly, "secrets", "set", f"ODIN_API_KEY={api_key}", f"ODIN_MODEL={model}", "ODIN_HOME=/data/.odin"], cwd=out, timeout=120)
             r = _run([fly, "deploy"], cwd=out, timeout=1800)
             toml = (out / "fly.toml").read_text(encoding="utf-8", errors="ignore") \
                 if (out / "fly.toml").exists() else ""
@@ -494,7 +549,7 @@ def automate(cli, args, provider, out, name, topic, model):
     url = getattr(args, "url", "") or ""
     if not url:
         url = provider_deploy(cli, provider, out, name, topic,
-                              repo_url or state.get("repo", ""), api_key)
+                              repo_url or state.get("repo", ""), api_key, model)
     if url:
         state["url"] = url
         health_check(cli, url, minutes=int(getattr(args, "health_minutes", 30) or 30))

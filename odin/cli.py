@@ -17,8 +17,8 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "deploy-repo-1"  # visible stamp: proves which build served a page
-HOME = Path.home() / ".odin"
+BUILD = "deploy-railway-1"  # visible stamp: proves which build served a page
+HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
 # Default everywhere (terminal chat, share link, THOR page, API, library,
@@ -394,6 +394,35 @@ def download(model, retries=3):
         part.replace(dest)
         print(f"{C['green']}Done:{C['reset']} {dest}")
         return dest
+    if expected:
+        have_part = part.stat().st_size if part.exists() else 0
+        need = max(0, expected - have_part) + 200 * 1024 * 1024
+        try:
+            free = shutil.disk_usage(dest.parent).free
+        except OSError:
+            free = need
+        if free < need:
+            if os.environ.get("ODIN_ENV") == "production":
+                # Server disk is precious: drop caches/tunnel/other partials.
+                for junk in (Path.home() / ".cache" / "pip", HOME / "bin" / "cloudflared",
+                             HOME / "bin" / "cloudflared.exe"):
+                    try:
+                        shutil.rmtree(junk, ignore_errors=True) if junk.is_dir() else junk.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                for other in (HOME / "models").glob("*.part"):
+                    if other != part:
+                        try: other.unlink()
+                        except OSError: pass
+                try: free = shutil.disk_usage(dest.parent).free
+                except OSError: pass
+            if free < need:
+                raise ModelDownloadError(
+                    f"Disk full on the server: {model['name']} needs "
+                    f"{_fmt_bytes(need)} more but only {_fmt_bytes(free)} is free at "
+                    f"{dest.parent}. Attach/resize the persistent volume (mount /data, "
+                    f"10 GB+ recommended, ODIN_HOME=/data/.odin), then redeploy - "
+                    f"the partial download resumes.")
     print(f"Downloading {model['name']} ({model['size']})...")
     urls = [model["url"]] + list(model.get("mirrors") or [])
     last_error = None
@@ -432,7 +461,7 @@ def download(model, retries=3):
         f"Progress kept ({kept}) - run Odin again and it resumes where it stopped. "
         f"Check your internet connection. Last error: {str(last_error)[:120]}")
 
-def download_or_fallback(model):
+def download_or_fallback(model, allow_fallback=True):
     """Download the chosen model; on failure fall back to the next smaller
     catalogue model (already-downloaded ones first) so AI creation never
     dies on one bad link. Returns (actual_model, path)."""
@@ -440,6 +469,13 @@ def download_or_fallback(model):
         return model, download(model)
     except ModelDownloadError as e:
         print(f"\n{C['cyan']}{e}{C['reset']}")
+        if (not allow_fallback
+                or os.environ.get("ODIN_NO_MODEL_FALLBACK") == "1"
+                or "Disk full" in str(e) or "No space left" in str(e)):
+            # Online deploy must run the AI's real model (THOR = Qwen3 4B),
+            # never silently downgrade to 0.6B; disk-full needs a bigger
+            # volume, not a smaller model eating the last space.
+            raise
     smaller = sorted((m for m in MODELS if m is not model and m.get("params_b", 99) < model.get("params_b", 99)),
                      key=lambda m: -m.get("params_b", 0))
     smaller.sort(key=lambda m: 0 if (HOME / "models" / m["file"]).exists() else 1)
@@ -12685,6 +12721,15 @@ def import_ai(path, force=False):
     src = Path(str(path)).expanduser()
     if not src.is_file():
         print(f"File not found: {src}"); return None
+    try:
+        head = src.read_bytes()[:200]
+    except OSError:
+        head = b""
+    if b"git-lfs.github.com" in head:
+        print("That ai.odin is only a Git LFS pointer, not the real AI file "
+              "(Railway/Docker builds do not fetch LFS). Rerun `odin deploy online` "
+              "with the current Odin - it ships ai.odin as chunked parts and "
+              "reassembles the real file on the server."); return None
     try:
         z = zipfile.ZipFile(src)
         manifest = json.loads(z.read("manifest.json").decode("utf-8", "ignore"))
