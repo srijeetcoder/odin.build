@@ -893,11 +893,10 @@ def logo():
     print()
     for l in left:
         print(l)
-    if os.getenv("WT_SESSION") or os.getenv("TERM_PROGRAM") in {"WezTerm", "ghostty"}:
-        if sys.stdout.isatty():
-            for pad in (40, 30, 20, 12, 6, 2):
-                sys.stdout.write("\033[1A" + " " * pad + SPEAR_SIXEL + "\n"); sys.stdout.flush(); time.sleep(0.09)
-                sys.stdout.write("\033[1A\033[2K"); sys.stdout.flush()
+    if (os.getenv("WT_SESSION") or os.getenv("TERM_PROGRAM") in {"WezTerm", "ghostty"}) and sys.stdout.isatty():
+        for pad in (40, 30, 20, 12, 6, 2):
+            sys.stdout.write("\033[1A" + " " * pad + SPEAR_SIXEL + "\n"); sys.stdout.flush(); time.sleep(0.09)
+            sys.stdout.write("\033[1A\033[2K"); sys.stdout.flush()
         sys.stdout.write("\033[1A  " + SPEAR_SIXEL + "\n"); sys.stdout.flush()
     print(f"  \033[38;5;220mmake your own AI{C['reset']}")
     # fallback for old terminals: ODIN only, nothing else
