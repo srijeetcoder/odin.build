@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "share-key-2"  # visible stamp: proves which build served a page
+BUILD = "share-key-3"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -5024,7 +5024,7 @@ def _ensure_cloudflared():
     ui_ok(f"Tunnel tool saved to {dest} - next time the public link is instant.")
     return str(dest), ""
 
-def _verify_public_url(url, timeout=75):
+def _verify_public_url(url, timeout=75, token=""):
     """Wait until the public hostname really resolves in DNS and the
     tunnel answers Odin's /health over HTTPS. A trycloudflare name is
     printed before its DNS record is live; showing it immediately gives
@@ -5043,16 +5043,28 @@ def _verify_public_url(url, timeout=75):
             req = urllib.request.Request(url.rstrip("/") + "/health",
                                          headers={"User-Agent": "Odin"})
             with urllib.request.urlopen(req, timeout=8) as resp:
-                body = resp.read(2000).decode("utf-8", "ignore")
-                if resp.status == 200 and '"ok": true' in body.replace(" ", " ").lower().replace('"ok":true', '"ok": true'):
+                body = resp.read(4000).decode("utf-8", "ignore")
+                health = json.loads(body)
+                if resp.status != 200 or not health.get("ok"):
+                    reason = f"tunnel answered HTTP {resp.status} but not Odin's health check"
+                elif health.get("build") != BUILD:
+                    reason = f"old Odin server answered (build {health.get('build') or 'unknown'}, need {BUILD})"
+                elif token:
+                    page_req = urllib.request.Request(url.rstrip("/") + "/k/" + token,
+                                                      headers={"User-Agent": "Odin"})
+                    with urllib.request.urlopen(page_req, timeout=8) as page_resp:
+                        page = page_resp.read(20000).decode("utf-8", "ignore")
+                    if page_resp.status == 200 and BUILD in page and "Not found" not in page:
+                        return True, ""
+                    reason = "public /k share page did not verify"
+                else:
                     return True, ""
-                reason = f"tunnel answered HTTP {resp.status} but not Odin's health check"
         except Exception as e:
             reason = f"tunnel not answering yet ({e})"
         time.sleep(2)
     return False, reason
 
-def _start_tunnel(port, attempts=3):
+def _start_tunnel(port, attempts=3, token=""):
     """Public link with zero manual setup: cloudflared from PATH or
     ~/.odin/bin (auto-downloaded once), ngrok fallback if installed.
     The link is verified (DNS + HTTPS /health) BEFORE it is shown, the
@@ -5109,7 +5121,7 @@ def _start_tunnel(port, attempts=3):
             url = found.get("url")
             if url and proc.poll() is None:
                 ui_info("Public link created - checking it really opens before showing it...")
-                ok, why = _verify_public_url(url)
+                ok, why = _verify_public_url(url, token=token)
                 if ok and proc.poll() is None:
                     return url, proc
                 errors.append(f"{tool} link {url} never became reachable: {why}")
@@ -5167,6 +5179,34 @@ def choose_ai_topic(purpose="share"):
         if found:
             return found
         ui_warn(f"Enter a number 1-{len(topics)}, the AI name, or exit.")
+
+
+def _probe_port(port):
+    """What already answers on a port: (occupied, build-or-empty)."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.7):
+            pass
+    except OSError:
+        return False, ""
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/health", headers={"User-Agent": "Odin"})
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            return True, str(json.loads(resp.read(4000).decode("utf-8", "ignore")).get("build") or "")
+    except Exception:
+        return True, ""
+
+def _verify_local_share(port, token):
+    """This process, not an old server, must answer health + /k page."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as resp:
+            health = json.loads(resp.read(4000).decode("utf-8", "ignore"))
+        if not health.get("ok") or health.get("build") != BUILD:
+            return False, f"health build {health.get('build') or 'unknown'}"
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/k/{token}", timeout=3) as resp:
+            page = resp.read(30000).decode("utf-8", "ignore")
+            return (resp.status == 200 and BUILD in page and "Not found" not in page), "share page"
+    except Exception as e:
+        return False, str(e)
 
 def cmd_share(args):
     cfg = load_config()
@@ -5267,13 +5307,36 @@ def cmd_share(args):
             _log_qna("share", self.client_address[0], session, name, topic, q, answer)
             self._send(200, json.dumps({"answer": answer, "ai": name, "topic": topic}))
         def log_message(self, *a): pass
-    try:
-        server = ThreadingHTTPServer(("0.0.0.0", port), H)
-    except OSError as e:
-        ui_warn(f"Could not start sharing on port {port}: {e}")
-        ui_note(f"Another Odin may already be sharing. Try: odin share --port {port + 1}")
+    # Windows lets a second server bind a busy port (SO_REUSEADDR), then
+    # requests can land on the OLD Odin process: its /k route 404s and
+    # its key check says "missing private key". Probe first, pick a
+    # genuinely free port, forbid reuse, and verify OUR build answers
+    # /health and the /k page before printing any link.
+    class _ShareServer(ThreadingHTTPServer):
+        allow_reuse_address = False
+        daemon_threads = True
+    server = None; first_port = port
+    for candidate in range(first_port, first_port + 20):
+        occupied, old_build = _probe_port(candidate)
+        if occupied:
+            ui_warn(f"Port {candidate} is already used by another server"
+                    + (f" (old Odin build {old_build})" if old_build and old_build != BUILD else "")
+                    + " - using the next free port instead. Stop the old share window to free it.")
+            continue
+        try:
+            server = _ShareServer(("0.0.0.0", candidate), H)
+        except OSError:
+            continue
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        ok, why = _verify_local_share(candidate, token)
+        if ok:
+            port = candidate; break
+        ui_warn(f"Port {candidate} answered as another server ({why}) - trying the next port.")
+        server.shutdown(); server.server_close(); server = None
+    if server is None:
+        ui_warn(f"Could not find a free verified port from {first_port} to {first_port + 19}.")
+        ui_note("Close old Odin share windows (Ctrl+C), then run odin share again.")
         return
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     lan = f"http://{_lan_ip()}:{port}/k/{token}"
     ui_heading(f"Share {name} - try-link for phone / PC browser")
     ui_info(f"Friends will talk to: {name} | Model: {model_name} | Topic: {topic}")
@@ -5286,7 +5349,7 @@ def cmd_share(args):
     tunnel = {"proc": None, "stop": False}
     if getattr(args, "public", False):
         ui_info("Making a public link for friends outside your Wi-Fi...")
-        url, proc_or_why = _start_tunnel(port)
+        url, proc_or_why = _start_tunnel(port, token=token)
         if url:
             tunnel["proc"] = proc_or_why
             public = f"{url}/k/{token}"
@@ -5303,7 +5366,7 @@ def cmd_share(args):
                     if tunnel["stop"] or proc is None or proc.poll() is None:
                         continue
                     ui_warn("Public tunnel dropped - making a fresh public link...")
-                    new_url, new_proc = _start_tunnel(port)
+                    new_url, new_proc = _start_tunnel(port, token=token)
                     if tunnel["stop"]:
                         if new_url:
                             try: new_proc.terminate()
