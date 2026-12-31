@@ -123,8 +123,14 @@ recent/external facts ("latest news about...", "today's gold price",
 "search the web for...") or paste a public URL, and Odin searches
 (DuckDuckGo/Brave + Wikipedia, no API key), scrapes the top public
 pages, and answers with numbered citations and a Sources list.
-Unknown factual questions also fall back to a web search before giving
-up. Safety: only public http/https pages - localhost, LAN/private IPs
+If Odin does not know an answer - the local model refuses, hedges,
+answers generically, or barely covers the question (a general
+confidence check, not per-question patches) - it automatically
+searches the web, scrapes public pages and answers with citations
+before refusing. Sources that do not actually cover the question are
+rejected, so unknown or fictional topics get an honest "I searched
+and found no reliable source" instead of irrelevant cited text.
+Creative and personal requests are never sent to a search engine. Safety: only public http/https pages - localhost, LAN/private IPs
 and credentials-in-URL are refused (so a share-link visitor cannot make
 your PC scrape your home network), page size/time/redirects are
 capped, robots.txt disallow is respected, and results are cached.

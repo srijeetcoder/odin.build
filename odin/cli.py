@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "0.2.0"
-BUILD = "web-search-1"  # visible stamp: proves which build served a page
+BUILD = "web-search-2"  # visible stamp: proves which build served a page
 HOME = Path.home() / ".odin"
 def account_email():
     f = HOME / "account.json"
@@ -1311,39 +1311,103 @@ def web_search(query, limit=5):
 
 def _clean_search_query(q):
     query = re.sub(r"(?i)\b(search( the)? (web|internet|online)( for)?|web search|internet (pe|par|mein|me) (dekho|search karo|dhoondho)|online (dekho|check karo|search karo)|google (karo|par dekho)|source(s)? ke saath|with sources?|cite sources?)\b", " ", str(q or ""))
+    # Hinglish question filler carries no search meaning; keeping the
+    # entity/topic words makes results far more relevant, generally.
+    query = re.sub(r"(?i)\b(mujhe|muje|batao|bata|samjhao|samjha do|kya|kaun|kab|kahan|kaise|kyun|kyu|kitna|kitne|hai|hain|tha|thi|the|hota|hoti|matlab|please|pls|zara|thoda|ke baare me|ke bare me|about)\b", " ", query)
+    _hinglish_search_words = {
+        "bharat": "India", "pehle": "first", "pehla": "first", "dusra": "second",
+        "uparashtrapati": "Vice President", "rashtrapati": "President",
+        "pradhanmantri": "Prime Minister", "rajdhani": "capital", "rajya": "state",
+        "sarkar": "government", "chunav": "election", "samvidhan": "constitution",
+        "yuddh": "war", "ladai": "battle", "raja": "king", "rani": "queen",
+        "samrat": "emperor", "khoj": "discovery", "aavishkar": "invention",
+        "janm": "born", "mrityu": "died", "shuru": "started", "kab": "when",
+        "kahan": "where", "kaun": "who", "janta": "population", "aabadi": "population",
+        "kshetrafal": "area", "bhasha": "language", "dharm": "religion",
+        "tyohar": "festival", "khel": "sport", "khiladi": "player",
+        "lekhak": "author", "kavi": "poet", "vaigyanik": "scientist",
+        "antariksh": "space", "chand": "moon", "suraj": "sun", "dharti": "earth",
+        "samundar": "ocean", "nadi": "river", "pahad": "mountain",
+        "daam": "price", "kimat": "price", "khabar": "news", "mausam": "weather",
+        "bane": "", "bana": "", "bani": "", "hue": "", "hua": "",
+    }
+    query = " ".join(_hinglish_search_words.get(w.lower(), w) for w in query.split())
     return re.sub(r"\s+", " ", query).strip(" ?!.") or str(q or "").strip()
+
+_QUERY_STOP = {"what","is","the","a","an","of","to","in","on","for","and","or","how","why","when",
+               "where","which","who","whom","whose","please","tell","me","about","with","from",
+               "does","do","did","was","were","are","be","been","it","its","this","that","there",
+               "kya","hai","hain","kaise","kyun","kyu","batao","samjhao","kaun","kab","kahan",
+               "kitna","kitne","mujhe","mera","meri","tum","aap","matlab","hota","hoti","tha","thi",
+               "search","web","internet","online","latest","recent","current","today","news","explain"}
+def _meaningful_terms(text):
+    return [w for w in re.findall(r"[a-z0-9]+", str(text or "").lower())
+            if w not in _QUERY_STOP and len(w) > 2]
+def _term_present(term, words):
+    # light stemming: shared 5+ char prefix counts (prize/prizes, empire/empires)
+    return any(w == term or (len(term) >= 5 and len(w) >= 5 and w[:5] == term[:5]) for w in words)
+def _term_coverage(terms, text):
+    if not terms:
+        return 0.0
+    words = set(re.findall(r"[a-z0-9]+", str(text or "").lower()))
+    return sum(1 for t in set(terms) if _term_present(t, words)) / len(set(terms))
+def _distinctive_terms(question, terms):
+    """Rare/specific terms a relevant source must mention: long words,
+    numbers/years, and capitalised names inside the question."""
+    out = {t for t in terms if len(t) >= 8 or any(c.isdigit() for c in t)}
+    for i, w in enumerate(re.findall(r"[A-Za-z][A-Za-z0-9'-]*", str(question or ""))):
+        if i and w[:1].isupper() and w.lower() in terms:
+            out.add(w.lower())
+    return out
 
 def _web_answer(question, hinglish=False):
     """Search + scrape top public pages, answer with citations.
-    Returns '' when offline/blocked so callers fall back locally."""
+    Relevance-gated: sources that do not actually cover the question's
+    distinctive terms are rejected, so an unknown/fictional topic gets an
+    honest local fallback instead of irrelevant cited garbage.
+    Returns '' when offline/blocked/irrelevant."""
     query = _clean_search_query(question)
-    results = web_search(query, limit=5)
-    if not results:
-        return ""
-    sources, facts = [], []
-    for title, url, snippet in results[:4]:
-        page = scrape_page(url) if len(sources) < 3 else None
-        sentences = _relevant_sentences(page["blocks"], query, limit=2) if page else []
-        if not sentences and snippet:
-            sentences = _relevant_sentences([snippet], query, limit=1)
-            if not sentences and snippet and not re.search(r"<[a-z/]|xmlns|class=|src=|viewBox", snippet):
-                sentences = [snippet[:300]]
-        if not sentences:
+    terms = _meaningful_terms(query)
+    distinctive = _distinctive_terms(question, terms)
+    attempts = [query]
+    simple = " ".join(dict.fromkeys(terms))
+    if simple and simple.lower() != query.lower():
+        attempts.append(simple)
+    for attempt in attempts:
+        results = web_search(attempt, limit=5)
+        if not results:
             continue
-        sources.append((title, url))
-        n = len(sources)
-        for sent in sentences[:2]:
-            if sent.lower()[:80] not in {f.lower()[:80] for f in facts}:
-                facts.append(f"{sent} [{n}]")
-        if len(facts) >= 4:
-            break
-    if not facts or not sources:
-        return ""
-    intro = ("Internet par search karke jo mila, sources ke saath:\n" if hinglish
-             else "Here is what I found on the web, with sources:\n")
-    src_label = "Sources:" if not hinglish else "Sources (yahi pages padhe hain):"
-    src_lines = "\n".join(f"[{i}] {title} - {url}" for i, (title, url) in enumerate(sources, 1))
-    return intro + "\n".join(f"- {f}" for f in facts[:4]) + f"\n\n{src_label}\n{src_lines}"
+        sources, facts = [], []
+        for title, url, snippet in results[:5]:
+            page = scrape_page(url) if len(sources) < 3 else None
+            sentences = _relevant_sentences(page["blocks"], attempt, limit=2) if page else []
+            if not sentences and snippet:
+                sentences = _relevant_sentences([snippet], attempt, limit=1)
+            if not sentences:
+                continue
+            haystack = title + " " + snippet + " " + " ".join(sentences)
+            coverage = _term_coverage(terms, haystack)
+            words = set(re.findall(r"[a-z0-9]+", haystack.lower()))
+            # A relevant source covers a good share of the question, and
+            # must mention its distinctive entity when there is one.
+            if distinctive and not any(_term_present(t, words) for t in distinctive):
+                continue
+            if terms and coverage < 0.34:
+                continue
+            sources.append((title, url))
+            n = len(sources)
+            for sent in sentences[:2]:
+                if sent.lower()[:80] not in {f.lower()[:80] for f in facts}:
+                    facts.append(f"{sent} [{n}]")
+            if len(facts) >= 4:
+                break
+        if facts and sources:
+            intro = ("Internet par search karke jo mila, sources ke saath:\n" if hinglish
+                     else "Here is what I found on the web, with sources:\n")
+            src_label = "Sources:" if not hinglish else "Sources (yahi pages padhe hain):"
+            src_lines = "\n".join(f"[{i}] {title} - {url}" for i, (title, url) in enumerate(sources, 1))
+            return intro + "\n".join(f"- {f}" for f in facts[:4]) + f"\n\n{src_label}\n{src_lines}"
+    return ""
 
 def _scrape_answer(question, hinglish=False):
     m = re.search(r"https?://[^\s)>\]]+", str(question or ""))
@@ -1374,6 +1438,83 @@ def _wants_web(q):
         r"\b(search|google|internet|web search|scrape|browse|latest|recent|today|current (news|price|rate|affairs|score)|"
         r"news|price|rate|weather|score|live|aaj|abhi|taaza|khabar|daam|mausam|"
         r"202[5-9]|203\d)\b", q))
+
+# --- Confidence detection: unknown/weak answers search the web first -----
+# General rule for every AI and surface (chat, share, API, library, voice,
+# MCP - all flow through ask()): if the local answer is a refusal, hedged,
+# generic, or barely covers the question, Odin automatically searches the
+# web, scrapes public pages and answers with citations before refusing.
+# Creative/personal tasks are never sent to a search engine.
+_REFUSAL_RE = re.compile(
+    r"(?i)\b(i (do not|don't|dont|cannot|can't|cant) know|i have no (information|knowledge|idea)|"
+    r"no information (about|on)|not in my (\w+ )?knowledge|outside my (built-in )?knowledge|"
+    r"i am unable to (answer|find)|mujhe (nahi|nhi) pata|pata nahi|jaankari nahi|"
+    r"mere paas (is|iski) jaankari nahi|main nahi jaanta|nahi jaanta hu)\b")
+_UNCERTAIN_RE = re.compile(
+    r"(?i)\b(i am not sure|i'm not sure|not certain|uncertain|might be|maybe|possibly|"
+    r"perhaps|probably|i think it|shayad|ho sakta hai|lagbhag pakka nahi)\b")
+_GENERIC_RE = re.compile(
+    r"(?i)\b(it depends|various factors|many factors|in general it|generally speaking|"
+    r"different people|har kisi ke liye alag)\b")
+def _is_factual_question(q):
+    ql = str(q or "").lower()
+    if re.search(r"\b(poem|kahani|story|essay|letter|email|application|routine|timetable|schedule|"
+                 r"plan banao|plan bana|likho|write a|song|joke|shayari)\b", ql):
+        return False
+    if re.search(r"\b(my|mera|meri|mujhe|i am|i feel|should i|kya karu|kya karun)\b", ql) and \
+       re.search(r"\b(feel|nervous|dar|tension|sad|khush|pasand|love|hate|career|job|exam)\b", ql):
+        return False
+    return bool(re.search(
+        r"\b(what|who|when|where|which|why|how many|how much|how does|how do|how is|define|"
+        r"explain|meaning|capital|invented|discovered|founded|born|died|population|price|rate|"
+        r"kya hai|kya hota|kaun|kab|kahan|kitna|kitne|kyun|kaise kaam|matlab|samjhao|batao|"
+        r"rajdhani|khoj|aavishkar)\b", ql)
+        or re.search(r"\b(19|20)\d{2}\b", ql)
+        or len(_meaningful_terms(ql)) >= 3)
+def _answer_confidence(text, q):
+    """0..1 general confidence that a local answer actually answers q."""
+    t = re.sub(r"\033\[[0-9;]*m", "", str(text or "")).strip()
+    if not t:
+        return 0.0
+    if _REFUSAL_RE.search(t):
+        return 0.0
+    score = 0.85
+    if _UNCERTAIN_RE.search(t):
+        score -= 0.45
+    if _GENERIC_RE.search(t) and len(t) < 320:
+        score -= 0.35
+    terms = _meaningful_terms(q)
+    if terms and _is_factual_question(q):
+        coverage = _term_coverage(terms, t)
+        # A short specific answer (a name/date/number) can be right with
+        # low word overlap; a long answer that never touches the
+        # question's terms is off-topic.
+        specific = bool(re.search(r"\d|\b[A-Z][a-z]+\b", t)) and len(t) <= 80 and len(t.split()) <= 12
+        if coverage < 0.2 and not specific:
+            score -= 0.5
+        elif coverage < 0.34 and len(t) > 240:
+            score -= 0.3
+    if len(t) < 35 and _is_factual_question(q) and not re.search(r"\d|\b[A-Z][a-z]+\b", t):  # short specific answers are exempt
+        score -= 0.35
+    words = re.findall(r"[a-z]+", t.lower())
+    if len(words) >= 24 and len(set(words)) / len(words) < 0.42:
+        score -= 0.3  # repetitive filler, a small-model failure mode
+    return max(0.0, min(1.0, score))
+def _searchable(question, q):
+    terms = _meaningful_terms(q)
+    if not terms:
+        return False
+    if len(terms) == 1 and len(terms[0]) < 5:
+        return False
+    # gibberish guard: at least one term must look like a real word
+    return any(re.search(r"[aeiou]", t) and not re.search(r"(.)\1\1", t) for t in terms)
+def _try_web_fallback(question, q, web):
+    """Automatic web search for unknown/weak answers. '' = stay local."""
+    if not _web_enabled(web) or not _searchable(question, q):
+        return ""
+    if not (_is_factual_question(q) or _wants_web(q) or _distinctive_terms(question, _meaningful_terms(q))):
+        return ""
+    return _web_answer(question, hinglish=_looks_hinglish(q))
 
 def _ai_models_answer(q):
     """Honest deterministic answers about Claude/ChatGPT/Gemini - the small
@@ -2720,7 +2861,7 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
                 "No API key is needed for me to answer; my knowledge comes from my local model and the documents trained into me.")
     if any(p in q for p in ("what can you do", "help me", "your features")):
         return f"I can answer questions about {topic}, explain concepts with examples, search the web and scrape public pages with cited sources for recent facts, and still work offline when there is no internet. Add documents with: odin rag add <file>, or connect me to your app with: odin serve."
-    if fast and (topic, q) in _ASK_CACHE:
+    if fast and (topic, q) in _ASK_CACHE and _answer_confidence(_ASK_CACHE[(topic, q)], q) >= 0.55:
         return _ASK_CACHE[(topic, q)]
     m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:%|percent)\s+of\s+([0-9]+(?:\.[0-9]+)?)", q)
     if m:
@@ -2797,6 +2938,20 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
         context = "\n\n".join(h['text'][:600] for h in hits)[:1200]
     else:
         context = "\n\n".join(h['text'] for h in hits)
+    _matches = [(len(k.strip()), a) for keys, a in GENERAL_KNOWLEDGE for k in keys
+                if re.search(r"(?<![a-z0-9])" + re.escape(k.strip()) + r"(?![a-z0-9])", q)]
+    general = max(_matches, key=lambda x: x[0])[1] if _matches else ""
+    # Confidence gate before the model: a specific factual question that
+    # local knowledge/documents do not cover is searched on the web first,
+    # so the small model never has to guess. General concepts still go to
+    # the local model, whose answer is confidence-checked below.
+    _terms = _meaningful_terms(q)
+    _local_cov = max(_term_coverage(_terms, context), _term_coverage(_terms, general))
+    _specific = bool(_distinctive_terms(question, _terms)) or bool(re.search(r"\b(19|20)\d{2}\b", q))
+    if _specific and _is_factual_question(q) and _local_cov < 0.5:
+        _web = _try_web_fallback(question, q, web)
+        if _web:
+            return _web
     cfg = load_config()
     model_path = cfg.get("model_path")
     llama = find_llama()
@@ -2809,9 +2964,16 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
                 raw = _fast_llama(prompt, model_path)
                 text = _fix_explain_start(_api_clean(_clean_answer(raw)), q) if raw else ""
                 ok, reason = _validate_answer(text, q)
-                if ok:
+                if ok and _answer_confidence(text, q) >= 0.55:
                     _ASK_CACHE[(topic, q)] = text
                     return text
+                if ok:  # weak/unknown local answer: search before refusing
+                    _web = _try_web_fallback(question, q, web)
+                    if _web:
+                        return _web
+                    if not _REFUSAL_RE.search(text):
+                        return text
+                    break
             # fall through to one-shot llama below with fast flags
         prompt = _core_prompt(topic, question, context, history, voice=voice, brief=brief)
         _ctx = "1536" if fast else "4096"
@@ -2830,9 +2992,17 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
                     text = _clean_answer(out.stdout)
                     text = _fix_explain_start(_api_clean(text), q)
                     ok, _reason = _validate_answer(text, q)
-                    if ok:
+                    if ok and _answer_confidence(text, q) >= 0.55:
                         if fast: _ASK_CACHE[(topic, q)] = text
                         return text
+                    if ok:  # weak/unknown: automatic web search, then decide
+                        _web = _try_web_fallback(question, q, web)
+                        if _web:
+                            return _web
+                        if not _REFUSAL_RE.search(text):
+                            return text
+                        _reason = "said it does not know"
+                        break
                     if out.stderr and extra == []:
                         print(f"\033[38;5;214mLocal model note: {out.stderr.strip()[-300:]}\033[0m")
                 except Exception:
@@ -2841,25 +3011,28 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None, web
                 break
     rag = _rag_answer(topic, question, hits) if hits else ""
     # Prefer a clean built-in definition for classic basics when RAG is thin or off-topic.
-    _matches = [(len(k.strip()), a) for keys, a in GENERAL_KNOWLEDGE for k in keys
-                if re.search(r"(?<![a-z0-9])" + re.escape(k.strip()) + r"(?![a-z0-9])", q)]
-    general = max(_matches, key=lambda x: x[0])[1] if _matches else ""
-    if general and (not rag or len(rag) < 120):
-        return general
-    if rag:
-        return rag
-    if general:
-        return general
-    if _web_enabled(web) and len(q.split()) >= 3 and re.search(r"[aeiou]", q):
-        _web = _web_answer(question, hinglish=_looks_hinglish(q))
-        if _web:
-            return _web
+    _local = general if (general and (not rag or len(rag) < 120)) else (rag or general)
+    if _local and _answer_confidence(_local, q) >= 0.55:
+        return _local
+    # Unknown or weak local answer: automatically search the web, scrape
+    # public pages and cite sources before ever refusing.
+    _web = _try_web_fallback(question, q, web)
+    if _web:
+        return _web
+    if _local and not _REFUSAL_RE.search(_local):
+        return _local
+    _tried = " I also searched the web and could not find a reliable source for it." if _web_enabled(web) and _searchable(question, q) else ""
+    if _looks_hinglish(q):
+        _tried_hi = " Maine internet par search bhi kiya, lekin ispar bharosemand source nahi mila." if _tried else ""
+        return ("Ye mujhe abhi nahi pata - ye meri built-in jaankari se bahar hai." + _tried_hi +
+                " Koi science, maths, history ya general-knowledge ka sawal poochho, jaise 'gravity kya hai?' "
+                "Ya mujhe documents sikhao: odin rag add <file>.")
     if topic in {"general", "default", ""}:
-        return ("I do not know that yet - it is outside my built-in knowledge. "
+        return ("I do not know that yet - it is outside my built-in knowledge." + _tried + " "
                 "Try a science, maths, history or general-knowledge question, for example: 'What is gravity?' "
                 "You can also teach me by adding documents: odin rag add <file>. "
                 "Once my local model is downloaded I can use its general knowledge too.")
-    return (f"I do not know that yet - it is not in my {topic} knowledge. "
+    return (f"I do not know that yet - it is not in my {topic} knowledge." + _tried + " "
             f"Try asking me about {topic} itself, for example: 'What is {topic.replace('-', ' ')}?' "
             "You can also teach me by adding documents: odin rag add <file>. "
             "Once my local model is downloaded I can use its general knowledge too.")
@@ -4053,6 +4226,14 @@ def _api_clean(text):
     """
     text = re.sub(r"\033\[[0-9;]*m", "", str(text or ""))
     text = text.replace("> EOF by user", "")
+    # Citations are part of the answer: protect the Sources block from the
+    # sentence-level cleaning below (URLs contain dots that look like
+    # sentence breaks) and re-attach it verbatim at the end.
+    _src_m = re.search(r"(?im)^[ \t]*sources(?:\s*\([^)]*\))?\s*:\s*$", text)
+    _sources_block = ""
+    if _src_m:
+        _sources_block = text[_src_m.start():].strip()
+        text = text[:_src_m.start()].strip()
     # Internal training/RAG labels must never reach the user.
     text = re.sub(r"(?im)^\s*\[(auto-training|training|rag|document|chunk)[^\]]*\]\s*", "", text)
     text = re.sub(r"(?m)^\s*\*\*\s*", "", text)
@@ -4130,7 +4311,7 @@ def _api_clean(text):
             break
         text = stripped
     if has_code:
-        return _finish_sentence(text.strip())
+        return _finish_sentence(text.strip()) + (("\n\n" + _sources_block) if _sources_block else "")
     # Drop instruction-echo / reasoning sentences and repeated sentences.
     out_paras = []
     seen = []
@@ -4165,7 +4346,7 @@ def _api_clean(text):
         if stripped == text:
             break
         text = stripped
-    return _finish_sentence(text)
+    return _finish_sentence(text) + (("\n\n" + _sources_block) if _sources_block else "")
 
 def _api_keys_file(): return HOME / "api_keys.json"
 def _load_api_keys():
