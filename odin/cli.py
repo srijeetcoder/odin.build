@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "polish-2"  # visible stamp: proves which build served a page
+BUILD = "polish-3"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -1274,7 +1274,7 @@ GENERAL_KNOWLEDGE = [
     (("blockchain", "cryptocurrency", "bitcoin"), "A blockchain is a shared, append-only record kept by many computers, where each block of transactions is linked to the previous one, making tampering very hard. Bitcoin is a cryptocurrency that uses a blockchain instead of a central bank."),
     (("photosynthesis equation",), "Photosynthesis equation: 6CO2 + 6H2O + sunlight -> C6H12O6 (glucose) + 6O2. Plants store light energy in glucose and release oxygen as a by-product."),
     (("gandhi",), "Mahatma Gandhi (1869-1948) led India's freedom movement through non-violent civil disobedience - satyagraha. His Salt March of 1930 and Quit India movement of 1942 pressured British rule, and India became independent in 1947. He is called the Father of the Nation in India."),
-    (("india get independence", "india became independent", "india independence", "independence day of india"), "India became independent from British rule on 15 August 1947, celebrated every year as Independence Day. Jawaharlal Nehru became the first Prime Minister."),
+    (("india get independence", "india gain independence", "india got independence", "india became independent", "india independence", "independence day of india", "year did india"), "India became independent from British rule on 15 August 1947, celebrated every year as Independence Day. Jawaharlal Nehru became the first Prime Minister."),
     (("capital of canada",), "The capital of Canada is Ottawa (not Toronto - a common mix-up)."),
     (("capital of brazil",), "The capital of Brazil is Brasilia (not Rio de Janeiro, which was the capital until 1960)."),
     (("capital of italy",), "The capital of Italy is Rome."),
@@ -1284,6 +1284,11 @@ GENERAL_KNOWLEDGE = [
     (("capital of nepal",), "The capital of Nepal is Kathmandu."),
     (("capital of sri lanka",), "Sri Lanka has two capitals: Sri Jayawardenepura Kotte (legislative) and Colombo (executive/judicial, and the largest city)."),
     (("hamlet", "macbeth", "othello"), "Hamlet, Macbeth and Othello are tragedies by William Shakespeare, the English playwright also known for Romeo and Juliet. Hamlet is famous for the line 'To be, or not to be'."),
+    (("planets in order", "order of the planets", "planets from the sun", "eight planets", "how many planets"), "There are eight planets, in order from the Sun: Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus and Neptune. Remember: My Very Excellent Mother Just Served Us Noodles."),
+    (("colour is the sky", "color is the sky", "colour of the sky", "color of the sky", "why is the sky blue"), "Blue. The sky looks blue because air molecules scatter short blue wavelengths of sunlight far more than other colours - Rayleigh scattering. At sunset the light travels through more air, blue is scattered away, and reds and oranges remain."),
+    (("thank you in french", "thank you to french"), "'Thank you' in French is 'merci' (pronounced mair-SEE). 'Thank you very much' is 'merci beaucoup'."),
+    (("thank you in spanish", "thank you to spanish"), "'Thank you' in Spanish is 'gracias' (pronounced GRAH-see-ahs)."),
+    (("thank you in hindi", "thank you to hindi"), "'Thank you' in Hindi is 'dhanyavaad' (formal) - in everyday speech people also say 'shukriya'."),
     (("largest ocean", "biggest ocean"), "The Pacific Ocean is the largest ocean on Earth, covering about a third of the planet's surface - bigger than all land area combined."),
     (("longest river",), "The Nile in Africa is generally considered the longest river in the world at about 6,650 km, slightly ahead of the Amazon, which carries far more water."),
     (("how many continents", "continents are there", "seven continents"), "There are seven continents: Asia, Africa, North America, South America, Antarctica, Europe and Australia (Oceania). Asia is the largest by both area and population."),

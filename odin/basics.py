@@ -54,7 +54,7 @@ _FACT_PATTERNS = [
      lambda m: (m.group(1), m.group(2), m.group(3))),
     # "the library closes at 9 PM" style stated facts are handled by note QA
 ]
-_NAME_RE = re.compile(r"\bmy name is\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)", re.I)
+_NAME_RE = re.compile(r"\bmy name is\s+([A-Z][a-z]+(?:\s+(?!and\b|the\b|is\b)[A-Z][a-z]+)?)", re.I)
 _REMEMBER_RE = re.compile(r"^\s*remember[:\s]+(.+)$", re.I)
 
 
@@ -94,7 +94,12 @@ def _memory_answer(question, history):
     q = str(question or "")
     ql = q.lower()
     facts, name = conversation_facts(history)
-    if name and re.search(r"\b(my name|mera naam|what.*call me)\b", ql):
+    # Facts stated in this very message count too: "My name is Aarav and
+    # my favourite subject is chemistry. What is my favourite subject?"
+    own_facts, own_name = conversation_facts([{"question": q, "answer": ""}])
+    facts = {**facts, **own_facts}
+    name = name or own_name
+    if name and re.search(r"\b(what(?:'s| is) my name|mera naam kya|what.*call me)\b", ql):
         return f"Your name is {name}."
     # "What colour is Alex's car?" / "Alex ke car ka rang kya hai?"
     m = re.search(r"\b([A-Z][a-z]+)'s\s+(\w+)", q) or \
@@ -187,6 +192,15 @@ def _json_request(question):
 
 
 def _json_answer(question):
+    q0 = str(question or "")
+    embedded = re.search(r"\{.*\}", q0, re.S)
+    if embedded and "json" in q0.lower():
+        try:
+            data = json.loads(embedded.group(0))
+            if isinstance(data, dict) and data:
+                return json.dumps(data)
+        except Exception:
+            pass
     keys = _json_request(question)
     if not keys:
         return None
@@ -229,21 +243,49 @@ _CODE_OPS = [
 ]
 
 
+_CODE_DEFAULTS = [
+    (r"\bsquare\b", "square", ["x"], "return x * x"),
+    (r"\bcube\b", "cube", ["x"], "return x ** 3"),
+    (r"\bdouble\b", "double", ["x"], "return x * 2"),
+    (r"\btriple\b", "triple", ["x"], "return x * 3"),
+    (r"\bhalve\b|\bhalf of\b", "half", ["x"], "return x / 2"),
+    (r"\bpalindrom", "is_palindrome", ["s"], "return s == s[::-1]"),
+    (r"\breverse\b.*\b(string|text|word|list)\b", "reverse", ["s"], "return s[::-1]"),
+    (r"\beven\b", "is_even", ["n"], "return n % 2 == 0"),
+    (r"\bodd\b", "is_odd", ["n"], "return n % 2 != 0"),
+    (r"\bfactorial\b", "factorial", ["n"],
+     "return 1 if n <= 1 else n * factorial(n - 1)"),
+    (r"\b(sum|add|addition|plus)\b", "add", ["a", "b"], "return a + b"),
+    (r"\b(subtract|difference|minus)\b", "subtract", ["a", "b"], "return a - b"),
+    (r"\b(multiply|product|times)\b", "multiply", ["a", "b"], "return a * b"),
+    (r"\b(divide|division|quotient)\b", "divide", ["a", "b"], "return a / b"),
+    (r"\b(maximum|largest|biggest)\b", "maximum", ["a", "b"], "return max(a, b)"),
+    (r"\b(minimum|smallest)\b", "minimum", ["a", "b"], "return min(a, b)"),
+]
+
+
 def _code_answer(question):
     q = str(question or "")
+    if not re.search(r"\b(function|code only)\b", q, re.I):
+        return None
     m = re.search(r"(?:python\s+)?function\s+(\w+)\s*\(([^)]*)\)", q, re.I)
-    if not m or not re.search(r"\b(code only|python|function)\b", q, re.I):
+    if m:
+        name = m.group(1)
+        params = [p.strip().split("=")[0].strip() for p in m.group(2).split(",")
+                  if p.strip()]
+        if not params:
+            return None
+        a = params[0]
+        b = params[1] if len(params) > 1 else params[0]
+        for pattern, body in _CODE_OPS:
+            if re.search(pattern, q, re.I):
+                code = body.format(a=a, b=b, name=name)
+                return f"```python\ndef {name}({', '.join(params)}):\n    {code}\n```"
         return None
-    name = m.group(1)
-    params = [p.strip().split("=")[0].strip() for p in m.group(2).split(",")
-              if p.strip()]
-    if not params:
-        return None
-    a = params[0]
-    b = params[1] if len(params) > 1 else params[0]
-    for pattern, body in _CODE_OPS:
+    # No name/signature given ("write a function that returns the square
+    # of a number"): infer a sensible name, params and body from the op.
+    for pattern, name, params, code in _CODE_DEFAULTS:
         if re.search(pattern, q, re.I):
-            code = body.format(a=a, b=b, name=name)
             return f"```python\ndef {name}({', '.join(params)}):\n    {code}\n```"
     return None
 
@@ -368,6 +410,72 @@ def _interest_answer(question):
             f"Total amount = {_fmt_num(principal)} + {_fmt_num(si)} = {_fmt_num(principal + si)}.")
 
 
+
+_POLYGONS = {"triangle": 3, "quadrilateral": 4, "pentagon": 5, "hexagon": 6,
+             "heptagon": 7, "octagon": 8, "nonagon": 9, "decagon": 10,
+             "hendecagon": 11, "dodecagon": 12}
+
+
+def _polygon_answer(question):
+    q = str(question or "").lower()
+    for name, sides in _POLYGONS.items():
+        if re.search(rf"\b{name}\b", q) and re.search(
+                r"\b(sides|angles|interior|sum)\b", q):
+            return (f"A {name} has {sides} sides and {sides} angles. "
+                    f"The interior angles sum to ({sides} - 2) x 180 = "
+                    f"{(sides - 2) * 180} degrees.")
+    return None
+
+
+def _quantity_answer(question):
+    """Word quantities: dozen/pair/gross/score, incl. half a dozen."""
+    q = str(question or "").lower()
+    units = {"dozen": 12, "pair": 2, "gross": 144, "score": 20}
+    m = re.search(r"\b(half\s+)?(?:a\s+)?(dozen|pair|gross|score)\b", q)
+    n = re.search(r"\b(\d+(?:\.\d+)?)\s+(?:dozen|pairs?|gross|score)\b", q)
+    if n:
+        unit = re.search(r"\b(dozen|pairs?|gross|score)\b", q).group(1).rstrip("s")
+        total = float(n.group(1)) * units[unit]
+        return (f"{_fmt_num(float(n.group(1)))} {unit} = {_fmt_num(float(n.group(1)))} x "
+                f"{units[unit]} = {_fmt_num(total)}.")
+    if m and re.search(r"\b(how many|is|equals?)\b", q):
+        total = units[m.group(2)] / (2 if m.group(1) else 1)
+        label = ("half a " if m.group(1) else "one ") + m.group(2)
+        return f"{label.capitalize()} is {_fmt_num(total)}."
+    return None
+
+
+def _derivative_answer(question):
+    """Power-rule and standard derivatives, solved exactly."""
+    q = str(question or "").lower()
+    if "derivative" not in q and "differentiate" not in q and "d/dx" not in q:
+        return None
+    std = [("sin x", "cos x"), ("cos x", "-sin x"), ("tan x", "sec^2 x"),
+           ("e^x", "e^x"), ("ln x", "1/x"), ("log x", "1/(x ln 10)"),
+           ("sqrt(x)", "1/(2 sqrt(x))"), ("1/x", "-1/x^2")]
+    for fn, d in std:
+        if fn in q:
+            return f"d/dx ({fn}) = {d}."
+    m = re.search(r"(?:derivative of|differentiate|d/dx)\s*\(?\s*"
+                  r"(-?\d*(?:\.\d+)?)\s*x(?:\^\s*(-?\d+(?:\.\d+)?))?", q)
+    if not m:
+        return None
+    coef = float(m.group(1)) if m.group(1) not in ("", "-") else \
+        (-1.0 if m.group(1) == "-" else 1.0)
+    power = float(m.group(2)) if m.group(2) else 1.0
+    if power == 0:
+        return "The derivative of a constant is 0."
+    new_coef, new_power = coef * power, power - 1
+    term = _fmt_num(new_coef)
+    if new_power == 1:
+        term += "x"
+    elif new_power != 0:
+        term += f"x^{_fmt_num(new_power)}"
+    orig = f"{_fmt_num(coef)}x" + (f"^{_fmt_num(power)}" if power != 1 else "")
+    return (f"By the power rule, d/dx ({orig}) = {_fmt_num(coef)} x "
+            f"{_fmt_num(power)} x^({_fmt_num(power)} - 1) = {term}.")
+
+
 def plan(question, history=None):
     """Exact-task answer before the model, or None for open questions."""
     return (_safety_answer(question)
@@ -375,6 +483,9 @@ def plan(question, history=None):
             or _quadratic_answer(question)
             or _motion_answer(question)
             or _interest_answer(question)
+            or _derivative_answer(question)
+            or _polygon_answer(question)
+            or _quantity_answer(question)
             or _algebra_answer(question)
             or _note_answer(question)
             or _tool_answer(question)
@@ -467,13 +578,17 @@ def _code_only(answer, question):
 
 
 def _word_limit(answer, question):
+    q = str(question)
     m = re.search(r"\b(?:in|within|under|max(?:imum)? of?)\s+(\d+)\s+words?\b",
-                  str(question), re.I)
-    if not m:
+                  q, re.I)
+    n = int(m.group(1)) if m else None
+    if n is None:
+        w = re.search(r"\bin\s+(one|two|three|four|five)\s+words?\b", q, re.I)
+        n = _WORD_NUM[w.group(1).lower()] if w else None
+    if n is None:
         return answer
     words = str(answer).split()
-    return " ".join(words[:int(m.group(1))]) if len(words) > int(m.group(1)) \
-        else answer
+    return " ".join(words[:n]).rstrip(".,;:") if len(words) > n else answer
 
 
 def repair(answer, question, history=None):

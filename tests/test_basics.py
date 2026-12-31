@@ -145,3 +145,38 @@ class PolishRound2Test(unittest.TestCase):
             "Which subject did I say is my favourite?", history))
         self.assertIn("physics", basics.plan(
             "What is my favourite subject?", history))
+
+
+class Polish3Test(unittest.TestCase):
+    def test_same_message_memory(self):
+        out = basics.plan("My name is Aarav and my favourite subject is "
+                          "chemistry. What is my favourite subject?")
+        self.assertIn("chemistry", out)
+
+    def test_json_echo_embedded(self):
+        out = basics.plan('Reply with JSON only: {"city": "Kolkata", '
+                          '"country": "India"}')
+        self.assertEqual(json.loads(out),
+                         {"city": "Kolkata", "country": "India"})
+
+    def test_code_without_signature(self):
+        out = basics.plan("Write a Python function that returns the square "
+                          "of a number. Code only.")
+        self.assertIn("def square(x):", out)
+        self.assertIn("return x * x", out)
+
+    def test_derivative_power_rule(self):
+        self.assertIn("= 3x^2", basics.plan("What is the derivative of x^3?"))
+        self.assertIn("= 8x", basics.plan("Differentiate 4x^2"))
+        self.assertIn("cos x", basics.plan("Derivative of sin x"))
+
+    def test_polygon_and_quantity(self):
+        self.assertIn("6 sides", basics.plan("How many sides does a hexagon have?"))
+        self.assertIn("= 36", basics.plan("If I have 3 dozen eggs, how many eggs is that?"))
+        self.assertIn("is 6", basics.plan("How many is half a dozen?"))
+
+    def test_one_word_repair(self):
+        self.assertEqual(basics.repair("Blue.", "In one word, sky colour?"),
+                         "Blue.")
+        self.assertEqual(basics.repair("It is blue today",
+                                       "Answer in one word"), "It")
