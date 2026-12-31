@@ -1576,7 +1576,7 @@ def _now_iso():
 def _api_clean(text):
     """API/MCP/library answers: final answer only, no ANSI, no Thinking block."""
     text = re.sub(r"\033\[[0-9;]*m", "", str(text))
-    text = re.sub(r"(?m)^\s*[✦*]?\s*Thinking:?\s*\n(?:^\s*[│|][^\n]*\n?)*", "", text)
+    text = re.sub(r"(?ms)^\s*[✦*]?\s*Thinking:?\s*\n(?:^\s*[│|].*\n?)*", "", text)
     text = re.sub(r"(?s)<think>.*?</think>", "", text)
     text = re.sub(r"(?s)<think>.*$", "", text)
     text = re.sub(r"(?i)^\s*(odin|assistant|answer)\s*:\s*", "", text.strip(), count=1)
@@ -2841,7 +2841,7 @@ def cmd_share(args):
             else:
                 ui_note("Build one first with menu option 1 (Make your own AI).")
             return
-    elif topics and (getattr(args, "choose", False) or len(topics) > 1):  # always ask which AI/model to share
+    elif topics and (getattr(args, "choose", False) or (len(topics) > 1 and sys.stdin.isatty())):
         topic = choose_ai_topic("share")
     elif topics:
         topic = cfg.get("topic") if cfg.get("topic") in topics else topics[0]
