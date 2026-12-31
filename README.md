@@ -50,6 +50,8 @@ odin forget-keys        # forget all API keys for this account
 odin overview [topic]   # detailed overview: bullet tech info + judge Q&A
 odin export [topic]     # save your AI as one shareable .odin file (no API keys inside)
 odin import file.odin   # load an exported AI on any PC
+odin share              # try-link: friends chat on phone/PC browser, no install
+odin share --public     # public link too (cloudflared/ngrok if installed)
 odin serve              # local API on http://127.0.0.1:8765
 odin voice              # voice chat: speak to your AI, it speaks back
 odin voice --check      # check voice + microphone engines on this PC
@@ -59,6 +61,19 @@ odin voice --voice Neerja # speak as Neerja (or Aria, Guy, Sonia...)
 odin voice --gender female  # prefer a female voice (or male)
 odin say "hello"        # speak text aloud
 ```
+
+## Share a try-link (phone, no install)
+
+Friends can try your AI without installing anything: run `odin share`
+(or menu **2. Connect / share your AI → 1. Share a try-link**, also in
+**My AIs**). Odin prints one private link and copies it to your
+clipboard — send it on WhatsApp. It opens a black-and-gold chat page in
+their phone or PC browser. Answers still run on **your** PC with your
+local model, so keep the PC on and Odin open while they try it; type
+`exit` to stop and the link dies. The normal link works on the same
+Wi-Fi; `odin share --public` also makes a public link if the free
+`cloudflared` or `ngrok` tool is installed. Anyone with the link can
+ask your AI, so share it only with people you trust.
 
 ## Voice chat
 

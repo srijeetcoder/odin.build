@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Odin - build your own local AI from the terminal. No GPU, no API key required."""
-import argparse, json, time, math, os, platform, re, shlex, shutil, subprocess, sys, tempfile, textwrap, urllib.parse, urllib.request
+import argparse, html, json, time, math, os, platform, re, secrets, shlex, shutil, socket, subprocess, sys, tempfile, textwrap, urllib.parse, urllib.request
 from collections import Counter
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 HOME = Path.home() / ".odin"
@@ -284,6 +284,7 @@ def find_llama():
 
 
 GENERAL_KNOWLEDGE = [
+    (("try my ai on phone", "try on phone", "friend try", "friends try", "share my ai", "share link", "try link", "without installing", "no install", "phone browser", "share with friends", "let others try", "others try my ai"), "Yes - run 'odin share' (or menu option 2, then 'Share a try-link'). Odin starts your AI on this PC and prints one private link like http://192.168.1.5:8765/?k=xxxx. Send that link to a friend: it opens a chat page in their phone or PC browser, nothing to install, and answers still come from your local model on this PC - so keep this PC on and Odin running while they try it. The link works on the same Wi-Fi; for friends outside, 'odin share --public' makes a public tunnel link if cloudflared or ngrok is installed. Anyone with the link can ask your AI, so share it only with people you trust and press Ctrl+C to stop sharing."),
     (("kaggle phone", "phone verify", "phone verification", "verify my phone", "verify phone"), "To phone-verify on Kaggle: sign in at kaggle.com, open your profile picture, then Settings, find Phone Verification, enter your number and the SMS code Kaggle sends. Phone verification unlocks GPU notebooks and internet access in kernels, which Odin needs for Kaggle fine-tuning. In Odin, choose fine-tune, then Kaggle, and Odin walks you through sign-in, phone verification and the API token step by step."),
     (("kaggle api", "kaggle token", "kaggle.json"), "Your Kaggle API token is in the kaggle.json file Kaggle gives you: kaggle.com, profile picture, Settings, API section, Create New Token. It downloads kaggle.json with your username and key. Keep it private like a password. Odin's guided Kaggle setup asks for that file (or the username and key) and saves it only on your PC."),
     (("kaggle",), "Kaggle is a free platform for data science with free GPU notebooks (about 30 GPU hours a week). Odin can fine-tune your AI on a Kaggle GPU: it guides you through Kaggle sign-in, phone verification (needed for GPU), and the API token, then uploads your training examples and starts the job automatically."),
@@ -1534,6 +1535,213 @@ def cmd_serve(args):
             pass
     server.shutdown(); raise MenuExit()
 
+# --- Share a try-link: friends chat with your AI in a phone/PC browser,
+# nothing to install. Answers still run on THIS PC (local model core);
+# keep the PC on while sharing. Link carries a private key. ---
+def _lan_ip():
+    try:
+        sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sk.connect(("8.8.8.8", 80)); ip = sk.getsockname()[0]; sk.close()
+        return ip
+    except Exception:
+        try: return socket.gethostbyname(socket.gethostname())
+        except Exception: return "127.0.0.1"
+
+def _copy_clipboard(text):
+    for cmd in (["clip"], ["pbcopy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.run(cmd, input=text.encode(), timeout=5); return True
+            except Exception: pass
+    return False
+
+def _print_qr(url):
+    """ASCII QR if a QR library happens to be installed; never required."""
+    try:
+        import qrcode
+        qr = qrcode.QRCode(border=1); qr.add_data(url); qr.make()
+        print("  Scan with the phone camera:")
+        qr.print_ascii(invert=True)
+        return True
+    except Exception:
+        return False
+
+def _share_page(name, topic):
+    n = html.escape(name); t = html.escape(topic.replace("-", " "))
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{n} - made with Odin</title>
+<style>
+*{{box-sizing:border-box}}body{{margin:0;background:#0a0a0a;color:#f5f0dc;font-family:system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}}
+header{{padding:14px 16px;border-bottom:2px solid #f5c518}}header b{{color:#ffd700;font-size:20px;letter-spacing:2px}}
+header span{{display:block;color:#b8a86a;font-size:13px;margin-top:2px}}
+#chat{{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}}
+.msg{{max-width:85%;padding:10px 13px;border-radius:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word}}
+.you{{align-self:flex-end;background:#f5c518;color:#111}}.ai{{align-self:flex-start;background:#1c1a12;border:1px solid #4a3f14}}
+form{{display:flex;gap:8px;padding:12px;border-top:1px solid #333}}
+input{{flex:1;padding:12px;border-radius:10px;border:1px solid #4a3f14;background:#141310;color:#f5f0dc;font-size:16px}}
+button{{padding:12px 18px;border:0;border-radius:10px;background:#f5c518;color:#111;font-weight:700;font-size:16px}}
+button:disabled{{opacity:.5}}footer{{text-align:center;color:#8a7d4d;font-size:12px;padding:0 0 10px}}
+</style></head><body>
+<header><b>{n}</b><span>Topic: {t} - running locally on the owner's PC, made with Odin. Nothing installed on your phone.</span></header>
+<div id="chat"><div class="msg ai">Hello! Ask me anything about {t}.</div></div>
+<form id="f"><input id="q" placeholder="Ask a question..." autocomplete="off" autofocus><button id="b">Ask</button></form>
+<footer>Answers come from a small local AI - it can be wrong. If this page stops, the owner's PC went offline.</footer>
+<script>
+const k=new URLSearchParams(location.search).get('k')||'';
+const chat=document.getElementById('chat'),q=document.getElementById('q'),b=document.getElementById('b');
+function add(cls,text){{const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d}}
+document.getElementById('f').onsubmit=async e=>{{e.preventDefault();const text=q.value.trim();if(!text)return;
+add('you',text);q.value='';b.disabled=true;const wait=add('ai','Thinking...');
+try{{const r=await fetch('/ask?k='+encodeURIComponent(k),{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{question:text}})}});
+const d=await r.json();wait.textContent=d.answer||d.error||'No answer.';}}
+catch(err){{wait.textContent='Could not reach the AI. The owner PC may be off or sharing stopped.';}}
+b.disabled=false;q.focus();chat.scrollTop=chat.scrollHeight;}};
+</script></body></html>"""
+
+def _start_tunnel(port):
+    """Public link via cloudflared/ngrok if already installed. Returns
+    (url, process) or (None, reason). Never installs anything silently."""
+    import threading as _th
+    for tool, cmd, pat in (
+        ("cloudflared", ["cloudflared", "tunnel", "--url", f"http://127.0.0.1:{port}"],
+         r"https://[a-z0-9-]+\.trycloudflare\.com"),
+        ("ngrok", ["ngrok", "http", str(port), "--log=stdout"],
+         r"https://[a-z0-9-]+\.ngrok(?:-free)?\.app"),
+    ):
+        if not shutil.which(tool):
+            continue
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, encoding="utf-8", errors="ignore")
+        except Exception as e:
+            return None, f"{tool} could not start ({e})"
+        found = {}
+        def _read():
+            for line in proc.stdout:
+                m = re.search(pat, line)
+                if m:
+                    found["url"] = m.group(0); return
+        _th.Thread(target=_read, daemon=True).start()
+        for _ in range(60):
+            if found.get("url"): return found["url"], proc
+            if proc.poll() is not None: break
+            time.sleep(0.5)
+        try: proc.terminate()
+        except Exception: pass
+        return None, f"{tool} started but gave no public link in 30 seconds"
+    return None, "no tunnel tool found"
+
+def cmd_share(args):
+    cfg = load_config()
+    topic = getattr(args, "topic", "") or cfg.get("topic", "")
+    topics = [d.name for d in (HOME / "topics").iterdir() if d.is_dir()] if (HOME / "topics").exists() else []
+    if topic not in topics:
+        topic = topics[0] if topics else "general"
+    name = ai_display_name(topic)
+    port = getattr(args, "port", 8765) or 8765
+    token = secrets.token_urlsafe(9)
+    lock = threading.Lock()
+    page = _share_page(name, topic).encode()
+    class H(BaseHTTPRequestHandler):
+        def _send(self, code, body, ctype="application/json"):
+            self.send_response(code); self.send_header("content-type", ctype)
+            self.send_header("cache-control", "no-store"); self.end_headers()
+            self.wfile.write(body if isinstance(body, bytes) else body.encode())
+        def _key_ok(self):
+            got = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k", [""])[0]
+            return secrets.compare_digest(got, token) or secrets.compare_digest(self.headers.get("x-odin-key", ""), token)
+        def do_GET(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path in ("/", "/index.html"):
+                self._send(200, page, "text/html; charset=utf-8")
+            elif path == "/health":
+                self._send(200, json.dumps({"ok": True, "ai": name, "topic": topic}))
+            elif path == "/api/info":
+                if not self._key_ok(): self._send(403, json.dumps({"error": "Wrong or missing link key."})); return
+                self._send(200, json.dumps({"ai": name, "topic": topic, "model": cfg.get("model"), "local": True}))
+            else:
+                self._send(404, json.dumps({"error": "Not found. Open the share link Odin printed."}))
+        def do_POST(self):
+            if urllib.parse.urlparse(self.path).path != "/ask":
+                self._send(404, json.dumps({"error": "POST questions to /ask"})); return
+            if not self._key_ok():
+                self._send(403, json.dumps({"error": "This link is missing its private key. Ask the owner for the full link."})); return
+            try:
+                payload = json.loads(self.rfile.read(min(int(self.headers.get("content-length", 0)), 20000)) or b"{}")
+                q = str(payload.get("question", "")).strip()[:2000]
+            except Exception:
+                q = ""
+            if not q:
+                self._send(400, json.dumps({"error": "Type a question first."})); return
+            with lock:  # one local model: answer one friend at a time
+                answer = ask(topic, q)
+            answer = re.sub(r"\033\[[0-9;]*m", "", answer)
+            answer = re.sub(r"(?m)^\s*✦ Thinking\s*$", "Thinking:", answer)
+            self._send(200, json.dumps({"answer": answer, "ai": name, "topic": topic}))
+        def log_message(self, *a): pass
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", port), H)
+    except OSError as e:
+        ui_warn(f"Could not start sharing on port {port}: {e}")
+        ui_note(f"Another Odin may already be sharing. Try: odin share --port {port + 1}")
+        return
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    lan = f"http://{_lan_ip()}:{port}/?k={token}"
+    ui_heading(f"Share {name} - try-link for phone / PC browser")
+    ui_ok("Your AI is live from this PC. Friends install nothing - they just open the link.")
+    print(f"\n  {GOLD}{C['b']}Send this link (same Wi-Fi):{C['reset']}\n  {lan}\n")
+    _print_qr(lan)
+    if _copy_clipboard(lan):
+        ui_info("Link copied to your clipboard - paste it in WhatsApp / chat.")
+    tunnel_proc = None
+    if getattr(args, "public", False):
+        ui_info("Making a public link for friends outside your Wi-Fi...")
+        url, proc_or_why = _start_tunnel(port)
+        if url:
+            tunnel_proc = proc_or_why
+            public = f"{url}/?k={token}"
+            print(f"\n  {GOLD}{C['b']}Public link (anywhere):{C['reset']}\n  {public}\n")
+            _print_qr(public)
+            _copy_clipboard(public)
+        else:
+            ui_warn(f"Public link not made: {proc_or_why}.")
+            ui_note("The Wi-Fi link above still works. For a public link install one free tunnel tool:")
+            ui_note("  Windows: winget install Cloudflare.cloudflared   then run: odin share --public")
+            ui_note("  Or install ngrok from ngrok.com, then run: odin share --public")
+    else:
+        ui_note("Friends on another network? Run: odin share --public  (needs cloudflared or ngrok)")
+    ui_note("Keep this PC on and Odin open while friends try it - answers run here, locally.")
+    ui_warn("Anyone with the link can ask your AI. Share only with people you trust.")
+    print("\n  Type exit and press Enter (or Ctrl+C) to stop sharing.")
+    try:
+        while True:
+            if input("").strip().lower() in {"exit", "quit"}:
+                break
+    except (EOFError, KeyboardInterrupt):
+        try: threading.Event().wait()
+        except KeyboardInterrupt: pass
+    finally:
+        if tunnel_proc:
+            try: tunnel_proc.terminate()
+            except Exception: pass
+        server.shutdown()
+    ui_ok("Sharing stopped. The link no longer works.")
+    raise MenuExit()
+
+def menu_connect():
+    ui_heading("Connect / share your AI")
+    ui_option(1, "Share a try-link", "(friends open it on phone/PC browser, no install)")
+    ui_option(2, "Local API for your frontend/backend", "(POST /ask for developers)")
+    ui_option(3, "Back to main menu")
+    choice = ask_input("Select 1-3 [Enter = 1]: ").strip()
+    if choice in ("", "1"):
+        public = ask_input("Public link for friends outside your Wi-Fi too? (y/N): ").strip().lower() in {"y", "yes"}
+        cmd_share(argparse.Namespace(topic="", port=8765, public=public))
+    elif choice == "2":
+        cmd_serve(argparse.Namespace(port=8765, host="127.0.0.1"))
+
+
 def main():
     p = argparse.ArgumentParser(prog="odin", description="Build your own local AI from the terminal")
     sub = p.add_subparsers(dest="cmd")
@@ -1554,6 +1762,9 @@ def main():
     im = sub.add_parser("import", help="import an AI from a .odin file")
     im.add_argument("file"); im.add_argument("--force", action="store_true", help="overwrite an existing AI with the same topic")
     s = sub.add_parser("serve", help="local HTTP API for frontend integration"); s.add_argument("--port", type=int, default=8765); s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to allow other devices on same Wi-Fi")
+    sh = sub.add_parser("share", help="share a try-link: friends chat with your AI in a phone/PC browser, no install (this PC stays on)")
+    sh.add_argument("topic", nargs="?", default=""); sh.add_argument("--port", type=int, default=8765)
+    sh.add_argument("--public", action="store_true", help="also make a public link via cloudflared/ngrok if installed")
     v = sub.add_parser("voice", help="voice chat: speak to your AI, it speaks back (natural or offline voices)")
     v.add_argument("--topic"); v.add_argument("--typed", action="store_true", help="type your questions, Odin still speaks")
     v.add_argument("--no-speak", action="store_true", help="do not speak answers aloud")
@@ -1603,6 +1814,7 @@ def _dispatch(args):
     elif args.cmd == "export": export_ai(args.topic or None, args.out or None)
     elif args.cmd == "import": import_ai(args.file, force=args.force)
     elif args.cmd == "serve": cmd_serve(args)
+    elif args.cmd == "share": cmd_share(args)
     elif args.cmd == "voice": cmd_voice(args)
     elif args.cmd == "say": cmd_say(args)
     else: menu()
@@ -1874,7 +2086,7 @@ def show_help():
         "odin                    open menu",
         "odin --help             this help",
         "1. Make your own AI     system detect, model select, topic, auto build",
-        "2. Connect frontend     start local API for your website/app",
+        "2. Connect / share      try-link for phone browser, or local API",
         "3. Test your AI         chat with your AI, type exit to stop",
         "4. My AIs               name, model, topic, fine-tuned status, rename",
         "5. Account              Google sign-in, API keys",
@@ -1895,6 +2107,8 @@ def show_help():
         "odin fine-tune          automatic Colab / Drive / Kaggle LoRA fine-tuning",
         "odin kaggle             guided Kaggle sign-in, phone verify + API token",
         "odin force --auto       full self-debug + auto-fix",
+        "odin share              try-link: friends chat on phone, no install",
+        "odin share --public     public link too (cloudflared/ngrok)",
         "odin serve --host 0.0.0.0   API for phone/other devices",
         "odin system             system info + recommended model",
         "odin overview [topic]   detailed overview: bullet tech info + judge Q&A",
@@ -1920,8 +2134,14 @@ def list_ais():
     ui_option(3, "Import an AI from a .odin file")
     ui_option(4, "Name / rename an AI")
     ui_option(5, "Detailed overview of an AI", "(bullet tech info + judge questions)")
-    ui_option(6, "Back to main menu")
-    action = ask_input("Select 1-6 [Enter = back]: ").strip()
+    ui_option(6, "Share a try-link", "(phone/PC browser, no install)")
+    ui_option(7, "Back to main menu")
+    action = ask_input("Select 1-7 [Enter = back]: ").strip()
+    if action == "6":
+        pick = ask_input("Share which AI number [Enter = 1]: ").strip()
+        topic = topics[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(topics) else topics[0]
+        public = ask_input("Public link for friends outside your Wi-Fi too? (y/N): ").strip().lower() in {"y", "yes"}
+        cmd_share(argparse.Namespace(topic=topic, port=8765, public=public)); return
     if action == "5":
         pick = ask_input("Overview of which AI number [Enter = 1]: ").strip()
         detailed_overview(topics[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(topics) else topics[0])
@@ -2095,7 +2315,7 @@ def menu():
             ui_info(f"Your AI: {ai_display_name(_cfg['topic'])}  (topic: {_cfg['topic']})")
             print()
         print(f"  \033[38;5;226m{C['b']}1.{C['reset']} Make your own AI")
-        print(f"  \033[38;5;220m{C['b']}2.{C['reset']} Connect to local frontend/backend (start API)")
+        print(f"  \033[38;5;220m{C['b']}2.{C['reset']} Connect / share your AI (try-link for phone, or local API)")
         print(f"  \033[38;5;214m{C['b']}3.{C['reset']} Test your AI")
         print(f"  \033[38;5;208m{C['b']}4.{C['reset']} My AIs (name, model, topic, fine-tuned status)")
         print(f"  \033[38;5;214m{C['b']}5.{C['reset']} Account (Google sign-in, API keys)")
@@ -2109,7 +2329,7 @@ def menu():
             except MenuExit as e:
                 print("\nBye."); return
             if choice == "1": menu_train()
-            elif choice == "2": cmd_serve(argparse.Namespace(port=8765))
+            elif choice == "2": menu_connect()
             elif choice == "3": menu_test()
             elif choice == "4": list_ais()
             elif choice == "5": menu_account()
