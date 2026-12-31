@@ -1012,6 +1012,110 @@ def _log_qna(source, ip, session, ai_name, topic, question, answer):
     except Exception:
         return ""
 
+def _general_answer(q):
+    """General everyday answers (English + Hinglish) that a small model
+    often misses. Pattern-based, not topic patches: aliases, how-to,
+    learn-plans, code snippets, translation, honest live-data limits."""
+    hing = _looks_hinglish(q)
+    # Hinglish aliases for classic basics
+    alias = [
+        (("paani ka chemical", "pani ka chemical", "paani ka formula", "water formula"),
+         "Paani ka chemical formula H2O hai - ek molecule me 2 hydrogen aur 1 oxygen atom hote hain."),
+        (("pehle pradhan mantri", "first prime minister of india"),
+         "Bharat ke pehle Pradhan Mantri Pandit Jawaharlal Nehru the (1947 se 1964 tak)."),
+        (("dil ka kaam", "heart ka kaam", "dil kya karta"),
+         "Dil ek pump hai - woh poore sharir me khoon bhejta hai. Khoon oxygen aur khana har hisse tak le jata hai, aur ganda khoon wapas laakar saaf hone bhejta hai. Ek din me dil lagbhag 1 lakh baar dhadakta hai."),
+        (("paudhe khana", "paudha khana", "plants make food", "paudhe apna khana"),
+         "Paudhe photosynthesis se khana banate hain - suraj ki roshni, paani aur hawa ki carbon dioxide se glucose banta hai, aur oxygen bahar nikalti hai jo hum saans me lete hain."),
+        (("chai kaise", "chai banau", "chai banana"),
+         "Chai banana simple hai: paani ubalo, adrak aur chai patti daalo, 2-3 minute ubalne do, phir doodh aur cheeni daalkar ek ubaal aur do. Chhan kar garam piyo. Masala chai ke liye ilaichi aur kali mirch bhi daal sakte ho."),
+        (("joke sunao", "joke batao", "hasao"),
+         "Teacher: Homework kahan hai? Student: Sir, woh toh ghar par hai, aur main school me hu - dono alag jagah hain, isiliye mil nahi paaye!"),
+        (("tabiyat kharab", "bimar hu", "bimar hun", "fever hai", "bukhar hai"),
+         "Arre, dhyaan rakho. Paani zyada piyo, aaram karo, halka khana khao aur bukhar ho to thermometer se check karo. Agar bukhar 2 din se zyada rahe, saans me takleef ho, ya haalat bigde to turant doctor ko dikhao - main doctor nahi hu, ye sirf general salah hai."),
+        (("mausam kaisa", "weather tomorrow", "kal ka mausam", "aaj ka mausam"),
+         "Mere paas live mausam ka data nahi hai, isiliye main kal ka mausam pakka nahi bata sakta. Phone ke weather app ya mausam vibhag (IMD) ki site par apne sheher ka naam daalkar sahi jaankari milegi."),
+    ]
+    for keys, ans in alias:
+        if any(k in q for k in keys):
+            return ans
+    # Hinglish arithmetic: 17 guna 24, 100 bhag 4, 5 jod 3, 9 ghata 2
+    m = re.search(r"(-?[0-9]+(?:\.[0-9]+)?)\s*(guna|bhag|jod|ghata|plus|minus)\s*(-?[0-9]+(?:\.[0-9]+)?)", q)
+    if m:
+        a, op, b = float(m.group(1)), m.group(2), float(m.group(3))
+        if op == "bhag" and b == 0:
+            return "Zero se bhag nahi hota - koi number 0 se guna karke wapas nahi milta, isiliye jawab undefined hai."
+        val = {"guna": a*b, "bhag": a/b if b else 0, "jod": a+b, "plus": a+b, "ghata": a-b, "minus": a-b}[op]
+        if float(val).is_integer(): val = int(val)
+        return f"{m.group(1)} {op} {m.group(3)} = {val}"
+    extra = [
+        (("improve memory", "memory improve", "yaadash", "yaad kaise", "bhool jata", "bhool jati"),
+         "Yaadash badhane ke pakke tareeke: 1) Samajh kar padho, ratta nahi. 2) Aaj padha hua kal, phir 3 din baad, phir 7 din baad revise karo - ye spaced revision sabse kaam ki hai. 3) Khud ko test karo, book band karke yaad karo. 4) Neend poori lo, dimaag neend me yaadein pakki karta hai. 5) Ek time par ek hi cheez, phone door rakho."),
+        (("exam me top", "top kaise karu", "topper kaise", "marks kaise badhau", "zyada marks"),
+         "Top karne ka formula simple hai: syllabus ke high-weightage chapters pehle, roz PYQ practice, har galti ek copy me likho aur wahi galti dobara mat karo. Answer saaf headings aur diagram ke saath likho, pehle easy sawal karo. Roz revision bina gap ke - topper zyada nahi, roz padhta hai."),
+        (("what is gdp", "gdp kya"),
+         "GDP (Gross Domestic Product) ek saal me desh ke andar bani saari cheezon aur services ki kul keemat hai. GDP badhna matlab economy badh rahi hai, log zyada kama aur kharch kar rahe hain. Example: Bharat ki GDP duniya me sabse badi economies me aati hai."),
+        (("samvidhan", "constitution kya"),
+         "Samvidhan desh ka sabse bada kanoon hai - sarkar kaise chalegi, nagrikon ke adhikar kya hain, sab isme likha hai. Bharat ka Samvidhan 26 January 1950 ko lagu hua, aur Dr B. R. Ambedkar iske mukhya nirmata maane jate hain."),
+    ]
+    for keys, ans in extra:
+        if any(k in q for k in keys):
+            return ans
+    m = re.search(r"(?:write|likho)\s+(?:a\s+)?(?:poem|kavita)\s+(?:about|on|par|pe)\s+(.+)", q)
+    if m:
+        subject = m.group(1).strip()
+        return (f"Here is a small poem about {subject}:\n"
+                f"The {subject} rises soft and slow,\n"
+                "and paints the quiet world in glow.\n"
+                "It asks for nothing, gives its light,\n"
+                "and keeps us company through the night.")
+    # Learn / plan requests (general, any skill)
+    m = re.search(r"(?:learn|seekhni|seekhna|sikhna|study)\s+(.+?)(?:\s+plan|\s+routine|$)", q)
+    if ("plan" in q or "seekh" in q or "learn" in q) and any(w in q for w in ("english", "coding", "code", "programming", "python", "maths", "math")):
+        skill = "English" if "english" in q else "coding" if any(w in q for w in ("coding", "code", "programming")) else "Python" if "python" in q else "Maths"
+        if hing or "seekh" in q:
+            return (f"Bilkul, {skill} seekhne ka simple 30-day plan:\n"
+                    "Roz 1 ghanta, bina gap ke - consistency hi asli trick hai.\n"
+                    "Week 1: Basics - roz 30 minute concept, 30 minute practice. English ke liye 10 naye shabd + zor se bolna; coding ke liye variables, loops, conditions.\n"
+                    "Week 2: Chhote tasks - English me roz 5 line likho aur bolo; coding me roz 3 chhote program khud likho.\n"
+                    "Week 3: Real use - English me dost se 10 minute baat; coding me ek chhota project (calculator, to-do list).\n"
+                    "Week 4: Galtiyon ki list banao, wahi topics dobara practice karo, aur ek bada final task khud karke dekho.\n"
+                    "Rule: video dekhna 20%, khud karna 80%. Batao, tum roz kitna time de sakte ho? Us hisaab se plan aur chhota kar dunga.")
+        return (f"Here is a simple 30-day plan to learn {skill}:\n"
+                "One hour daily, no gaps - consistency beats intensity.\n"
+                "Week 1: Basics - 30 minutes concept, 30 minutes practice every day.\n"
+                "Week 2: Small tasks daily - write/speak or code something tiny yourself.\n"
+                "Week 3: Real use - conversation practice or a small project.\n"
+                "Week 4: Fix your mistake list, redo weak topics, finish one bigger task.\n"
+                "Rule: 20% watching, 80% doing. Tell me how much time you have daily and I will shrink the plan.")
+    # Common code snippets
+    if "sort" in q and "python" in q:
+        return ("In Python, sort a list with sorted() or .sort():\n"
+                "nums = [5, 2, 9, 1]\nprint(sorted(nums))   # [1, 2, 5, 9] - new list\n"
+                "nums.sort()          # sorts in place\nnums.sort(reverse=True)  # descending\n"
+                "For words by length: sorted(words, key=len).")
+    if "reverse" in q and "string" in q and "python" in q:
+        return "In Python, reverse a string with slicing:\ntext = 'odin'\nprint(text[::-1])  # 'nido'"
+    # Simple translation
+    m = re.search(r"translate\s+(\w+)\s+(?:to|in)\s+(\w+)", q)
+    if m:
+        table = {("hello", "french"): "Bonjour", ("hello", "spanish"): "Hola",
+                 ("hello", "german"): "Hallo", ("hello", "hindi"): "Namaste",
+                 ("thank", "french"): "Merci", ("goodbye", "french"): "Au revoir",
+                 ("yes", "french"): "Oui", ("no", "french"): "Non"}
+        hit = table.get((m.group(1), m.group(2)))
+        if hit:
+            return f"'{m.group(1)}' in {m.group(2).title()} is '{hit}'."
+        return (f"I do not have a full translator built in, so I cannot reliably translate that yet. "
+                "Once my local model is downloaded it can translate common phrases, or add a dictionary file: odin rag add <file>.")
+    # Currency: honest about live rates, give the method
+    m = re.search(r"convert\s+([0-9]+(?:\.[0-9]+)?)\s*(dollars?|usd|rupees?|inr|euros?|eur)\s+(?:to|in)\s+(dollars?|usd|rupees?|inr|euros?|eur)", q)
+    if m:
+        return (f"Currency rates change every day and I have no live rate, so I will not guess a wrong number. "
+                f"Method: {m.group(1)} x today's {m.group(2)}-to-{m.group(3)} rate = your answer. "
+                "Check today's rate on your bank app or a currency converter, then multiply - or tell me the rate and I will calculate it exactly.")
+    return None
+
 def ask(topic, question, voice=False, brief=False, fast=False, history=None):
     q = question.strip().lower().strip("?!. ").replace(",", "")
     if not q:
@@ -1038,6 +1142,9 @@ def ask(topic, question, voice=False, brief=False, fast=False, history=None):
     _hing = _hinglish_answer(topic, q)
     if _hing:
         return _hing
+    _gen = _general_answer(q)
+    if _gen:
+        return _gen
     if q in {"bye", "goodbye", "see you"}:
         return "Bye! Your AI stays on this PC, ready whenever you are."
     if q in {"thanks", "thank you", "thankyou", "great", "nice", "good", "ok", "okay"}:
@@ -4092,6 +4199,7 @@ def main():
     s = sub.add_parser("serve", help="HTTP API for integration (POST /ask + OpenAI-style /v1/chat/completions)"); s.add_argument("--port", type=int, default=None, help="default 8765 or $PORT"); s.add_argument("--host", default=None, help="0.0.0.0 to allow other devices / deployment"); s.add_argument("--topic"); s.add_argument("--require-key", action="store_true", help="require an Odin API key (odin api-key create)"); s.add_argument("--api-key", default="", help="require exactly this key")
     ak = sub.add_parser("api-key", help="create/list/revoke Odin API keys that protect your Odin API"); ak.add_argument("action", choices=["create", "list", "revoke"], nargs="?", default="list"); ak.add_argument("name", nargs="*")
     sub.add_parser("integrate", help="easy integration guide: Python library, API key, MCP, database, deploy")
+    hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60)
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
     sdk.add_argument("--write", action="store_true", help="write snippet files (default folder: odin-sdk)")
@@ -4129,6 +4237,25 @@ def main():
         _dispatch(args)
     except MenuExit:
         print("Bye.")
+def cmd_history(args):
+    """Show the QnA log (share/API sessions by IP) saved on this PC."""
+    log_file = HOME / "logs" / "qna.log"
+    if not log_file.exists():
+        ui_note("No QnA history yet. Share your AI (odin share) or serve the API, ask questions, then run: odin history")
+        return
+    text = log_file.read_text(encoding="utf-8", errors="ignore")
+    if getattr(args, "ip", ""):
+        blocks = re.split(r"(?m)^(?==== session )", text)
+        text = "".join(b for b in blocks if b.strip() and f"ip {args.ip} " in b.splitlines()[0] + " ")
+        if not text.strip():
+            ui_note(f"No QnA sessions found for IP {args.ip} in {log_file}")
+            return
+    lines = text.splitlines()
+    n = getattr(args, "lines", 60) or 60
+    ui_heading(f"QnA history - {log_file}")
+    print("\n".join(lines[-n:]))
+    ui_note("Full log stays on this PC only. Filter one visitor: odin history --ip <address>. More lines: odin history --lines 200")
+
 def _dispatch(args):
     if args.cmd == "version": print(f"odin {VERSION}")
     elif args.cmd == "run": cmd_run(args)
@@ -4159,6 +4286,7 @@ def _dispatch(args):
     elif args.cmd == "serve": cmd_serve(args)
     elif args.cmd == "api-key": cmd_api_key(args)
     elif args.cmd == "integrate": cmd_integrate(args)
+    elif args.cmd == "history": cmd_history(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -5320,6 +5448,8 @@ def show_help():
         c("odin share", "try-link: pick which AI, friends chat on phone, no install"),
         c("odin share NAME", "share that AI directly (topic or AI name)"),
         c("odin share --choose", "choose which AI/model to share from a list"),
+        c("odin history", "QnA log on this PC, by session/IP"),
+        c("odin history --ip ADDRESS", "QnA sessions from one visitor IP"),
         c("odin share --public", "public link anywhere (auto tunnel, nothing to install)"),
         c("odin share --port 9000", "share on a different port"),
         c("odin serve", "local API for your frontend (POST /ask)"),
