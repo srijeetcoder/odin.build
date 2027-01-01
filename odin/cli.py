@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "auto-run-1"  # visible stamp: proves which build served a page
+BUILD = "auto-scheduler-fix-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -9819,7 +9819,7 @@ def cmd_auto(args):
         if getattr(args, "json", False):
             print(json.dumps(result, indent=2)); return
         if result["enabled"]:
-            ui_ok("Auto-run ON. Odin now runs itself every hour and at logon.")
+            ui_ok("Auto-run ON. Odin now runs itself every hour" + ("." if result.get("partial") else " and at logon."))
             print(f"  Scheduler: {result['detail']}")
             print("  Each pass: self-update Odin, cloud sync every enabled AI,")
             print("  merge adapter locally, audit accept/rollback, update the")

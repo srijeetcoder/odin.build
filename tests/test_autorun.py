@@ -31,18 +31,49 @@ class AutoRunTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_windows_scheduler_hourly_and_logon(self):
+    def test_windows_scheduler_one_xml_task_hourly_and_logon(self):
+        # Real-PC bug: HOURLY task created, ONLOGON task Access denied.
         calls = []
-        ok, detail = ar.install_scheduler(
+        ok, detail, partial = ar.install_scheduler(
             home=self.home, system="Windows",
             runner=lambda c: calls.append(c) or FakeResult(0))
         self.assertTrue(ok)
+        self.assertFalse(partial)
         joined = [" ".join(c) for c in calls]
-        self.assertTrue(any("OdinAutoRun" in j and "HOURLY" in j
-                            for j in joined))
-        self.assertTrue(any("OdinAutoRunLogon" in j and "ONLOGON" in j
-                            for j in joined))
-        self.assertTrue(all("auto" in j and "run-now" in j for j in joined))
+        creates = [j for j in joined if "/Create" in j]
+        self.assertEqual(len(creates), 1)  # ONE task, not two
+        self.assertIn("/XML", creates[0])
+        self.assertNotIn("ONLOGON", " ".join(joined))
+        self.assertTrue(any("/Query" in j for j in joined))  # verified
+        xml = (self.home / "auto-task.xml").read_text(encoding="utf-16")
+        self.assertIn("<LogonTrigger>", xml)
+        self.assertIn("<Interval>PT1H</Interval>", xml)
+        self.assertIn("LeastPrivilege", xml)
+        self.assertIn("InteractiveToken", xml)
+        self.assertIn("run-now", xml)
+
+    def test_windows_xml_denied_falls_back_hourly_partial(self):
+        def runner(c):
+            j = " ".join(c)
+            if "/XML" in j and "/Create" in j:
+                return FakeResult(1, stdout="ERROR: Access is denied.")
+            return FakeResult(0, stdout="SUCCESS")
+        ok, detail, partial = ar.install_scheduler(
+            home=self.home, system="Windows", runner=runner)
+        self.assertTrue(ok)       # hourly live => auto ON, not failure
+        self.assertTrue(partial)
+        self.assertIn("Access is denied", detail)  # exact reason
+        result = ar.turn_on(home=self.home, system="Windows", runner=runner)
+        self.assertTrue(result["enabled"] and result["partial"])
+        self.assertTrue(ar.load_config(self.home)["scheduler_partial"])
+
+    def test_windows_total_failure_exact_error(self):
+        ok, detail, partial = ar.install_scheduler(
+            home=self.home, system="Windows",
+            runner=lambda c: FakeResult(1, stdout="ERROR: Access is denied."))
+        self.assertFalse(ok)
+        self.assertIn("Access is denied", detail)
+        self.assertNotIn("unknown error", detail)
 
     def test_turn_on_off_status(self):
         enable_ai(self.home)
