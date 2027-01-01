@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "deploy-export-fix-1"  # visible stamp: proves which build served a page
+BUILD = "auto-run-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -9344,6 +9344,11 @@ def main():
         ip.add_argument("--threshold", type=int, default=None, help="corrected examples needed before fine-tuning")
         ip.add_argument("--off", action="store_true", help="schedule: turn auto-training off")
         ip.add_argument("--yes", action="store_true", help="auto-train run: merge data and start fine-tuning when ready")
+    at = sub.add_parser("auto", help="fully auto-run: hourly + logon background sync, merge, deploy, self-update")
+    at.add_argument("action", choices=["on", "off", "status", "run-now", "logs"], nargs="?", default="status")
+    at.add_argument("--background", action="store_true", help="background run (scheduler): log + notify, no prompts")
+    at.add_argument("--lines", type=int, default=40, help="logs: how many lines to show")
+    at.add_argument("--json", action="store_true", help="print status/result as JSON")
     sl = sub.add_parser("self-learn", help="self-learning mode: AI studies new topics itself, memory now, auto fine-tune at threshold")
     sl.add_argument("action", choices=["start", "status", "stop", "run-once", "schedule", "cloud"], nargs="?", default="status")
     sl.add_argument("--repo", default="", help="cloud setup: GitHub repo owner/name")
@@ -9787,6 +9792,141 @@ def _local_merge_cloud_adapter(topic):
     return q4
 
 
+
+def _auto_sync_one(topic):
+    """One AI, full pipeline: cloud sync -> adapter download -> local
+    merge -> audit accept/rollback -> deploy auto-update (Railway health
+    + rollback). Output goes to the auto log in background runs."""
+    import contextlib
+    from . import autorun as ar
+    args = argparse.Namespace(json=False, deploy=True)
+    log_file = ar.log_path(HOME)
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with log_file.open("a", encoding="utf-8") as fh:
+        with contextlib.redirect_stdout(fh):
+            cmd_self_learn_cloud(args, topic, "sync")
+
+
+def cmd_auto(args):
+    """Fully auto-run (odin/autorun.py): `odin auto on` once, then hourly
+    + logon background passes self-update Odin, sync every cloud-enabled
+    AI, merge adapters locally with audit accept/rollback, and update
+    deployed AIs. Lock prevents overlap; failures retry with backoff."""
+    from . import autorun as ar
+    action = getattr(args, "action", "status") or "status"
+    if action == "on":
+        result = ar.turn_on(home=HOME, current_build=BUILD)
+        if getattr(args, "json", False):
+            print(json.dumps(result, indent=2)); return
+        if result["enabled"]:
+            ui_ok("Auto-run ON. Odin now runs itself every hour and at logon.")
+            print(f"  Scheduler: {result['detail']}")
+            print("  Each pass: self-update Odin, cloud sync every enabled AI,")
+            print("  merge adapter locally, audit accept/rollback, update the")
+            print("  deployed AI (health check + rollback). Failures retry alone.")
+            print(f"  AIs covered: {', '.join(result['ais']) or 'none yet - run: odin self-learn cloud setup <AI>'}")
+            print("  Check anytime: odin auto status   Logs: odin auto logs")
+        else:
+            ui_warn(f"Auto-run could not install its scheduler: {result['detail']}")
+            ui_note("Nothing else changed. Try again, or run passes manually: odin auto run-now")
+        return
+    if action == "off":
+        result = ar.turn_off(home=HOME)
+        print(json.dumps(result, indent=2) if getattr(args, "json", False)
+              else f"Auto-run OFF. {result['detail']}. Learned memory stays.")
+        return
+    if action == "logs":
+        lines = ar.read_logs(HOME, getattr(args, "lines", 40))
+        print("\n".join(lines) if lines else "No auto-run log yet. Turn it on: odin auto on")
+        return
+    if action == "run-now":
+        background = getattr(args, "background", False)
+        result = ar.run_once(home=HOME, current_build=BUILD,
+                             sync_fn=_auto_sync_one,
+                             force=not background, background=background)
+        if getattr(args, "json", False):
+            print(json.dumps(result, indent=2, default=str))
+        elif not result.get("ran"):
+            ui_note(f"Auto pass skipped: {result.get('reason', 'not due')}")
+        elif result.get("updated"):
+            ui_ok(result["update"]["note"] + ". Sync runs on the next pass.")
+        else:
+            (ui_warn if result.get("failed") else ui_ok)(
+                f"Auto pass done: {result.get('result', '')}")
+        return
+    st = ar.status(home=HOME)
+    if getattr(args, "json", False):
+        print(json.dumps(st, indent=2, default=str)); return
+    ui_heading("Odin auto-run")
+    print(f"  Enabled: {st['enabled']}   Scheduler: {st['scheduler']} "
+          f"(installed: {st['scheduler_installed']})")
+    print(f"  Every {st['interval_hours']}h + at logon   Self-update: {st['self_update']}")
+    print(f"  AIs covered: {', '.join(st['ais']) or 'none yet (odin self-learn cloud setup <AI>)'}")
+    print(f"  Last run: {st['last_run_at'] or 'never'}   Result: {st['last_result'] or '-'}")
+    if st["backoff_until"]:
+        print(f"  Backing off after failures until: {st['backoff_until']}")
+    print(f"  Log: {st['log']}  (odin auto logs)")
+
+
+def menu_auto():
+    """Vertical menu entry for fully auto-run."""
+    from . import autorun as ar
+    while True:
+        st = ar.status(home=HOME)
+        ui_heading("Odin auto-run")
+        print(f"  Enabled: {st['enabled']}   Last run: {st['last_run_at'] or 'never'}")
+        print(f"  {st['last_result'] or 'Hourly + logon: self-update, sync, merge, deploy - all automatic.'}")
+        print()
+        ui_option(1, "Turn auto-run ON", "(hourly + logon, everything automatic)")
+        ui_option(2, "Run one auto pass now")
+        ui_option(3, "Auto-run status")
+        ui_option(4, "Auto-run logs")
+        ui_option(5, "Turn auto-run OFF")
+        ui_option(6, "Back")
+        choice = ask_input("Select 1-6 [Enter = back]: ").strip()
+        action = {"1": "on", "2": "run-now", "3": "status",
+                  "4": "logs", "5": "off"}.get(choice)
+        if not action:
+            return
+        cmd_auto(argparse.Namespace(action=action, background=False,
+                                    lines=40, json=False))
+
+
+def first_run_auto_prompt():
+    """Offer fully auto-run once, on first interactive launch. Either
+    answer is remembered; never nagged again (odin auto on anytime)."""
+    if os.getenv("ODIN_NO_AUTO"):
+        return
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    try:
+        from . import autorun as ar
+        cfg = ar.load_config(HOME)
+        if cfg.get("prompted") or cfg.get("enabled"):
+            return
+        ui_heading("Make Odin fully automatic?")
+        print("  One-time setup. Then every hour and at logon, in the")
+        print("  background, Odin self-updates, syncs cloud learning, merges")
+        print("  adapters locally (audit accept/rollback) and updates your")
+        print("  deployed AI. You do nothing.")
+        print()
+        ui_option(1, "Turn auto-run ON", "(recommended)")
+        ui_option(2, "Not now", "(turn on anytime: odin auto on)")
+        try:
+            pick = ask_input("Select 1-2 [Enter = 1]: ").strip() or "1"
+        except MenuExit:
+            pick = "2"
+        if pick == "1":
+            cmd_auto(argparse.Namespace(action="on", background=False,
+                                        lines=40, json=False))
+        else:
+            cfg["prompted"] = True
+            ar.save_config(cfg, HOME)
+            ui_note("No problem. Run 'odin auto on' whenever you want it.")
+    except Exception:
+        pass
+
+
 def cmd_self_learn_cloud(args, topic, cloud_action=None):
     """Cloud always-on self-learning. Cloud learns + fine-tunes adapter;
     PC merges GGUF locally on sync/launch, audit accept/rollback."""
@@ -10181,6 +10321,7 @@ def _dispatch(args):
     elif args.cmd == "benchmark": cmd_benchmark(args)
     elif args.cmd == "audit": cmd_audit(args)
     elif args.cmd in ("improve", "auto-train"): cmd_improve(args)
+    elif args.cmd == "auto": cmd_auto(args)
     elif args.cmd == "self-learn": cmd_self_learn(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
@@ -11736,7 +11877,8 @@ def show_help():
         c("7. How your AI is made", "visual walkthrough"),
         c("8. Detailed overview", "bullet tech info + judge questions"),
         c("9. Self-learning", "AI studies new topics itself, auto fine-tune at threshold"),
-        c("10. Exit", "close Odin (exit works in every panel)"),
+        c("10. Auto-run", "everything automatic: hourly sync, merge, deploy, self-update"),
+        c("11. Exit", "close Odin (exit works in every panel)"),
         "",
         h("Ask & knowledge (RAG)"),
         c('odin ask "question"', "ask your local AI directly"),
@@ -11869,6 +12011,11 @@ def show_help():
         c("odin deploy status THOR", "local vs deployed version/hash, auto-deploy on/off"),
         c("odin deploy auto-deploy on THOR", "accepted sync auto-updates the deployed AI (off to disable)"),
         c("odin self-learn cloud sync THOR --deploy", "sync, merge, audit, then auto-update the deployed AI"),
+        c("odin auto on", "one-time: hourly + logon background auto-run (sync/merge/deploy/update)"),
+        c("odin auto status", "auto-run on/off, scheduler, last run, next retry"),
+        c("odin auto run-now", "run one full auto pass right now"),
+        c("odin auto logs", "recent auto-run log lines"),
+        c("odin auto off", "stop background auto-run (learned memory stays)"),
         "",
         h("Account, keys & repair"),
         c("odin forget-keys", "forget all saved API keys for this account"),
@@ -12050,6 +12197,7 @@ def menu_account():
 
 def menu():
     first_run_setup()
+    first_run_auto_prompt()
     while True:
         notices = auto_fetch_on_launch(announce=False)
         if not account_email():  # guest already chose to continue; do not nag every loop
@@ -12089,10 +12237,11 @@ def menu():
         print(f"  \033[38;5;214m{C['b']}7.{C['reset']} How your AI is made (visual)")
         print(f"  \033[38;5;220m{C['b']}8.{C['reset']} Detailed overview (bullet tech info + judge questions)")
         print(f"  \033[38;5;220m{C['b']}9.{C['reset']} Self-learning (AI studies new topics itself, auto fine-tune)")
-        print(f"  \033[38;5;172m{C['b']}10.{C['reset']} Exit")
+        print(f"  \033[38;5;220m{C['b']}10.{C['reset']} Auto-run (everything automatic: hourly sync, merge, deploy, self-update)")
+        print(f"  \033[38;5;172m{C['b']}11.{C['reset']} Exit")
         try:
             try:
-                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-10:{C['reset']} ").strip()
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-11:{C['reset']} ").strip()
             except MenuExit as e:
                 print("\nBye."); return
             if choice == "1": menu_train()
@@ -12104,14 +12253,15 @@ def menu():
             elif choice == "7": how_ai_made()
             elif choice == "8": detailed_overview(ask_speak=True)
             elif choice == "9": menu_self_learn()
-            elif choice == "10": print("Bye."); return
+            elif choice == "10": menu_auto()
+            elif choice == "11": print("Bye."); return
         except MenuExit as e:
             if e.eof:
                 print("\nBye."); return
             print("\nBack to main menu.")
         else:
-            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}:
-                print("Please enter a number from 1 to 10.")
+            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"}:
+                print("Please enter a number from 1 to 11.")
         print()
 
 
