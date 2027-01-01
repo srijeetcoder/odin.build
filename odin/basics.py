@@ -453,6 +453,12 @@ _POLYGONS = {"triangle": 3, "quadrilateral": 4, "pentagon": 5, "hexagon": 6,
 
 def _polygon_answer(question):
     q = str(question or "").lower()
+    if "equilateral" in q and "angle" in q:
+        return ("Each angle of an equilateral triangle is 60 degrees: all three "
+                "angles are equal and sum to 180 degrees, so 180 / 3 = 60 degrees.")
+    if "isosceles" in q and "angle" in q:
+        return ("An isosceles triangle has two equal sides and the angles opposite "
+                "them are equal; all three angles still sum to 180 degrees.")
     for name, sides in _POLYGONS.items():
         if re.search(rf"\b{name}\b", q) and re.search(
                 r"\b(sides|angles|interior|sum)\b", q):

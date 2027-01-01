@@ -7,9 +7,9 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 try:
-    from . import basics, procutil
+    from . import basics, curriculum, procutil
 except ImportError:  # running cli.py directly as a script
-    import basics, procutil
+    import basics, curriculum, procutil
 
 VERSION = "0.2.0"
 def _utf8_streams():
@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "polish-5"  # visible stamp: proves which build served a page
+BUILD = "general-core-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -1800,7 +1800,8 @@ def _core_prompt(topic, question, context, history, fast=False, voice=False, bri
             "is asked, give ordered steps with reagents/conditions; if a comparison is asked, "
             "contrast both sides; include units and conditions for quantities, one concrete "
             "example when it helps, and never invent a specific value you are unsure of. "
-            f"Length: {length}. Always finish your last sentence.{retry}\n\n"
+            f"Length: {length}. Always finish your last sentence.{retry}\n"
+            + ((curriculum.plan_block(question) + "\n\n") if curriculum.plan_block(question) else "\n")
             + ((basics.summarize_history(history) + "\n") if basics.summarize_history(history) else "")
             + f"{_history_text(history)}"
             + (f"Documents:\n{context}\n\n" if context else "")
@@ -3740,10 +3741,10 @@ def _concept_answer(q):
     plural/stem-insensitive phrase matching over GENERAL_KNOWLEDGE, and
     multi-concept questions ("data structures and algorithms") combine the
     matching concept explanations instead of falling to RAG/web noise."""
-    if re.search(r"\b(write|likho|code|program|function|implement)\b", q):
+    if re.search(r"\b(code|program|function|implement)\b", q):
         return None
     intent = bool(re.search(
-        r"\b(explain|define|what is|what are|meaning|types|kinds|brief|samjhao|"
+        r"\b(explain|define|what is|what are|why|how|which|who|when|where|what|should|kya|karu|karo|meaning|types|kinds|brief|samjhao|kyun|kaise|tips|"
         r"kya hai|kya hota|kya hoti|batao|difference|fark|vs)\b", q)) or len(q.split()) <= 5
     if not intent:
         return None
@@ -3760,7 +3761,7 @@ def _concept_answer(q):
         return " ".join(words)
     nq = " " + norm(q) + " "
     matches = []  # (position, key_length, answer)
-    for keys, answer in GENERAL_KNOWLEDGE:
+    for keys, answer in GENERAL_KNOWLEDGE + curriculum.KNOWLEDGE + curriculum.GUIDES:
         best = None
         for key in keys:
             nk = norm(key)
@@ -3773,6 +3774,11 @@ def _concept_answer(q):
             matches.append((best[0], best[1], answer))
     if not matches:
         return None
+    if _looks_hinglish(q):
+        hing = [m for m in matches if sum(1 for w in re.findall(r"[a-z]+", m[2].lower())
+                                         if w in _HINGLISH_WORDS) >= 3]
+        if hing:
+            matches = hing
     # Longest keys win overlaps; keep question order for combined answers.
     matches.sort(key=lambda m: -m[1])
     picked = []
@@ -5086,6 +5092,9 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
     # partial canned answer to a complex question becomes a fallback -
     # the model/web below get their turn first, and a repeat of the
     # previous answer is never replayed.
+    _curr = curriculum.answer(q)
+    if _curr:
+        return _curr
     _canned = [c for c in (_complex_answer(q), _hinglish_answer(topic, q),
                            _general_answer(q), _concept_answer(q)) if c]
     _canned_fallback = _best_fallback(_canned, question, q, history)
@@ -5093,8 +5102,9 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
             (_is_exact_task(question, q, _canned_fallback)
              and not _REFUSAL_RE.search(_canned_fallback)
              and bool(re.search(r"\d|def |function|class |select |git |day \d|din \d", _canned_fallback.lower())))
-            or (_answer_quality(_canned_fallback, question, q)[0]
-                and not _model_available() and not _is_complex_question(question, q))):
+            or (not _model_available()
+                and (_answer_quality(_canned_fallback, question, q)[0]
+                     or _answer_quality(_canned_fallback, question, q)[2] >= 0.18))):
         return _canned_fallback
     if q in {"bye", "goodbye", "see you"}:
         return "Bye! Your AI stays on this PC, ready whenever you are."
@@ -10455,6 +10465,15 @@ def build_training_dataset(topic, limit=200, chunk_texts=None, teacher_rows=None
     behaviour = _behavior_rows(topic, ai_name)
     behaviour_cap = max(24, min(len(behaviour), limit // 3)) if limit >= 90 else len(behaviour)
     selected = list(behaviour[:behaviour_cap])
+    # Broad general curriculum baked into every AI (science/maths/coding/
+    # history/language/study/everyday), capped so topic data still leads.
+    _curr_cap = max(12, limit // 4)
+    for raw in curriculum.training_rows():
+        if len(selected) >= behaviour_cap + _curr_cap:
+            break
+        clean, _reason = _clean_training_row(dict(raw))
+        if clean:
+            selected.append(clean)
     rejected = {}
     # Teacher rows already fetched by auto_build are cleaned the same way.
     for raw in teacher_rows or []:
