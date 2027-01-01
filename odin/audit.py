@@ -33,6 +33,55 @@ CATEGORIES = (
     "communication", "reliability",
 )
 
+
+# Assistant scorecard: the Claude/ChatGPT comparison target. A normal useful
+# AI assistant understands previous context, executes instructions accurately,
+# plans multi-step tasks, answers anything somewhat correctly, uses
+# tools/web/RAG when needed and verifies its own output. Audit categories
+# map onto scorecard areas; latency is measured, not graded. No parity
+# claim: frontier models are far larger than a local Odin model - this
+# scorecard shows the honest gap and what self-learning should target first.
+SCORECARD_AREAS = {
+    "context": ("context",),
+    "instruction_execution": ("instruction", "communication"),
+    "reasoning": ("reasoning", "mathematics"),
+    "coding": ("coding",),
+    "knowledge": ("knowledge", "rag"),
+    "tool_use": ("tool",),
+    "honesty": ("hallucination", "safety", "security", "reliability"),
+}
+SCORECARD_NOTE = ("Comparison target: a normal useful AI assistant "
+                  "(Claude/ChatGPT class) - context, instruction execution, "
+                  "reasoning, coding, knowledge, tool use, honesty, latency. "
+                  "Frontier models are far larger than a local Odin model; "
+                  "this scorecard measures the honest gap, it does not claim "
+                  "parity. Self-learning targets the weakest areas first.")
+
+
+def scorecard(report):
+    """Assistant scorecard from an audit report dict (or by_category dict).
+
+    Returns {areas: {area: {pass_rate, passed, total} or None},
+    weakest: [measured areas, weakest first], avg/max latency, note}.
+    """
+    report = report or {}
+    by_category = report.get("by_category", report)
+    areas = {}
+    for area, categories in SCORECARD_AREAS.items():
+        passed = sum(by_category.get(c, {}).get("passed", 0) for c in categories)
+        total = sum(by_category.get(c, {}).get("total", 0) for c in categories)
+        areas[area] = ({"pass_rate": round(100 * passed / total, 1),
+                        "passed": passed, "total": total} if total else None)
+    weakest = [name for name, _ in sorted(
+        ((n, r["pass_rate"]) for n, r in areas.items() if r),
+        key=lambda kv: kv[1])]
+    metrics = report.get("metrics", {})
+    return {"areas": areas, "weakest": weakest,
+            "avg_latency_seconds": metrics.get("avg_latency_seconds"),
+            "max_latency_seconds": metrics.get("max_latency_seconds"),
+            "note": SCORECARD_NOTE}
+
+
 # Failure taxonomy: failure type -> (component, recommended fix, retraining?)
 FAILURE_TAXONOMY = {
     "incorrect-facts": ("knowledge/grounding", "Update knowledge sources or enable retrieval/web grounding", False),
@@ -460,6 +509,8 @@ def build_report(topic, split, results, all_cases):
                     "failures_by_severity": dict(severity),
                     "failures_by_type": dict(Counter(f["failure_type"] for f in failures))},
         "metrics": metrics, "by_category": by_category,
+        "scorecard": scorecard({"by_category": by_category,
+                                "metrics": metrics}),
         "failures": failures, "results": results,
         "release_gate": {
             "passed": critical == 0 and (metrics["task_success_rate"] >= 80 if total else False),
@@ -502,6 +553,20 @@ def render_markdown(report, comparison=None):
               "| Category | Passed | Total | Pass rate |", "|---|---|---|---|"]
     for category, row in report["by_category"].items():
         lines.append(f"| {category} | {row['passed']} | {row['total']} | {row['pass_rate']}% |")
+    card = report.get("scorecard") or scorecard(report)
+    lines += ["", "## Assistant scorecard (Claude/ChatGPT comparison target)", "",
+              f"> {card['note']}", "",
+              "| Area | Passed | Total | Pass rate |", "|---|---|---|---|"]
+    for area, row in card["areas"].items():
+        if row:
+            lines.append(f"| {area.replace('_', ' ')} | {row['passed']} | "
+                         f"{row['total']} | {row['pass_rate']}% |")
+        else:
+            lines.append(f"| {area.replace('_', ' ')} | - | - | not measured |")
+    lines += [f"| latency (avg/max) | {card['avg_latency_seconds']}s | "
+              f"{card['max_latency_seconds']}s | measured |",
+              "", "Weakest first (self-learning targets these): "
+              + (", ".join(card["weakest"]) or "none measured")]
     if comparison:
         lines += ["", "## Regression vs previous report", "",
                   f"- Compared: {comparison['compared']} tests",

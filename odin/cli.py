@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "general-core-1"  # visible stamp: proves which build served a page
+BUILD = "self-learn-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -9344,6 +9344,17 @@ def main():
         ip.add_argument("--threshold", type=int, default=None, help="corrected examples needed before fine-tuning")
         ip.add_argument("--off", action="store_true", help="schedule: turn auto-training off")
         ip.add_argument("--yes", action="store_true", help="auto-train run: merge data and start fine-tuning when ready")
+    sl = sub.add_parser("self-learn", help="self-learning mode: AI studies new topics itself, memory now, auto fine-tune at threshold")
+    sl.add_argument("action", choices=["start", "status", "stop", "run-once", "schedule"], nargs="?", default="status")
+    sl.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name); omit for current AI")
+    sl.add_argument("--topic")
+    sl.add_argument("--source", action="append", default=[], help="user-approved source URL to study (repeatable)")
+    sl.add_argument("--learn-topic", action="append", default=[], help="user-approved topic to study (repeatable)")
+    sl.add_argument("--interval-hours", type=int, default=None, help="scheduled run cadence in hours")
+    sl.add_argument("--threshold", type=int, default=None, help="new examples needed before auto fine-tune")
+    sl.add_argument("--yes", action="store_true", help="run-once: when threshold is reached, merge data and start fine-tuning")
+    sl.add_argument("--offline", action="store_true", help="run-once: skip the audit gap scan")
+    sl.add_argument("--json", action="store_true", help="print status/summary as JSON")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -9665,6 +9676,184 @@ def cmd_improve(args):
     ui_note("Mine failures: odin improve run   Opt-in chat learning: "
             "odin improve run --opt-in   Schedule: odin auto-train schedule")
 
+_SELF_LEARN_AREA_TOPICS = {
+    "context": "conversation context follow-up questions",
+    "instruction_execution": "following instructions output format",
+    "reasoning": "logical reasoning problem solving",
+    "coding": "programming coding basics",
+    "knowledge": "general knowledge science facts",
+    "tool_use": "using tools web search retrieval",
+    "honesty": "honest answers uncertainty hallucination",
+}
+
+def _print_scorecard(card):
+    if not card:
+        return
+    ui_heading("Assistant scorecard (Claude/ChatGPT comparison target)")
+    for area, row in card["areas"].items():
+        label = area.replace("_", " ")
+        print(f"  {label:<24} " + (f"{row['passed']}/{row['total']} ({row['pass_rate']}%)"
+                                   if row else "not measured"))
+    print(f"  {'latency avg/max':<24} {card['avg_latency_seconds']}s / {card['max_latency_seconds']}s")
+    ui_note("Weakest first: " + (", ".join(card["weakest"]) or "none measured")
+            + ". Frontier models are far larger - this is the honest gap, not parity.")
+
+def _print_self_learn_status(st):
+    ui_heading(f"Odin self-learning - {ai_display_name(st['topic'])} ({st['topic']})")
+    print(f"  Enabled: {st['enabled']}   Every: {st['interval_hours']}h   "
+          f"Fine-tune threshold: {st['threshold']} examples")
+    print(f"  Learned topics: {', '.join(st['learned_topics']) or 'none yet'}")
+    print(f"  Queued to study: {', '.join(st['queued_topics']) or 'nothing'}")
+    print(f"  Knowledge graph: {st['graph_nodes']} concepts, {st['graph_edges']} relations, "
+          f"{st['conflicts']} conflicts kept as versions")
+    print(f"  Examples pending: {st['examples_pending']}   Preference pairs: {st['preference_pairs']}   "
+          f"Ready to fine-tune: {st['ready_to_finetune']}")
+    print(f"  Fine-tune state: {st['finetune_state']}   Last decision: {st['last_decision']}")
+    print(f"  Last run: {st['last_run_at'] or 'never'}   Next run: {st['next_run_at'] or 'not scheduled'}")
+    ui_note("Learned knowledge is in RAG memory immediately; model weights change "
+            "only after an accepted fine-tune. Private chats are never mined.")
+
+def cmd_self_learn(args):
+    """Self-learning mode (odin/selflearn.py): opt-in per AI. Discovers gaps
+    from audit failures + weakest scorecard areas + syllabus + approved
+    sources, studies public sources safely, stores a knowledge graph + RAG
+    memory, builds gated SFT/DPO data, and at threshold auto fine-tunes
+    through the existing Colab/Kaggle flow with audit accept/rollback."""
+    from . import selflearn as sl
+    cfg = load_config()
+    wanted = getattr(args, "ai", "") or getattr(args, "topic", None) or ""
+    topic = resolve_ai_topic(wanted) if wanted else cfg.get("topic", "general")
+    if wanted and not topic:
+        ui_warn(f"No AI named '{wanted}' on this PC yet. Build one with menu option 1.")
+        return
+    action = getattr(args, "action", "status") or "status"
+    if action in ("start", "schedule"):
+        st = sl.start(topic, home=HOME,
+                      interval_hours=getattr(args, "interval_hours", None),
+                      threshold=getattr(args, "threshold", None),
+                      approved_sources=getattr(args, "source", []),
+                      approved_topics=getattr(args, "learn_topic", []))
+        if getattr(args, "json", False):
+            print(json.dumps(st, ensure_ascii=False, indent=2)); return
+        ui_ok(f"Self-learning ON for {ai_display_name(topic)}. It will study new "
+              "topics itself; run 'odin self-learn run-once' for a pass now.")
+        _print_self_learn_status(st)
+        return
+    if action == "stop":
+        st = sl.stop(topic, home=HOME)
+        if getattr(args, "json", False):
+            print(json.dumps(st, ensure_ascii=False, indent=2)); return
+        ui_ok(f"Self-learning OFF for {ai_display_name(topic)}. Learned memory stays.")
+        return
+    if action == "run-once":
+        if not sl.status(topic, home=HOME)["enabled"]:
+            ui_warn("Self-learning is off for this AI (opt-in). "
+                    "Turn it on first: odin self-learn start")
+            return
+        from . import audit as audit_mod
+        report = None
+        if not getattr(args, "offline", False):
+            ui_heading(f"Odin self-learning - {ai_display_name(topic)}")
+            print("  Auditing to find gaps and weakest scorecard areas...")
+            report = audit_mod.run_audit(
+                lambda t, q, history=None, web=False: ask(t, q, history=history, web=web),
+                topic=topic, split="public", web=False)
+            _print_scorecard(report.get("scorecard"))
+        proj = load_json(HOME / "topics" / topic / "project.json", {})
+        syllabus = [str(x) for x in (proj.get("chapters") or proj.get("syllabus")
+                                     or proj.get("topics") or [])][:12]
+        if not syllabus and topic != "general":
+            syllabus = [topic.replace("-", " ")]
+        weak = []
+        if report:
+            weak = [_SELF_LEARN_AREA_TOPICS[a] for a in
+                    report["scorecard"]["weakest"][:2]
+                    if a in _SELF_LEARN_AREA_TOPICS]
+        print("  Studying new topics from public sources...")
+        summary = sl.run_once(
+            topic, home=HOME,
+            search_fn=lambda q: web_search(q, limit=5),
+            scrape_fn=lambda url: scrape_page(url),
+            audit_report=report, syllabus=syllabus, weak_areas=weak)
+        if getattr(args, "json", False):
+            print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
+        else:
+            print(f"  Learned: {', '.join(summary['learned_topics']) or 'nothing new this run'}")
+            print(f"  Sources fetched: {summary['sources_fetched']}   "
+                  f"Memory chunks added: {summary['chunks_added']}   "
+                  f"New examples: {summary['examples_added']}   "
+                  f"Conflicts kept: {summary['conflicts_found']}")
+            _print_self_learn_status(summary)
+        if summary.get("ready_to_finetune"):
+            if getattr(args, "yes", False):
+                added = sl.merge_into_train(topic, home=HOME)
+                ui_ok(f"Threshold reached: merged {added} self-learned examples "
+                      "into training data. Starting fine-tuning (Colab/Kaggle)...")
+                cfg = load_config(); cfg["topic"] = topic; save_config(cfg)
+                finetune_menu()
+                print("  Auditing after fine-tune for accept/rollback...")
+                after = audit_mod.run_audit(
+                    lambda t, q, history=None, web=False: ask(t, q, history=history, web=web),
+                    topic=topic, split="public", web=False)
+                decision = sl.record_finetune_decision(
+                    topic, home=HOME, before=report, after=after)
+                _print_scorecard(after.get("scorecard"))
+                (ui_ok if decision["decision"] == "accept" else ui_warn)(
+                    f"Fine-tune decision: {decision['decision']} "
+                    f"({'; '.join(decision['reasons'])}).")
+            else:
+                ui_ok("Ready to fine-tune: run 'odin self-learn run-once --yes' "
+                      "to merge data and start the Colab/Kaggle fine-tune.")
+        return
+    st = sl.status(topic, home=HOME)
+    if getattr(args, "json", False):
+        print(json.dumps(st, ensure_ascii=False, indent=2)); return
+    _print_self_learn_status(st)
+
+def menu_self_learn():
+    """Vertical menu entry for self-learning mode."""
+    topic = choose_ai_topic("self-learn")
+    if not topic:
+        ui_warn("Build an AI first with menu option 1 (Make your own AI).")
+        return
+    while True:
+        from . import selflearn as sl
+        _print_self_learn_status(sl.status(topic, home=HOME))
+        print()
+        ui_option(1, "Start self-learning", "(opt-in: AI studies new topics itself)")
+        ui_option(2, "Run one learning pass now", "(audit gaps -> study -> memory + examples)")
+        ui_option(3, "Schedule", "(set hours between runs + fine-tune threshold)")
+        ui_option(4, "Stop self-learning")
+        ui_option(5, "Back")
+        choice = ask_input("Select 1-5 [Enter = back]: ").strip()
+        if choice == "1":
+            cmd_self_learn(argparse.Namespace(action="start", ai=topic, topic=None,
+                                              source=[], learn_topic=[],
+                                              interval_hours=None, threshold=None,
+                                              yes=False, offline=False, json=False))
+        elif choice == "2":
+            yes = ask_input("Fine-tune automatically if threshold is reached? (y/N): ").strip().lower() == "y"
+            cmd_self_learn(argparse.Namespace(action="run-once", ai=topic, topic=None,
+                                              source=[], learn_topic=[],
+                                              interval_hours=None, threshold=None,
+                                              yes=yes, offline=False, json=False))
+        elif choice == "3":
+            hours = ask_input("Hours between runs [Enter = 24]: ").strip()
+            thresh = ask_input("Examples before auto fine-tune [Enter = 50]: ").strip()
+            cmd_self_learn(argparse.Namespace(
+                action="schedule", ai=topic, topic=None, source=[], learn_topic=[],
+                interval_hours=int(hours) if hours.isdigit() else None,
+                threshold=int(thresh) if thresh.isdigit() else None,
+                yes=False, offline=False, json=False))
+        elif choice == "4":
+            cmd_self_learn(argparse.Namespace(action="stop", ai=topic, topic=None,
+                                              source=[], learn_topic=[],
+                                              interval_hours=None, threshold=None,
+                                              yes=False, offline=False, json=False))
+        else:
+            return
+
+
 def cmd_audit(args):
     """AI evaluation / red-team / regression audit (odin/audit.py).
 
@@ -9720,6 +9909,7 @@ def cmd_audit(args):
         ui_note(f"Regression: fixed {comparison['fixed'] or 'none'}, "
                 f"newly broken {comparison['newly_broken'] or 'none'}, "
                 f"pass rate {comparison['pass_rate_before']}% -> {comparison['pass_rate_after']}%")
+    _print_scorecard(report.get("scorecard"))
     gate = report["release_gate"]["passed"]
     (ui_ok if gate else ui_warn)(
         f"Audit: {s['passed']}/{s['total']} passed ({s['pass_rate']}%), "
@@ -9778,6 +9968,7 @@ def _dispatch(args):
     elif args.cmd == "benchmark": cmd_benchmark(args)
     elif args.cmd == "audit": cmd_audit(args)
     elif args.cmd in ("improve", "auto-train"): cmd_improve(args)
+    elif args.cmd == "self-learn": cmd_self_learn(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -11331,7 +11522,8 @@ def show_help():
         c("6. Ongoing jobs", "fine-tuning status, auto-fetch when done"),
         c("7. How your AI is made", "visual walkthrough"),
         c("8. Detailed overview", "bullet tech info + judge questions"),
-        c("9. Exit", "close Odin (exit works in every panel)"),
+        c("9. Self-learning", "AI studies new topics itself, auto fine-tune at threshold"),
+        c("10. Exit", "close Odin (exit works in every panel)"),
         "",
         h("Ask & knowledge (RAG)"),
         c('odin ask "question"', "ask your local AI directly"),
@@ -11412,6 +11604,11 @@ def show_help():
         c("odin improve run --opt-in", "also learn from your QnA log (redacted, opt-in only)"),
         c("odin auto-train schedule", "set threshold/opt-in for automatic fine-tuning"),
         c("odin auto-train run --yes", "when ready: merge corrected data, start fine-tune"),
+        c("odin self-learn start [AI]", "opt-in: AI studies new topics itself (memory + auto fine-tune)"),
+        c("odin self-learn run-once [AI]", "one pass: audit gaps, study sources, graph + RAG memory"),
+        c("odin self-learn status [AI]", "learned topics, graph, examples, last/next run"),
+        c("odin self-learn schedule [AI]", "set run cadence + fine-tune threshold"),
+        c("odin self-learn stop [AI]", "turn self-learning off (learned memory stays)"),
         c("odin audit --judge --repeats 3", "teacher LLM judge + consistency repeats"),
         c("odin audit --compare odin-audit/audit-report.json", "regression diff vs previous audit"),
         c("odin history", "QnA log on this PC, by session/IP"),
@@ -11670,10 +11867,11 @@ def menu():
         print(f"  \033[38;5;208m{C['b']}6.{C['reset']} Ongoing jobs (fine-tuning status)")
         print(f"  \033[38;5;214m{C['b']}7.{C['reset']} How your AI is made (visual)")
         print(f"  \033[38;5;220m{C['b']}8.{C['reset']} Detailed overview (bullet tech info + judge questions)")
-        print(f"  \033[38;5;172m{C['b']}9.{C['reset']} Exit")
+        print(f"  \033[38;5;220m{C['b']}9.{C['reset']} Self-learning (AI studies new topics itself, auto fine-tune)")
+        print(f"  \033[38;5;172m{C['b']}10.{C['reset']} Exit")
         try:
             try:
-                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-9:{C['reset']} ").strip()
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-10:{C['reset']} ").strip()
             except MenuExit as e:
                 print("\nBye."); return
             if choice == "1": menu_train()
@@ -11684,14 +11882,15 @@ def menu():
             elif choice == "6": ongoing_jobs()
             elif choice == "7": how_ai_made()
             elif choice == "8": detailed_overview(ask_speak=True)
-            elif choice == "9": print("Bye."); return
+            elif choice == "9": menu_self_learn()
+            elif choice == "10": print("Bye."); return
         except MenuExit as e:
             if e.eof:
                 print("\nBye."); return
             print("\nBack to main menu.")
         else:
-            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8", "9"}:
-                print("Please enter a number from 1 to 9.")
+            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}:
+                print("Please enter a number from 1 to 10.")
         print()
 
 
@@ -13227,7 +13426,7 @@ def check_finetune(wait=False, quiet=False):
 
 
 # --- Export / import one .odin AI file + launch auto-fetch ---
-EXPORT_FILES = ("project.json", "rag.json", "train.jsonl", "eval.jsonl", "dataset-card.md", "evaluation.md", "MERGE-GUIDE.md", "knowledge.md", "judge-report.md", "detailed-overview.md")
+EXPORT_FILES = ("project.json", "rag.json", "train.jsonl", "eval.jsonl", "dataset-card.md", "evaluation.md", "MERGE-GUIDE.md", "knowledge.md", "judge-report.md", "detailed-overview.md", "knowledge-graph.json")
 
 def _slug_topic(topic):
     return re.sub(r"[^a-z0-9]+", "-", str(topic or "").lower()).strip("-")[:48].strip("-") or "general"
