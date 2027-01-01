@@ -173,4 +173,4 @@ class TestNextSteps(unittest.TestCase):
             "audited": True, "auto_run": True, "has_deployment": True,
             "deploy_up_to_date": True, "provider": "railway"})
         self.assertIn("Finished", done)
-        self.assertIn("## 10. Finished checklist", ns.MANUAL)
+        self.assertIn("## Step 10 - Finished checklist", ns.MANUAL)

@@ -1,84 +1,185 @@
-# Odin manual - make a good AI, step by step
+# Odin manual - when to select which option, step by step
 
 Odin is the teacher. You give one topic, Odin builds your own AI on
 your PC. No API key is needed to USE your AI. Teacher APIs
 (Gemini/Groq/OpenRouter) only help during training.
 
-## 1. Make your AI (5-15 minutes)
-Menu 1, or just run: odin
-Give one clear topic, for example:
-"Offline exam doubt solver for CBSE students with formulas, solved
-examples and practice questions."
-Odin checks your PC and recommends a model that fits. A weak laptop
-(4 GB RAM) should take Qwen3 0.6B or 1.7B. 4B needs about 8 GB RAM.
-Worked when: you see "Your AI is ready" and it answers a question.
-Common mistake: a vague topic like "AI". Be specific.
+This manual shows at startup after login. Press Enter to open the
+menu. Press H at that screen to hide it next time; bring it back
+any time with: odin manual --show-at-start
+Read it any time with: odin manual
 
-## 2. Teach it more (10-60 minutes, optional but powerful)
-Menu 11 Power tools -> 1 Parallel scrape -> choose your AI ->
-1 Teacher finds links -> 1000 links -> training rows YES.
-Odin hunts real links (search + Wikipedia + sitemaps + crawl),
-scrapes them, and pushes everything INTO your AI: RAG memory,
-training rows and neural schema. Ctrl+C pauses; run again to resume.
-Also add your own notes/PDFs from Menu 1 or the connect menu.
-Worked when: status shows chunks and training rows growing:
-odin power scrape status <AI>
-Common mistake: 10000 links first time. Start with 500-1000.
+## Quick map - the main menu (type odin, then a number)
 
-## 3. Check the data (1 minute)
-Menu 11 -> 2, or: odin power check-data <AI>
-It catches duplicates, leaked secrets and held-out questions.
-Worked when: "All checks passed".
+1. Make your own AI - select when: first time, or a new topic.
+2. Connect / share / integrate your AI (try-link, API, MCP, database) - select when: your AI is ready and others/apps must use it.
+3. Test your AI - select when: you want to chat, voice-chat or auto-test it.
+4. My AIs (name, model, topic, fine-tuned status) - select when: checking status or fine-tuning.
+5. Account (Google sign-in, API keys) - select when: sign-in, keys, logout, startup manual on/off.
+6. Ongoing jobs (fine-tuning status) - select when: a job is running or stuck.
+7. How your AI is made (visual) - select when: you want to understand or explain Odin.
+8. Detailed overview (bullet tech info + judge questions) - select when: judges, viva, or a full report.
+9. Self-learning (AI studies new topics itself, auto fine-tune) - select when: your AI should keep getting smarter.
+10. Auto-run (everything automatic: hourly sync, merge, deploy, self-update) - select once: turn it ON and forget manual updates.
+11. Power tools (optional: parallel scrape, data checks, agent guide, Blood) - select when: teaching lots of web knowledge or checking data.
+12. Exit - select when: you are done. Typing exit in any panel also returns to the main menu.
 
-## 4. Fine-tune (15-60 minutes on free cloud GPU)
-Menu 4 My AIs -> 1 Fine-tune. Colab is automatic and recommended.
-Your PC only uploads data; training runs on a free GPU.
-Worked when: an adapter downloads and Odin says fine-tuned.
-Common mistake: closing the laptop mid-upload. Keep it open once.
+## Step 1 - First time / no AI yet
 
-## 5. Merge (automatic; old adapters: one command)
-New fine-tunes merge automatically into a local model file.
-For an older downloaded adapter run: odin merge
-Worked when: My AIs shows "fine-tuned" and answers still work
+Situation: Odin just opened, no AI made yet.
+Select: 1. Make your own AI
+What happens: Odin checks your PC (RAM/CPU/GPU), recommends a
+model that fits, asks for a teacher API key only if none is saved
+(masked entry, saved keys are never re-asked), asks ONE topic,
+downloads the model, researches the topic, builds RAG memory,
+training data and the neural schema, names your AI, and auto-tests
+it with a judge report.
+Topic tip: be specific. Good: "Offline exam doubt solver for CBSE
+students with formulas, solved examples and practice questions."
+Bad: "AI".
+Model tip: weak laptop (4 GB RAM) -> Qwen3 0.6B or 1.7B.
+4B needs about 8 GB RAM and answers stronger but slower.
+Done when: you see "Your AI is ready" and it answers a question.
+Next step: Step 2 (teach more) or Step 5 (test it).
+
+## Step 2 - AI is made, teach it more knowledge
+
+Situation: your AI exists but answers are thin on its topic.
+Select: 11. Power tools -> 1. Parallel web scrape for training
+Then: choose WHICH AI -> 1. Teacher finds links for me ->
+how many links -> training rows YES -> Enter to run.
+What happens: the teacher writes search queries (never fake
+links), Odin hunts real links from search + Wikipedia + sitemaps
++ crawl, scrapes pages in parallel, and pushes everything INTO
+your AI: RAG chunks (usable in answers immediately), training
+rows in train.jsonl, and neural-schema concepts. Ctrl+C pauses;
+run again and it resumes - finished pages are never refetched.
+How many links?
+  100   = quick test, a few minutes. First try.
+  500   = good teaching round. Recommended for most AIs.
+  1000  = strong round, roughly 9-20 minutes.
+  5000  = deep round, about an hour. Let auto-run continue it.
+  10000 = maximum, 1.5-3.5 hours, 100-600 MB text. Overnight job.
+Your own notes/PDFs: add them from Menu 1 or Menu 2 (connect),
+or: odin rag add file.pdf
+Done when: odin power scrape status <AI> shows chunks and
+training rows growing, and a topic question uses the new knowledge.
+Next step: Step 3 (check data), then Step 4 (fine-tune).
+
+## Step 3 - Check the data before training
+
+Situation: after any scrape/teaching round, before fine-tuning.
+Select: 11. Power tools -> 2. Training-data property checks
+Or command: odin power check-data <AI>
+What happens: Odin checks every training row for duplicates,
+leaked secrets/API keys, held-out exam questions leaking into
+training, bad format and thinking-text leaks.
+Done when: "All checks passed".
+If it fails: read which rows failed, scrape/teach cleaner sources,
+check again. Never fine-tune on failed data.
+Next step: Step 4.
+
+## Step 4 - When to fine-tune (make knowledge permanent)
+
+Situation: status says new training rows are pending (about 50+
+is the auto threshold), or your AI is not fine-tuned yet.
+Select: 4. My AIs -> choose your AI -> 1. Fine-tune
+What happens: Colab (recommended, automatic) or Kaggle trains a
+LoRA adapter on a free cloud GPU - your PC only uploads data.
+The adapter downloads back and merges on YOUR PC into a local
+model file. Audit must improve, otherwise Odin rolls back.
+Old adapter downloaded but not merged? Run: odin merge
+Job running or stuck? Select: 6. Ongoing jobs - it shows status
+and auto-fetches the adapter when the job finishes.
+Done when: Menu 4 shows "fine-tuned" and answers still work
 offline with no API key.
+Common mistake: closing the laptop mid-upload. Keep it open once.
+Next step: Step 5 (test like a judge).
 
-## 6. Test it like a judge (5-15 minutes)
-odin audit --topic <AI>          (general + topic tests)
-odin teacher-exam run <AI>       (teacher asks pillar questions,
-                                  teaches weak spots, retests unseen)
-odin proof <AI>                  (proves runtime needs no API)
-Worked when: audit passes and weak topics are named, not hidden.
+## Step 5 - When to test (chat, audit, teacher exam)
 
-## 7. Share or deploy (5-20 minutes)
-Menu 2: try-link for friends (your PC must stay on), API key,
-MCP, database, SDKs for every language.
-Online 24x7: odin deploy online <AI>  (Railway/Render/Fly)
-Warning: a 4B AI needs about 8 GB RAM online; free 512 MB tiers
-cannot run it. A 0.6B AI fits small servers.
-Worked when: the link answers from your phone.
+Situation: after making, teaching or fine-tuning your AI.
+Select: 3. Test your AI - chat with it, voice chat, or run the
+automated test. Ask basic, topic, Hinglish and follow-up
+questions ("what is conductance of NaCl?" then "what is it?").
+Deeper proof, run these commands:
+  odin audit --topic <AI>       general + topic tests, weak areas named
+  odin teacher-exam run <AI>    teacher asks pillar questions,
+                                teaches weak spots conceptually,
+                                retests with unseen questions
+  odin proof <AI>               proves runtime needs no API key
+Done when: audit passes and weak topics are named, not hidden.
+If answers are weak: back to Step 2 (teach that weak area),
+then Step 4. Do not patch single questions.
+Next step: Step 6 (share/deploy) or Step 7 (keep learning).
 
-## 8. Keep it learning (one-time setup)
-Menu 9 Self-learning -> cloud setup, then Menu 10 Auto-run -> ON.
-Every hour Odin teaches its AIs again: cloud learns and
-fine-tunes, your PC merges, audit decides accept or rollback,
-deployed AIs update themselves.
-Worked when: odin auto status shows Enabled: True.
+## Step 6 - When to share / integrate / deploy
 
-## 9. Update - two paths, do not mix them
-Deployed AI: odin deploy update <AI>
-  (GitHub deploy repo push -> provider redeploy -> health check ->
-  automatic rollback if it fails. Auto-run does this for you.)
-Local AI: nothing manual. Auto-run self-updates Odin, new
-  knowledge is usable immediately, new adapters merge on your PC.
-  Restart share/serve (Menu 2) after a big update.
+Situation: your AI answers well and others must use it.
+Select: 2. Connect / share / integrate your AI
+Inside it you can: make a try-link (friends chat in a browser,
+no install, YOUR PC must stay on), create an API key, get MCP
+config for Claude Desktop/Cursor, connect a database, and get
+SDK code for JavaScript, Python, Rust, PHP and more languages.
+Online 24x7 (works with your PC off): odin deploy online <AI>
+Pick Railway/Render/Fly; Odin creates the GitHub deploy repo,
+pushes, sets keys and health-checks automatically.
+Warning: a 4B AI needs about 8 GB RAM online - free 512 MB
+tiers cannot run it. A 0.6B AI fits small servers.
+Done when: the link answers from your phone/another device.
+Next step: Step 7, and Step 8 for updates.
 
-## 10. Finished checklist
-[ ] Answers offline, no API key (odin proof <AI>)
-[ ] Audit passes (odin audit --topic <AI>)
-[ ] Data checks pass (odin power check-data <AI>)
-[ ] Fine-tuned and merged (Menu 4 shows fine-tuned)
-[ ] Shared/deployed link answers from another device
-[ ] Auto-run ON (odin auto status)
+## Step 7 - When to turn ON self-learning and auto-run
+
+Situation: your AI is made; you want it to keep improving alone.
+Select once: 9. Self-learning -> cloud setup for your AI.
+Then select once: 10. Auto-run -> ON.
+What happens: every hour Odin teaches its AIs again. Cloud
+learns new topics and fine-tunes an adapter at threshold; your
+PC downloads and merges it; audit decides accept or rollback;
+deployed AIs update themselves. PC off? Cloud keeps learning,
+merge/deploy happens at the next PC auto pass.
+Done when: odin auto status shows Enabled: True.
+Next step: nothing daily. Just test sometimes (Step 5).
+
+## Step 8 - How updates happen (two paths, do not mix them)
+
+Deployed AI (online on Railway/Render/Fly):
+  odin deploy update <AI>
+  -> push to the GitHub deploy repo -> provider redeploys ->
+  health check -> automatic rollback if unhealthy.
+  Auto-run (Step 7) does this hourly when knowledge changes.
+  Status: odin deploy status <AI>
+Local AI (only on this PC):
+  Nothing manual. Auto-run self-updates Odin hourly, new
+  knowledge is usable immediately, new adapters merge on your
+  PC (odin merge for an old one). Restart share/serve from
+  Menu 2 after a big update so friends get the new version.
+
+## Step 9 - When you want to understand or explain to judges
+
+Select: 7. How your AI is made (visual) - general AI layers
+(Backend -> LLM -> RAG -> Agents -> Evals -> System Design ->
+Security -> Deployment) plus how Odin trains your AI, and this
+manual.
+Select: 8. Detailed overview - bullet tech info + judge
+questions with answers, saved as detailed-overview.md.
+Account/keys problem? Select: 5. Account - Google sign-in,
+add/change/forget API keys, voice overview, logout, and the
+startup-manual on/off switch.
+
+## Step 10 - Finished checklist (your AI is fully ready when)
+
+[ ] Answers offline, no API key        (odin proof <AI>)
+[ ] Audit passes                       (odin audit --topic <AI>)
+[ ] Data checks pass                   (odin power check-data <AI>)
+[ ] Fine-tuned and merged              (Menu 4 shows fine-tuned)
+[ ] Shared/deployed link answers from another device (Menu 2)
+[ ] Self-learning + auto-run ON        (odin auto status)
 After every process Odin prints "Next steps to finish your AI"
-with exactly what is left. Full status any time:
-odin power scrape status <AI>   and   odin manual
+with exactly what is left and the exact menu/command for it.
+Full status any time: odin power scrape status <AI>
+This manual any time: odin manual
+Hide this manual at startup: press H on the startup screen, or
+odin manual --hide-at-start. Show it again:
+odin manual --show-at-start (or Menu 5 Account).
