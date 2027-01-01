@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "strong-teacher-1"  # visible stamp: proves which build served a page
+BUILD = "teacher-connector-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -1066,8 +1066,8 @@ def _teacher_cooling(provider):
 def _teacher_cooldown(provider, seconds=240):
     _TEACHER_STATE["dead_until"][provider] = time.time() + seconds
 
-def teacher(prompt):
-    """Optional: Gemini/Groq only if user set a key. Odin works without it.
+def _teacher_direct(prompt):
+    """Legacy direct Gemini/Groq/OpenRouter call (kept for reference).
     A rate-limited provider is cooled down and skipped silently for a few
     minutes instead of being retried (and re-announced) on every batch."""
     if key_path("teacher_key").exists():
@@ -1182,6 +1182,38 @@ def teacher(prompt):
             _teacher_notice("openrouter", "OpenRouter unavailable. (shown once)")
     return None
 
+
+def _connector_mod():
+    try:
+        from . import teacherconnector as _tc
+    except ImportError:
+        import teacherconnector as _tc
+    return _tc
+
+_TEACHER_PROVENANCE = {"provider": None, "model": None, "task": None}
+
+def teacher_complete(task, prompt):
+    """Unified Teacher Connector call, grouped by task quality.
+    Returns text or None; provenance in _TEACHER_PROVENANCE.
+    Never downgrades: unavailable group -> None -> caller pauses."""
+    tc = _connector_mod()
+    try:
+        out = tc.teacher_complete(HOME, task, prompt,
+                                  legacy_key_path=key_path)
+    except tc.TeacherUnavailable as e:
+        _teacher_failed(e.tried[-1] if e.tried else "teacher",
+                        "quota/unavailable - add another strong teacher "
+                        "(menu 13 Teacher Connector) or wait for reset")
+        return None
+    _TEACHER_PROVENANCE.update({"provider": out["provider"],
+                                "model": out["model"], "task": task})
+    _TEACHER_STATE["last_provider"] = out["provider"]
+    _TEACHER_STATE["last_failure"] = None
+    return out["text"]
+
+def teacher(prompt, task="general"):
+    return teacher_complete(task, prompt)
+
 # --- Strong-teacher gate: no weak fallback, pause and ask instead -------
 # Making/training an AI requires a working strong teacher API. If the
 # quota is reached Odin checkpoints, pauses (paused-teacher) and asks
@@ -1200,7 +1232,7 @@ def _strong_mod():
 def saved_teacher_providers():
     """Strong teachers the user has already saved (env or key files)."""
     out = []
-    for prov in _strong_mod().PROVIDERS:
+    for prov in _connector_mod().PROVIDERS:
         if os.getenv(prov["env"]):
             out.append(prov["id"]); continue
         try:
@@ -1260,13 +1292,22 @@ def ask_for_teacher_key(topic="your AI", stage="making your AI"):
                 f"{stage} needs a strong teacher API. "
                 "Add another teacher API key and work resumes "
                 "from the checkpoint:")
+        print(f"  0. Open Teacher Connector window (recommended: "
+              "sign in with Google on the provider site, paste key)")
         for i, prov in enumerate(st.PROVIDERS, 1):
             saved = " [key saved]" if prov["id"] in saved_teacher_providers() else ""
             print(f"  {i}. Add {prov['label']} key{saved}  "
                   f"{C['dim']}get one free: {prov['get_key']}{C['reset']}")
         print(f"  {len(st.PROVIDERS) + 1}. Pause here and return to the menu "
               "(job stays paused, resumes when a teacher is available)")
-        pick = ask_input(f"Select 1-{len(st.PROVIDERS) + 1}: ").strip()
+        pick = ask_input(f"Select 0-{len(st.PROVIDERS) + 1}: ").strip()
+        if pick == "0":
+            cmd_teacher_window()
+            if saved_teacher_providers() and teacher("Reply with exactly: OK"):
+                ui_ok("Strong teacher is working. Resuming.")
+                return _TEACHER_STATE.get("last_provider") or "connector"
+            ui_warn("Still no working strong teacher - Odin keeps asking.")
+            continue
         if pick == str(len(st.PROVIDERS) + 1):
             return None
         if not (pick.isdigit() and 1 <= int(pick) <= len(st.PROVIDERS)):
@@ -8127,6 +8168,12 @@ def _mcp_tools():
          "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "topic": {"type": "string"}}, "required": ["query"]}},
         {"name": "odin_query_database", "description": "Run one read-only SELECT query on the database connected with 'odin db add'. Writes are refused.",
          "inputSchema": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]}},
+        {"name": "teacher_complete", "description": "Unified strong-teacher call (Teacher Connector), grouped by task: exam/grading/schema/coding use strong teachers only; bulk/train-data/power-query use bulk teachers. No weak fallback - errors when quota ends so the job pauses.",
+         "inputSchema": {"type": "object", "properties": {"task": {"type": "string"}, "prompt": {"type": "string"}}, "required": ["prompt"]}},
+        {"name": "teacher_status", "description": "Teacher Connector status: grouped providers, added/ready/cooldown, quota counters. Keys are masked, never returned.",
+         "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "teacher_eval", "description": "Grade an answer with a strong teacher (grading group). Returns the teacher verdict text.",
+         "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}, "answer": {"type": "string"}}, "required": ["question", "answer"]}},
         {"name": "odin_info", "description": "Info about the current Odin AI: name, topic, model, knowledge chunks, connected databases.",
          "inputSchema": {"type": "object", "properties": {"topic": {"type": "string"}}}},
     ]
@@ -8151,6 +8198,26 @@ def _mcp_call_tool(name, args):
         return json.dumps(hits, indent=2) if hits else "No matching knowledge found."
     if name == "odin_query_database":
         return json.dumps(db_query(str(args.get("sql", ""))), indent=2, default=str)
+    if name == "teacher_complete":
+        out = teacher(str(args.get("prompt", "")),
+                      task=str(args.get("task") or "general"))
+        if not out:
+            raise ValueError("No strong teacher available - add one "
+                             "in menu 13 Teacher Connector or wait "
+                             "for quota reset. No weak fallback.")
+        return json.dumps({"text": out, **_TEACHER_PROVENANCE}, indent=2)
+    if name == "teacher_status":
+        return json.dumps(_connector_mod().status(HOME, key_path),
+                          indent=2)
+    if name == "teacher_eval":
+        out = teacher("Grade this answer for accuracy and completeness. "
+                      f"Question: {args.get('question','')}\n"
+                      f"Answer: {args.get('answer','')}\n"
+                      "Reply: score out of 10, then one line why.",
+                      task="grading")
+        if not out:
+            raise ValueError("No strong teacher available for grading.")
+        return out
     if name == "odin_info":
         return json.dumps(OdinAI(args.get("topic") or None).info(), indent=2)
     raise ValueError(f"Unknown tool: {name}")
@@ -8180,13 +8247,48 @@ def handle_mcp_message(msg):
     if method == "resources/list": return result({"resources": []})
     return error(-32601, f"Method not found: {method}")
 
+
+def cmd_teacher_window(wait=True):
+    """Open the Teacher Connector popup window (local only)."""
+    tc = _connector_mod()
+    server, url = tc.open_window(HOME, legacy_key_path=key_path)
+    ui_heading("Odin Teacher Connector")
+    ui_info("Window opened in your browser. Sign in with Google on "
+            "the provider's own site, create a key in its API "
+            "section, paste it in the window. Keys stay encrypted "
+            "on this PC. No weak fallback: quota end = pause + ask.")
+    ui_info(f"Window address (this PC only): {url.split('?')[0]}")
+    if wait and sys.stdin.isatty():
+        try:
+            ask_input("Press Enter here when you are done adding keys... ")
+        except Exception:
+            pass
+    server.shutdown()
+    return url
+
+def cmd_teacher(args):
+    action = getattr(args, "action", "setup") or "setup"
+    if action == "status":
+        tc = _connector_mod()
+        ui_heading("Teacher Connector status (grouped strong teachers)")
+        for row in tc.status(HOME, key_path):
+            ui_info(f"[{row['group']}] {row['label']}: {row['state']}"
+                    + (f" key {row['masked']}" if row["added"] else "")
+                    + f" | today {row['day_requests']} requests"
+                    + (f" | cooldown until {row['cooldown_until']}"
+                       if row["cooldown_until"] else ""))
+        ui_note("Add keys: odin teacher setup (popup window). "
+                "Quota end = pause + ask, never a weak fallback.")
+        return
+    cmd_teacher_window()
+
 def cmd_mcp(args):
     if getattr(args, "config", False):
         ui_heading("Add Odin to Claude Desktop / Cursor (MCP)")
         ui_note("Paste this into the app's MCP settings (claude_desktop_config.json or Cursor MCP settings), then restart the app:")
         print(json.dumps({"mcpServers": {"odin": {"command": "odin", "args": ["mcp"]}}}, indent=2))
         ui_note("If 'odin' is not on PATH there, use command \"python\" with args [\"-m\", \"odin.cli\", \"mcp\"].")
-        ui_note("Tools you get: odin_ask, odin_web_search, odin_scrape, odin_list_ais, odin_search_knowledge, odin_query_database, odin_info.")
+        ui_note("Tools you get: odin_ask, odin_web_search, odin_scrape, odin_list_ais, odin_search_knowledge, odin_query_database, odin_info, teacher_complete, teacher_status, teacher_eval.")
         return
     # stdio transport: one JSON-RPC message per line, nothing else on stdout.
     for line in sys.stdin:
@@ -8904,14 +9006,14 @@ def _power_hunt(topic, folder, count, bar):
 
 
 def _power_teacher_queries(topic, count):
-    """Teacher AI writes diverse search queries (never URLs). Falls
-    back to topic/schema queries when no key or rate-limited."""
+    """Teacher AI writes diverse search queries (never URLs).
+    Strong teacher required: no teacher = pause, no weak fallback."""
     pt = _power_mod()
     needed = max(20, min(160, -(-count // 4)))
     label = ai_display_name(topic)
     topic_label = f"{label} ({topic.replace('-', ' ')})"
     pillars = _power_pillars(topic)
-    queries, source = [], "topic/schema fallback (no teacher answer)"
+    queries, source = [], "teacher AI"
     try:
         reply = teacher(
             "You are planning web research to train a local AI "
@@ -8921,20 +9023,15 @@ def _power_teacher_queries(topic, count):
             "line, no numbering, no URLs, no explanations) covering "
             "every major subtopic: guides, tutorials, official docs, "
             "examples, mistakes, advanced topics, recent updates. "
-            "Queries only - Odin will find the real links itself.")
+            "Queries only - Odin will find the real links itself.",
+            task="power-query")
         queries = pt.parse_queries(reply, needed=needed)
         if queries:
             source = "teacher AI"
     except Exception:
         queries = []
-    if len(queries) < needed:
-        for q in pt.fallback_queries(topic_label, pillars, needed):
-            if q.lower() not in {x.lower() for x in queries}:
-                queries.append(q)
-            if len(queries) >= needed:
-                break
-        if source == "teacher AI":
-            source = "teacher AI + topic/schema fallback"
+    if not queries:
+        pause_for_teacher(topic, "power scrape link hunt (teacher queries)")
     return queries, source
 
 
@@ -10409,6 +10506,8 @@ def main():
     sdk.add_argument("--write", action="store_true", help="write snippet files (default folder: odin-sdk)")
     sdk.add_argument("--out", default="", help="folder for --write")
     sdk.add_argument("--base-url", default="", help="API base URL baked into snippets (default http://127.0.0.1:8765)")
+    tc_ = sub.add_parser("teacher", help="Teacher Connector: popup window to add grouped strong teacher APIs (Google sign-in on provider site, paste key); no weak fallback")
+    tc_.add_argument("action", choices=["setup", "window", "status"], nargs="?", default="setup")
     mc = sub.add_parser("mcp", help="MCP server for Claude Desktop / Cursor (stdio)"); mc.add_argument("--config", action="store_true", help="print the config JSON to paste into the app")
     dp = sub.add_parser("deploy", help="deploy your AI online, guided: odin deploy online THOR (Render/Railway/Fly/VPS)"); dp.add_argument("ai", nargs="*", default=[], help="online + AI name, e.g. odin deploy online THOR"); dp.add_argument("--provider", choices=["render","railway","fly","vps"], default="", help="skip the guided pick"); dp.add_argument("--online", action="store_true", help="online deployment (same as the word online)"); dp.add_argument("--yes", "-y", action="store_true", help="no questions, Render default"); dp.add_argument("--open", action="store_true", help="open the provider page in your browser"); dp.add_argument("--write", action="store_true", help=argparse.SUPPRESS); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true"); dp.add_argument("--no-auto", action="store_true", help="only write the folder, no GitHub/provider automation"); dp.add_argument("--repo", default="", help="GitHub repo owner/name to create/push (default: <ai>.odin.build)"); dp.add_argument("--public", action="store_true", help="create the deploy repo public (default private)"); dp.add_argument("--frontend", default="", help="Vercel project folder to update ODIN_API_URL/KEY and redeploy"); dp.add_argument("--url", default="", help="existing service URL: health-check + frontend update only"); dp.add_argument("--skip-push", action="store_true", help="skip GitHub repo create/push"); dp.add_argument("--json", action="store_true", help="deploy update/status: print JSON")
     db = sub.add_parser("db", help="connect a database (SQLite built in, Postgres/MySQL via ODIN_DATABASE_URL)"); db.add_argument("action", choices=["add", "list", "tables", "query", "learn", "remove"], nargs="?", default="list"); db.add_argument("rest", nargs="*"); db.add_argument("--name", default=""); db.add_argument("--topic"); db.add_argument("--limit", type=int, default=100)
@@ -11231,7 +11330,7 @@ def cmd_teacher_exam(args):
     report = tex.run_exam(
         topic,
         ask_fn=lambda q: ask(topic, q, web=False),
-        teacher_fn=lambda prompt: teacher(prompt) or None,
+        teacher_fn=lambda prompt: teacher(prompt, task="exam") or None,
         graph=_load_schema_graph(topic),
         chapters=proj.get("chapters") or [],
         rag_chunks=chunks, home=HOME,
@@ -11493,7 +11592,7 @@ def cmd_audit(args):
     cfg = load_config(); topic = getattr(args, "topic", None) or cfg.get("topic", "general")
     judge_fn = None
     if getattr(args, "judge", False):
-        judge_fn = lambda prompt: teacher(prompt) or ""
+        judge_fn = lambda prompt: teacher(prompt, task="grading") or ""
         ui_note("Teacher LLM judge on (rule graders still run; judge never overrides them).")
     def _progress(i, total, case):
         print(f"  [{i}/{total}] {case['id']} {case['category']}: {case['input'][:70]}")
@@ -11600,6 +11699,7 @@ def _dispatch(args):
     elif args.cmd == "proof": cmd_proof(args)
     elif args.cmd == "power": cmd_power(args)
     elif args.cmd == "sdk": cmd_sdk(args)
+    elif args.cmd == "teacher": cmd_teacher(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
     elif args.cmd == "db": cmd_db(args)
@@ -12243,13 +12343,16 @@ def _teacher_training_rows(topic, target, progress=True):
                     f"Create {want} unique training examples for a small local AI about '{topic}'. "
                     f"Category: {cat} - {desc}. {_TRAIN_RULES}{fix}\n"
                     "Output only JSON lines, each exactly: "
-                    "{\"instruction\": \"...\", \"output\": \"...\"}. No other text.")
+                    "{\"instruction\": \"...\", \"output\": \"...\"}. No other text.",
+                    task="train-data")
             except Exception:
                 out = None
             if not out:
                 break
             for raw in _parse_teacher_rows(out):
-                raw = dict(raw, category=cat, source="teacher")
+                raw = dict(raw, category=cat, source="teacher",
+                           teacher_provider=_TEACHER_PROVENANCE.get("provider"),
+                           teacher_model=_TEACHER_PROVENANCE.get("model"))
                 clean, reason = _clean_training_row(raw)
                 if clean:
                     got.append(clean)
@@ -13330,6 +13433,8 @@ def show_help():
         c("odin merge", "merge adapter into base + Q4_K_M GGUF, download and select it (automatic)"),
         c("odin finetune-status --wait", "wait here until fine-tuning finishes"),
         c("odin kaggle", "guided Kaggle sign-in, phone verify + API token"),
+        c("odin teacher setup", "Teacher Connector popup: add grouped strong teacher APIs (Google sign-in on provider site, paste key)"),
+        c("odin teacher status", "grouped teachers: added/ready/cooldown, quota counters"),
         c("odin teacher-exam run THOR", "teacher pillars, hardcore questions, teach, unseen retest"),
         c("odin teacher-exam status THOR", "weak/strong pillars, hallucination before/after"),
         c("odin proof THOR", "judge proof: offline no-key audit, runtime has no teacher API"),
@@ -13603,7 +13708,7 @@ def menu_account():
             val = getpass.getpass("Paste key (hidden): ").strip()
             if val:
                 f = key_path(keys[int(pick)-1][0]); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(val, encoding="utf-8")
-                print("Saved. It will be used automatically, with fallback to other saved APIs.")
+                print("Saved. It joins your grouped strong teachers in the Teacher Connector (menu 13).")
     elif action == "Forget a specific API key":
         if not saved: print("Nothing to forget."); return
         for i, (n, label) in enumerate(saved, 1): print(f"  \033[38;5;220m\033[1m{i}.\033[0m {label}")
@@ -13636,6 +13741,7 @@ MENU_ITEMS = [
     ("10", "Auto-run (everything automatic: hourly sync, merge, deploy, self-update)", 220),
     ("11", "Power tools (optional: parallel scrape, data checks, agent guide, Blood)", 220),
     ("12", "Exit", 172),
+    ("13", "Teacher Connector (add strong teacher APIs, grouped, no fallback)", 226),
 ]
 
 def menu():
@@ -13675,7 +13781,7 @@ def menu():
             print(f"  \033[38;5;{_color}m{C['b']}{_num}.{C['reset']} {_label}")
         try:
             try:
-                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 0-12:{C['reset']} ").strip()
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 0-13:{C['reset']} ").strip()
             except MenuExit as e:
                 print("\nBye."); return
             if choice == "0": menu_manual()
@@ -13691,13 +13797,14 @@ def menu():
             elif choice == "10": menu_auto()
             elif choice == "11": menu_power()
             elif choice == "12": print("Bye."); return
+            elif choice == "13": cmd_teacher_window()
         except MenuExit as e:
             if e.eof:
                 print("\nBye."); return
             print("\nBack to main menu.")
         else:
-            if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}:
-                print("Please enter a number from 0 to 12.")
+            if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"}:
+                print("Please enter a number from 0 to 13.")
         print()
 
 

@@ -29,7 +29,7 @@ def build_checklist(topic, name, state):
         pause = s.get("teacher_pause") or {}
         add(f"PAUSED (paused-teacher): {pause.get('stage', 'making')} - "
             "AI is NOT finished yet", False,
-            "Add another teacher API key (Menu 5 Account) or wait for "
+            "Add another strong teacher (Menu 13 Teacher Connector window, or: odin teacher setup) or wait for "
             "quota reset"
             + (f" ({pause['reset_at']})" if pause.get("reset_at") else "")
             + "; work resumes from the checkpoint automatically "
@@ -172,6 +172,7 @@ Save and open the PDF any time with: odin manual --pdf
 10. Auto-run (everything automatic: hourly sync, merge, deploy, self-update) - select once: turn it ON and forget manual updates.
 11. Power tools (optional: parallel scrape, data checks, agent guide, Blood) - select when: teaching lots of web knowledge or checking data.
 12. Exit - select when: you are done. Typing exit in any panel also returns to the main menu.
+13. Teacher Connector (add strong teacher APIs, grouped, no fallback) - select when: Odin asks for a teacher, quota ended, or you want more teachers. A popup window opens: sign in with Google on the provider's own site, create a key in its API section, paste it in the window. Teachers are grouped: Strong (Gemini, Grok, OpenRouter, NVIDIA) for exam/grading/schema/coding; Bulk (Groq, Cloudflare, Cerebras, Cohere) for training data; Search (Tavily, Exa, Brave) for research. No weak fallback: quota end = pause + ask.
 
 ## Step 1 - First time / no AI yet
 
