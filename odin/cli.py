@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "cloud-setup-fix-1"  # visible stamp: proves which build served a page
+BUILD = "deploy-export-fix-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -13661,34 +13661,105 @@ def _sanitize(obj):
         return [_sanitize(v) for v in obj]
     return obj
 
+LAST_EXPORT_ERROR = ""
+
+def _export_fail(reason):
+    global LAST_EXPORT_ERROR
+    LAST_EXPORT_ERROR = reason
+    print(f"Export failed: {reason}")
+    return None
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def _replace_file(src, dst):
+    """Atomic replace that survives a read-only/locked destination
+    (git-lfs marks ai.odin read-only on Windows; a running server or
+    antivirus can hold it briefly). Retries, then removes the old file
+    (chmod first) and moves the new one in."""
+    last = None
+    for attempt in range(5):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as exc:
+            last = exc
+            try:
+                if dst.exists():
+                    os.chmod(dst, 0o644)
+            except OSError:
+                pass
+            if attempt == 2:
+                try:
+                    dst.unlink()
+                except OSError:
+                    pass
+            time.sleep(0.4 * (attempt + 1))
+    raise last
+
 def export_ai(topic=None, out=None):
     """Bundle one AI into a single .odin file: knowledge, training data,
     judge report and adapter if present. Never API keys, never the base
-    model weights (the manifest names the model so import can fetch it)."""
-    import hashlib, zipfile
+    model weights (the manifest names the model so import can fetch it).
+
+    Robust for deploy auto-update: files are streamed into the zip
+    (a 100+ MB adapter is never loaded whole into memory), the zip is
+    written to a temp file beside the target and atomically moved over
+    it (a read-only/locked old ai.odin cannot break the export), locked
+    source files are retried, and every failure prints + records the
+    exact reason in LAST_EXPORT_ERROR instead of a generic message."""
+    import zipfile
+    global LAST_EXPORT_ERROR
+    LAST_EXPORT_ERROR = ""
     cfg = load_config()
     topic = _slug_topic(topic or cfg.get("topic", ""))
     folder = HOME / "topics" / topic
     if not folder.is_dir():
-        print(f"No AI named '{topic}' on this PC. Build one with menu option 1, or check My AIs (option 4).")
-        return None
+        return _export_fail(
+            f"no AI folder for '{topic}' at {folder}. Build one with menu "
+            "option 1, or check My AIs (option 4).")
     proj = _sanitize(load_json(folder / "project.json", {}))
     model_name = proj.get("model") or cfg.get("model", "")
     model = next((m for m in MODELS if m["name"] == model_name), None)
-    entries = {}  # arcname -> bytes
+    # arcname -> source Path (streamed) or bytes (sanitized project.json)
+    entries = {}
     for name in EXPORT_FILES:
         f = folder / name
         if f.is_file():
-            entries[f"ai/{name}"] = (json.dumps(proj, indent=2).encode() if name == "project.json"
-                                     else f.read_bytes())
+            entries[f"ai/{name}"] = (json.dumps(proj, indent=2).encode()
+                                     if name == "project.json" else f)
     adapter_dir = folder / "adapter"
     if adapter_dir.is_dir():
         for f in sorted(adapter_dir.rglob("*")):
             if f.is_file() and f.name != "odin-adapter.zip":
-                entries[f"ai/adapter/{f.relative_to(adapter_dir).as_posix()}"] = f.read_bytes()
+                entries[f"ai/adapter/{f.relative_to(adapter_dir).as_posix()}"] = f
     if "ai/rag.json" not in entries and "ai/project.json" not in entries:
-        print(f"'{topic}' has no knowledge or project data yet - nothing worth exporting.")
-        return None
+        return _export_fail(
+            f"'{topic}' has no knowledge or project data in {folder} yet - "
+            "nothing worth exporting.")
+    hashes = {}
+    for arc, src in entries.items():
+        if isinstance(src, bytes):
+            hashes[arc] = hashlib.sha256(src).hexdigest()
+            continue
+        last = None
+        for attempt in range(4):  # locked by sync/antivirus: brief retry
+            try:
+                hashes[arc] = _sha256_file(src)
+                last = None
+                break
+            except OSError as exc:
+                last = exc
+                time.sleep(0.5 * (attempt + 1))
+        if last is not None:
+            return _export_fail(
+                f"could not read {src} ({last}). Close anything using that "
+                "file (a running Odin share/serve, sync or antivirus scan), "
+                "then run the command again.")
     manifest = {
         "format": "odin-ai", "version": 1, "topic": topic,
         "model": model_name, "model_file": model["file"] if model else "",
@@ -13697,17 +13768,42 @@ def export_ai(topic=None, out=None):
         "chunks": proj.get("chunks"), "train_examples": proj.get("train_examples"),
         "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "contains": sorted(entries),
-        "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in entries.items()},
+        "sha256": hashes,
         "note": "No API keys and no base-model weights inside. Import with: odin import <file>.odin",
     }
     out_path = Path(out).expanduser() if out else Path.cwd() / f"{topic}.odin"
     if out_path.suffix.lower() != ".odin":
         out_path = out_path.with_suffix(".odin")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("manifest.json", json.dumps(manifest, indent=2))
-        for arc, data in entries.items():
-            z.writestr(arc, data)
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return _export_fail(f"could not create folder {out_path.parent} ({exc}).")
+    tmp_path = out_path.with_name(out_path.name + f".tmp-{os.getpid()}.odin")
+    try:
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED,
+                             allowZip64=True) as z:
+            z.writestr("manifest.json", json.dumps(manifest, indent=2))
+            for arc, src in entries.items():
+                if isinstance(src, bytes):
+                    z.writestr(arc, src)
+                else:
+                    z.write(src, arc)  # streamed, adapter never fully in RAM
+        # Verify the temp zip before it replaces anything live.
+        with zipfile.ZipFile(tmp_path) as z:
+            bad = z.testzip()
+            if bad:
+                raise OSError(f"zip entry {bad} is corrupt")
+            json.loads(z.read("manifest.json").decode("utf-8", "ignore"))
+        _replace_file(tmp_path, out_path)
+    except OSError as exc:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        return _export_fail(
+            f"could not write {out_path} ({exc}). Check the folder is "
+            "writable, the disk has space, and no running Odin server is "
+            "holding the old file, then run the command again.")
     size_kb = max(1, out_path.stat().st_size // 1024)
     print(f"{C['green']}Exported your AI:{C['reset']} {out_path} ({size_kb} KB)")
     print(f"  Topic: {topic} | Model: {model_name or 'not set'} | Fine-tuned adapter: {'yes' if manifest['finetuned'] else 'no'}")

@@ -1,4 +1,7 @@
+import io
 import json
+import os
+import zipfile
 import subprocess
 import tempfile
 import unittest
@@ -16,10 +19,20 @@ class FakeCli:
     def ai_display_name(self, topic):
         return topic.upper()
 
+    LAST_EXPORT_ERROR = ""
+
     def export_ai(self, topic, out):
         folder = self.HOME / "topics" / topic
         data = (folder / "rag.json").read_bytes()
-        Path(out).write_bytes(b"ODIN-EXPORT:" + data)
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("manifest.json", json.dumps(
+                {"format": "odin-ai", "topic": topic}))
+            z.writestr("ai/rag.json", data)
+            adapter = folder / "adapter"
+            if adapter.is_dir():
+                for f in sorted(adapter.rglob("*")):
+                    if f.is_file():
+                        z.write(f, f"ai/adapter/{f.name}")
         return Path(out)
 
     def ui_info(self, *a):
@@ -168,6 +181,81 @@ class DeployUpdateTests(unittest.TestCase):
         finally:
             deploy_auto.LFS_THRESHOLD, deploy_auto.PART_SIZE = \
                 old_threshold, old_part
+
+
+    def test_export_retry_after_none_and_lock(self):
+        # Srijeet PC failure: export returned nothing twice. Transient
+        # None / locked-file raise must retry and then go live.
+        real = self.cli.export_ai
+        calls = {"n": 0}
+
+        def flaky(topic, out):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                self.cli.LAST_EXPORT_ERROR = "could not read adapter (locked)"
+                return None
+            if calls["n"] == 2:
+                raise PermissionError("ai.odin held by another process")
+            return real(topic, out)
+
+        self.cli.export_ai = flaky
+        local = deploy_update.local_version("thor", cli=self.cli)
+        result = deploy_update.update_deployment(
+            self.cli, "thor", health_fn=self.healthy(local["version"]),
+            sleep_fn=lambda s: None, minutes=1)
+        self.assertTrue(result["updated"], result)
+        self.assertEqual(calls["n"], 3)
+
+    def test_export_readonly_existing_ai_odin(self):
+        # git-lfs leaves ai.odin read-only on Windows.
+        os.chmod(self.folder / "ai.odin", 0o444)
+        local = deploy_update.local_version("thor", cli=self.cli)
+        result = deploy_update.update_deployment(
+            self.cli, "thor", health_fn=self.healthy(local["version"]),
+            sleep_fn=lambda s: None, minutes=1)
+        self.assertTrue(result["updated"], result)
+
+    def test_export_failure_exact_reason(self):
+        self.cli.LAST_EXPORT_ERROR = (
+            "could not read C:/Users/x/.odin/topics/thor/adapter/"
+            "adapter_model.safetensors (Permission denied)")
+        self.cli.export_ai = lambda topic, out: None
+        result = deploy_update.update_deployment(
+            self.cli, "thor", sleep_fn=lambda s: None, minutes=1)
+        self.assertFalse(result["updated"])
+        self.assertIn("adapter_model.safetensors", result["reason"])
+        self.assertIn("Permission denied", result["reason"])
+
+    def test_real_export_thor_like_adapter(self):
+        # Real cli.export_ai with a THOR-like adapter dir, exported over
+        # a read-only existing ai.odin, verified as a valid .odin zip.
+        from odin import cli as real_cli
+        topic_dir = self.home / "topics" / "thor"
+        adapter = topic_dir / "adapter"
+        adapter.mkdir()
+        (adapter / "adapter_config.json").write_text('{"r": 16}')
+        (adapter / "adapter_model.safetensors").write_bytes(b"x" * 300000)
+        (topic_dir / "project.json").write_text(json.dumps(
+            {"topic": "thor", "model": "Qwen3 4B", "finetuned": True}))
+        old_home = real_cli.HOME
+        real_cli.HOME = self.home
+        try:
+            self.cli.export_ai = real_cli.export_ai
+            os.chmod(self.folder / "ai.odin", 0o444)
+            local = deploy_update.local_version("thor", cli=self.cli)
+            result = deploy_update.update_deployment(
+                self.cli, "thor", health_fn=self.healthy(local["version"]),
+                sleep_fn=lambda s: None, minutes=1)
+            self.assertTrue(result["updated"], result)
+            with zipfile.ZipFile(self.folder / "ai.odin") as z:
+                names = z.namelist()
+                manifest = json.loads(z.read("manifest.json"))
+            self.assertIn("ai/adapter/adapter_model.safetensors", names)
+            self.assertTrue(manifest["finetuned"])
+            self.assertIn("ai/adapter/adapter_model.safetensors",
+                          manifest["sha256"])
+        finally:
+            real_cli.HOME = old_home
 
     def test_no_deployment_is_honest(self):
         result = deploy_update.update_deployment(self.cli, "unknown-ai")

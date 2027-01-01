@@ -115,17 +115,25 @@ def local_version(topic, cli=None, home=None):
         except Exception:
             pass
     digest.update(f"topic={topic}\nmodel={model}\n".encode())
+    def _hash_into(label, path):
+        digest.update(label.encode() + b"\0")
+        try:
+            with open(path, "rb") as fh:  # streamed: adapter is 100+ MB
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except OSError:
+            digest.update(b"<unreadable>")
+        digest.update(b"\0")
     for name in _HASH_FILES:
         path = folder / name
         if path.is_file():
-            digest.update(name.encode() + b"\0" + path.read_bytes() + b"\0")
+            _hash_into(name, path)
     for sub in ("adapter", "adapter-cloud"):
         base = folder / sub
         if base.is_dir():
             for path in sorted(base.rglob("*")):
                 if path.is_file() and path.name != "odin-adapter.zip":
-                    digest.update(str(path.relative_to(folder)).encode()
-                                  + b"\0" + path.read_bytes() + b"\0")
+                    _hash_into(str(path.relative_to(folder)), path)
     full = digest.hexdigest()
     return {"topic": topic, "model": model, "hash": full,
             "version": full[:12]}
@@ -309,6 +317,97 @@ def verify_frontend_env(state, frontend=""):
     return result
 
 
+
+# ------------------------------------------------------------------ export
+def _diagnose_export(cli, topic, folder, home=None):
+    """Exact, friendly reason an export produced nothing."""
+    exact = getattr(cli, "LAST_EXPORT_ERROR", "") if cli is not None else ""
+    if exact:
+        return exact
+    ai_folder = _home(cli, home) / "topics" / topic
+    if not ai_folder.is_dir():
+        return (f"no AI folder for '{topic}' at {ai_folder}; check the AI "
+                "name with 'odin' option 4 (My AIs)")
+    if not (ai_folder / "rag.json").is_file() and \
+            not (ai_folder / "project.json").is_file():
+        return (f"'{topic}' has no rag.json/project.json in {ai_folder} "
+                "yet; build or sync it first")
+    if not Path(folder).is_dir():
+        return f"deploy folder {folder} does not exist"
+    if not os.access(folder, os.W_OK):
+        return (f"deploy folder {folder} is not writable; check its "
+                "permissions or move it, then run sync again")
+    return ("export returned no file and gave no reason; run "
+            f"'odin export {topic}' to see the exact error")
+
+
+def _verify_export(path, topic):
+    """A real .odin zip: manifest parses, topic matches, entries sane."""
+    import zipfile
+    path = Path(path)
+    if not path.is_file() or path.stat().st_size == 0:
+        return "export file is missing or empty"
+    try:
+        with zipfile.ZipFile(path) as z:
+            manifest = json.loads(z.read("manifest.json").decode(
+                "utf-8", "ignore"))
+            names = z.namelist()
+    except Exception as exc:
+        return f"export file is not a valid .odin zip ({exc})"
+    if manifest.get("format") != "odin-ai":
+        return "export manifest format is not odin-ai"
+    if manifest.get("topic") not in ("", topic):
+        return (f"export is for topic '{manifest.get('topic')}', "
+                f"not '{topic}'")
+    if not any(n.startswith("ai/") for n in names):
+        return "export contains no AI data entries"
+    return ""
+
+
+def _export_updated_ai(cli, topic, folder, home=None, attempts=3,
+                       sleep_fn=None):
+    """Export to a fresh temp name (never over the possibly read-only /
+    locked live ai.odin), verify it, then move it into place. Retries
+    transient locks. Returns (ok, exact_reason)."""
+    folder = Path(folder)
+    target = folder / "ai.odin"
+    sleep = sleep_fn or time.sleep
+    reason = "export did not run"
+    for attempt in range(attempts):
+        tmp = folder / f"ai-update-{os.getpid()}-{attempt}.odin"
+        try:
+            exported = cli.export_ai(topic, str(tmp)) \
+                if cli is not None and hasattr(cli, "export_ai") else None
+        except Exception as exc:  # locked file, disk full, ...
+            exported = None
+            reason = f"export raised {type(exc).__name__}: {exc}"
+        if exported:
+            problem = _verify_export(tmp, topic)
+            if not problem:
+                try:
+                    if target.exists():
+                        try:
+                            os.chmod(target, 0o644)  # git-lfs read-only
+                        except OSError:
+                            pass
+                    os.replace(tmp, target)
+                    return True, ""
+                except OSError as exc:
+                    reason = (f"exported fine but could not replace "
+                              f"{target} ({exc}); close anything holding "
+                              "that file and run sync again")
+            else:
+                reason = problem
+        elif "export raised" not in reason:
+            reason = _diagnose_export(cli, topic, folder, home)
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        if attempt < attempts - 1:
+            sleep(1.0 * (attempt + 1))
+    return False, reason
+
 # ------------------------------------------------------------------ update
 def update_deployment(cli, topic, home=None, folder=None, health_fn=None,
                       sleep_fn=None, minutes=30, audit_fn=None,
@@ -358,10 +457,10 @@ def update_deployment(cli, topic, home=None, folder=None, health_fn=None,
                 (folder / fname).write_text(content, encoding="utf-8")
     except Exception:
         pass  # existing deploy files still serve; version file carries it
-    exported = cli.export_ai(topic, str(folder / "ai.odin")) \
-        if cli is not None and hasattr(cli, "export_ai") else None
+    exported, export_reason = _export_updated_ai(
+        cli, topic, folder, home=home, sleep_fn=sleep_fn)
     if not exported:
-        result["reason"] = "could not export the updated AI"
+        result["reason"] = f"could not export the updated AI: {export_reason}"
         return result
     version_doc = {"format": "odin-deployed-version", "topic": topic,
                    "name": name, "version": local["version"],
@@ -376,6 +475,9 @@ def update_deployment(cli, topic, home=None, folder=None, health_fn=None,
     split = _da.split_ai_export(cli, folder) if cli is not None else \
         {"parts": []}
     result["parts"] = len(split.get("parts") or [])
+    if result["parts"]:
+        _git(folder, "rm", "--cached", "--ignore-unmatch", "ai.odin",
+             timeout=120)
     try:
         commit, pushed = _commit_push(
             cli, folder,
