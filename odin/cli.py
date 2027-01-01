@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "auto-clean-output-1"  # visible stamp: proves which build served a page
+BUILD = "neural-schema-2"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -5038,6 +5038,33 @@ def _general_answer(q):
             return f"Hinglish/Hindi me: {hi}"
     return None
 
+_SCHEMA_CACHE = {}
+
+def _load_schema_graph(topic):
+    """Neural schema v2 graph for an AI (universal core grafted), cached
+    by file mtime so answering stays fast on weak laptops."""
+    path = HOME / "topics" / _slug_topic(topic or "general") / "knowledge-graph.json"
+    try:
+        mtime = path.stat().st_mtime if path.is_file() else 0
+    except OSError:
+        mtime = 0
+    cached = _SCHEMA_CACHE.get(str(path))
+    if cached and cached[0] == mtime:
+        return cached[1]
+    from . import schema as _schema
+    graph = load_json(path, {}) if mtime else {}
+    proj = load_json(path.parent / "project.json", {})
+    graph = _schema.graft(graph, topic, proj.get("model", ""))
+    _SCHEMA_CACHE[str(path)] = (mtime, graph)
+    return graph
+
+def _schema_reason_context(topic, question):
+    try:
+        from . import schema as _schema
+        return _schema.reason_context(_load_schema_graph(topic), question)
+    except Exception:
+        return ""
+
 def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=None, web=None, status=None, eval_mode=False, show_sources=None):
     topic = str(topic or "general")
     question = str(question or "")
@@ -5185,6 +5212,9 @@ def _ask_impl(topic, question, voice=False, brief=False, fast=False, history=Non
             pass
     hits = rag_retrieve(topic, question, k=2 if fast else 4, status=status, fast=fast)
     context = _rag_context(hits, fast=fast)  # cited, bounded for weak laptops
+    _schema_ctx = _schema_reason_context(topic, question)
+    if _schema_ctx:
+        context = (context + "\n\n" + _schema_ctx).strip()
     _matches = [(len(k.strip()), a) for keys, a in GENERAL_KNOWLEDGE for k in keys
                 if re.search(r"(?<![a-z0-9])" + re.escape(k.strip()) + r"(?![a-z0-9])", q)]
     general = max(_matches, key=lambda x: x[0])[1] if _matches else ""
@@ -9368,6 +9398,10 @@ def main():
     sl.add_argument("--offline", action="store_true", help="run-once: skip the audit gap scan")
     sl.add_argument("--json", action="store_true", help="print status/summary as JSON")
     sl.add_argument("--deploy", action="store_true", help="cloud sync: after audit accepts, auto-update the deployed AI (Railway redeploy + health check + rollback)")
+    schm = sub.add_parser("schema", help="neural schema v2: universal core + topic graph (status/explain/path/graph)")
+    schm.add_argument("action", choices=["status", "explain", "path", "graph", "upgrade"], nargs="?", default="status")
+    schm.add_argument("words", nargs="*", default=[], help="concept, or A -> B for path; AI name optional last")
+    schm.add_argument("--topic"); schm.add_argument("--out", default=""); schm.add_argument("--json", action="store_true")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -10037,6 +10071,75 @@ def cmd_self_learn_cloud(args, topic, cloud_action=None):
 
 
 
+def cmd_schema(args):
+    """Neural schema v2: universal core + topic graft, typed weighted graph.
+    odin schema status|explain <concept>|path <A> -> <B>|graph|upgrade [AI]"""
+    from . import schema as _schema
+    cfg = load_config()
+    words = list(getattr(args, "words", []) or [])
+    topic = getattr(args, "topic", None) or cfg.get("topic", "general")
+    if words and resolve_ai_topic(words[-1]):
+        topic = resolve_ai_topic(words[-1]); words = words[:-1]
+    action = getattr(args, "action", "status") or "status"
+    if action == "upgrade":
+        from . import autorun as _auto
+        count = _auto.upgrade_schemas(HOME)
+        ui_ok(f"Neural schema v2 + universal core injected into {count} AI(s).")
+        return
+    graph = _load_schema_graph(topic)
+    if action == "explain":
+        info = _schema.explain(graph, " ".join(words))
+        if getattr(args, "json", False):
+            print(json.dumps(info, ensure_ascii=False, indent=2)); return
+        if not info:
+            ui_warn(f"No concept '{' '.join(words)}' in {ai_display_name(topic)}'s schema yet.")
+            return
+        ui_heading(f"{info['label']} ({info['type']}, {info['memory']} memory)")
+        print(f"  Confidence {info['confidence']}  Freshness {info['freshness']}  Aliases: {', '.join(info['aliases']) or '-'}")
+        for row in info["outgoing"]:
+            print(f"  -> {row['relation']} {row['to']} (weight {row['weight']}, {row['status']})")
+        for row in info["incoming"]:
+            print(f"  <- {row['from']} {row['relation']} this (weight {row['weight']})")
+        if info["community_summary"]:
+            print(f"  Cluster: {info['community_summary']}")
+        return
+    if action == "path":
+        text = " ".join(words)
+        parts = re.split(r"\s*(?:->|\bto\b|\bse\b|\btak\b)\s*", text, maxsplit=1)
+        if len(parts) != 2:
+            ui_warn("Use: odin schema path <concept A> -> <concept B>"); return
+        result = _schema.find_path(graph, parts[0], parts[1])
+        if getattr(args, "json", False):
+            print(json.dumps(result, ensure_ascii=False, indent=2)); return
+        if not result:
+            ui_warn("No reasoning path found in the schema yet."); return
+        ui_heading(f"Reasoning path ({result['hops']} hops, strength {result['strength']})")
+        for step in result["steps"]:
+            print(f"  {step['from']} --{step['relation']}--> {step['to']}")
+        return
+    if action == "graph":
+        out = Path(getattr(args, "out", "") or f"{topic}-schema.html")
+        out.write_text(_schema.render_html(
+            graph, f"{ai_display_name(topic)} neural schema"), encoding="utf-8")
+        ui_ok(f"Visual schema written: {out} (open in any browser, no internet needed)")
+        return
+    st = _schema.stats(graph); cov = _schema.coverage(graph)
+    if getattr(args, "json", False):
+        print(json.dumps({"stats": st, "coverage": cov},
+                         ensure_ascii=False, indent=2)); return
+    ui_heading(f"Neural schema v2 - {ai_display_name(topic)}")
+    print(f"  Nodes {st['nodes']}  Edges {st['edges']}  Communities {st['communities']}")
+    print(f"  Node types: {st['node_types']}")
+    print(f"  Memory: {st['memory']}")
+    print(f"  Universal core: v{cov['universal_version']} {cov['depth']} hash {cov['core_hash']} "
+          f"areas {cov['areas_covered']}/{cov['areas_total']} paths {cov['reasoning_paths']}/{cov['reasoning_probes']} score {cov['score']}")
+    print(f"  Conflicts {st['conflicts']} (superseded {st['superseded']})  "
+          f"Avg confidence {st['avg_confidence']}  Freshness {st['avg_freshness']}")
+    print(f"  Strongest: {', '.join(st['strongest'])}")
+    for community in graph.get("communities", [])[:5]:
+        print(f"  Cluster {community['id']} ({community['size']}): {community['summary']}")
+
+
 def cmd_self_learn(args):
     """Self-learning mode (odin/selflearn.py): opt-in per AI. Discovers gaps
     from audit failures + weakest scorecard areas + syllabus + approved
@@ -10245,6 +10348,11 @@ def cmd_audit(args):
             comparison = audit_mod.compare_reports(before, report)
         except Exception as exc:
             ui_warn(f"Could not compare with {args.compare}: {exc}")
+    try:
+        from . import schema as _schema
+        report["schema_coverage"] = _schema.coverage(_load_schema_graph(topic))
+    except Exception:
+        pass
     json_path, md_path = audit_mod.save_report(report, args.out or "odin-audit", comparison)
     if getattr(args, "json", False):
         payload = dict(report)
@@ -10323,6 +10431,7 @@ def _dispatch(args):
     elif args.cmd in ("improve", "auto-train"): cmd_improve(args)
     elif args.cmd == "auto": cmd_auto(args)
     elif args.cmd == "self-learn": cmd_self_learn(args)
+    elif args.cmd == "schema": cmd_schema(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -11008,6 +11117,17 @@ def build_training_dataset(topic, limit=200, chunk_texts=None, teacher_rows=None
     Returns (train_rows, eval_rows, stats)."""
     limit = max(20, int(limit or 200))
     behaviour = _behavior_rows(topic, ai_name)
+    # Universal neural schema injected into every AI's training data.
+    try:
+        from . import schema as _schema
+        _graph = _schema.graft({}, topic, load_config().get("model", ""))
+        _sft, _pairs = _schema.schema_examples(_graph, topic, limit=24)
+        for _row in _sft:
+            _clean, _r = _clean_training_row(dict(_row))
+            if _clean:
+                behaviour.append(_clean)
+    except Exception:
+        pass
     behaviour_cap = max(24, min(len(behaviour), limit // 3)) if limit >= 90 else len(behaviour)
     selected = list(behaviour[:behaviour_cap])
     # Broad general curriculum baked into every AI (science/maths/coding/
@@ -11083,8 +11203,20 @@ def _write_training_dataset(topic, train_rows, eval_rows, stats):
             + _adapter_merge_guide(topic))
     (folder / "dataset-card.md").write_text(card, encoding="utf-8")
     (folder / "MERGE-GUIDE.md").write_text(_adapter_merge_guide(topic), encoding="utf-8")
+    try:
+        from . import schema as _schema
+        _existing = load_json(folder / "knowledge-graph.json", {})
+        _proj_model = load_json(folder / "project.json", {}).get("model", "")
+        _graph = _schema.graft(_existing, topic, _proj_model)
+        (folder / "knowledge-graph.json").write_text(json.dumps(
+            {"topic": topic, **_graph}, ensure_ascii=False), encoding="utf-8")
+        stats["schema"] = _schema.coverage(_graph)
+    except Exception:
+        stats["schema"] = {}
     proj_file = folder / "project.json"
     proj = load_json(proj_file, {})
+    proj.update({"schema_version": 2,
+                 "universal_schema": stats.get("schema", {})})
     proj.update({"topic": topic, "train_examples": stats["train_examples"],
                  "eval_examples": stats["eval_examples"], "unique_examples": stats["unique_examples"],
                  "dataset_categories": stats["categories"]})
@@ -13916,6 +14048,8 @@ def export_ai(topic=None, out=None):
         "model_url": model["url"] if model else "",
         "finetuned": bool(proj.get("finetuned")) and any(k.startswith("ai/adapter/") for k in entries),
         "chunks": proj.get("chunks"), "train_examples": proj.get("train_examples"),
+        "schema_version": 2,
+        "universal_schema": proj.get("universal_schema", {}),
         "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "contains": sorted(entries),
         "sha256": hashes,

@@ -35,8 +35,10 @@ from urllib.parse import urlparse
 
 try:
     from . import improve as _improve
+    from . import schema as _schema
 except ImportError:  # plain-script use
     import improve as _improve
+    import schema as _schema
 
 DEFAULT_THRESHOLD = 50        # new SFT examples before auto fine-tune
 DEFAULT_INTERVAL_HOURS = 24   # schedule cadence when enabled
@@ -80,7 +82,7 @@ def _default_state(topic):
                    "approved_topics": []},
         "queue": [],            # gap topics waiting to be studied
         "learned_topics": [],   # {topic, at, sources, chunks, examples}
-        "graph": {"nodes": {}, "edges": []},
+        "graph": _schema.empty_graph(),
         "examples": [],         # gated SFT rows not yet fine-tuned on
         "preference": [],       # DPO pairs
         "sources_seen": {},     # url -> {fetched_at, version, fingerprint}
@@ -101,6 +103,7 @@ def load_state(topic, home=None):
                     state[key] = saved[key]
             state["config"] = {**_default_state(topic)["config"],
                                **(saved.get("config") or {})}
+            state["graph"] = _schema.migrate(state.get("graph") or {})
             return state
         except Exception:
             pass  # corrupt state must not crash the CLI
@@ -132,6 +135,7 @@ def start(topic, home=None, interval_hours=None, threshold=None,
         if name not in config["approved_topics"]:
             config["approved_topics"].append(name)
             _queue_topic(state, name, "user-approved topic")
+    state["graph"] = _schema.graft(state["graph"], topic)
     state["next_run_at"] = _now().isoformat()
     save_state(state, home)
     return status(state, home)
@@ -166,6 +170,9 @@ def status(topic, home=None):
         "graph_nodes": len(graph.get("nodes", {})),
         "graph_edges": len(graph.get("edges", [])),
         "conflicts": sum(1 for e in graph.get("edges", []) if e.get("conflict")),
+        "schema": _schema.stats(graph) if graph.get("nodes") else
+                  {"schema_version": _schema.SCHEMA_VERSION, "nodes": 0,
+                   "edges": 0, "communities": 0},
         "examples_pending": len(state.get("examples", [])),
         "preference_pairs": len(state.get("preference", [])),
         "ready_to_finetune": _ready(state),
@@ -315,7 +322,11 @@ _RELATION_PATTERNS = [
 
 
 def extract_relations(text):
-    """(subject, relation, object) triples from definition-style sentences."""
+    """(subject, typed-relation, object) triples (schema v2 relations)."""
+    return _schema.extract_typed_relations(text)
+
+
+def _extract_relations_v1(text):
     triples = []
     for sent in re.split(r"(?<=[.!?])\s+", str(text or "").replace("\n", " ")):
         sent = re.sub(r"\s+", " ", sent).strip()
@@ -342,53 +353,19 @@ def _node_id(label):
 
 
 def _upsert_node(state, label, source_url, confidence=0.6):
-    nodes = state["graph"]["nodes"]
-    node_id = _node_id(label)
-    now = _now().isoformat()
-    node = nodes.get(node_id)
-    if node is None:
-        node = {"id": node_id, "label": label, "type": "concept",
-                "confidence": confidence, "version": 1,
-                "first_seen": now, "last_seen": now, "sources": []}
-        nodes[node_id] = node
-    else:
-        node["last_seen"] = now
-        node["version"] += 1
-        node["confidence"] = min(0.98, node["confidence"] + 0.05)
-    if source_url and source_url not in node["sources"]:
-        node["sources"].append(source_url)
-    return node
+    """Neural schema v2 typed node (odin/schema.py)."""
+    if state["graph"].get("schema_version") != _schema.SCHEMA_VERSION:
+        state["graph"] = _schema.migrate(state["graph"])
+    return _schema.upsert_node(state["graph"], label, source_url,
+                               confidence=confidence)
 
 
 def _upsert_edge(state, subject, relation, obj, source_url):
-    """Add/refresh an edge; a different object for the same subject+relation
-    is kept as a conflicting version with lowered confidence, never silently
-    overwriting what was learned before."""
-    _upsert_node(state, subject, source_url)
-    _upsert_node(state, obj, source_url)
-    edges = state["graph"]["edges"]
-    now = _now().isoformat()
-    conflict = False
-    for edge in edges:
-        if (_improve.normalize(edge["subject"]) == _improve.normalize(subject)
-                and edge["relation"] == relation):
-            if _improve.normalize(edge["object"]) == _improve.normalize(obj):
-                edge["evidence_count"] += 1
-                edge["confidence"] = min(0.98, edge["confidence"] + 0.08)
-                edge["updated_at"] = now
-                if source_url and source_url not in edge["sources"]:
-                    edge["sources"].append(source_url)
-                return edge, False
-            conflict = True
-            edge["conflict"] = True
-            edge["confidence"] = max(0.2, edge["confidence"] - 0.15)
-    edge = {"subject": subject, "relation": relation, "object": obj,
-            "confidence": 0.45 if conflict else 0.65,
-            "evidence_count": 1, "conflict": conflict,
-            "sources": [source_url] if source_url else [],
-            "learned_at": now, "updated_at": now}
-    edges.append(edge)
-    return edge, conflict
+    """Typed weighted edge; contradictions kept + resolved by evidence."""
+    if state["graph"].get("schema_version") != _schema.SCHEMA_VERSION:
+        state["graph"] = _schema.migrate(state["graph"])
+    return _schema.upsert_edge(state["graph"], subject, relation, obj,
+                               source_url)
 
 
 def _rag_path(topic, home=None):
@@ -441,9 +418,12 @@ def generate_examples(topic_name, summary_sentences, relations, guard):
         candidates.append((f"Explain {topic_name}.",
                            " ".join(summary_sentences)))
     for subject, relation, obj in relations[:6]:
-        verb = {"is_a": "is", "causes": "causes", "increases": "increases",
-                "decreases": "decreases", "depends_on": "depends on",
-                "used_for": "is used for"}.get(relation, relation)
+        verb = {"is-a": "is", "causes": "causes", "increases": "increases",
+                "decreases": "decreases", "depends-on": "depends on",
+                "used-for": "is used for", "part-of": "is part of",
+                "requires": "requires", "contrasts": "differs from",
+                "example-of": "is an example of",
+                "formula-for": "is the formula for"}.get(relation, relation)
         candidates.append((f"What is {subject}?",
                            f"{subject} {verb} {obj}."))
     for question, answer in candidates:
@@ -569,13 +549,10 @@ def run_once(topic, home=None, search_fn=None, scrape_fn=None,
         summary_sentences = summarize(blocks, topic_name)
         concepts = extract_concepts(text)
         relations = extract_relations(text)
-        for concept in concepts:
-            _upsert_node(state, concept, used_urls[0] if used_urls else "")
-        for subject, relation, obj in relations:
-            _edge, conflict = _upsert_edge(
-                state, subject, relation, obj,
-                used_urls[0] if used_urls else "")
-            conflicts += 1 if conflict else 0
+        state["graph"], _nn, _ne, found_conflicts = _schema.ingest(
+            state["graph"], text, used_urls[0] if used_urls else "",
+            concepts=concepts)
+        conflicts += found_conflicts
         chunks = [{"source": used_urls[0] if used_urls else "self-learn",
                    "text": chunk, "learned_at": _now().isoformat(),
                    "confidence": 0.65}
@@ -599,6 +576,15 @@ def run_once(topic, home=None, search_fn=None, scrape_fn=None,
         state["learned_topics"].append(record)
         learned.append(record)
 
+    state["graph"] = _schema.graft(state["graph"], topic)
+    _sft, _pairs = _schema.schema_examples(state["graph"], topic, limit=20)
+    _known = {_improve.normalize(r.get("prompt", "")) for r in state["examples"]}
+    for _row in _sft:
+        if _improve.normalize(_row["prompt"]) not in _known and \
+                not _improve._is_heldout({"question": _row["prompt"]}, guard):
+            state["examples"].append(_improve.build_sft_row(
+                _row["prompt"], _row["response"],
+                category="universal-schema", source="odin-schema"))
     now = _now()
     state["last_run_at"] = now.isoformat()
     state["next_run_at"] = (now + timedelta(

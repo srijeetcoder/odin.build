@@ -24,9 +24,11 @@ from pathlib import Path
 try:
     from . import selflearn as _sl
     from . import improve as _improve
+    from . import schema as _schema
 except ImportError:
     import selflearn as _sl
     import improve as _improve
+    import schema as _schema
 
 STATE_FILES = ("project.json", "rag.json", "knowledge-graph.json",
                "train.jsonl", "dataset-card.md")
@@ -129,35 +131,8 @@ def export_state(topic, dest, home=None):
 
 
 def _merge_graph(local, cloud):
-    nodes = dict(local.get("nodes", {}))
-    for node_id, node in (cloud.get("nodes", {}) or {}).items():
-        old = nodes.get(node_id)
-        if old is None or node.get("version", 0) >= old.get("version", 0):
-            merged = dict(old or {})
-            merged.update(node)
-            merged["sources"] = sorted(set((old or {}).get("sources", []))
-                                       | set(node.get("sources", [])))
-            merged["confidence"] = max((old or {}).get("confidence", 0),
-                                       node.get("confidence", 0))
-            nodes[node_id] = merged
-    edges, seen = [], {}
-    for edge in list(local.get("edges", [])) + list(cloud.get("edges", [])):
-        key = (_improve.normalize(edge.get("subject", "")),
-               edge.get("relation", ""),
-               _improve.normalize(edge.get("object", "")))
-        if key in seen:
-            keep = seen[key]
-            keep["evidence_count"] = max(keep.get("evidence_count", 1),
-                                         edge.get("evidence_count", 1))
-            keep["confidence"] = max(keep.get("confidence", 0),
-                                     edge.get("confidence", 0))
-            keep["sources"] = sorted(set(keep.get("sources", []))
-                                     | set(edge.get("sources", [])))
-            keep["conflict"] = bool(keep.get("conflict") or edge.get("conflict"))
-        else:
-            seen[key] = dict(edge)
-            edges.append(seen[key])
-    return {"nodes": nodes, "edges": edges}
+    """Neural schema v2 union (v1 cloud state migrates automatically)."""
+    return _schema.merge_graphs(local or {}, cloud or {})
 
 
 def merge_states(local, cloud):

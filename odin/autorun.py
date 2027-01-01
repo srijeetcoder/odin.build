@@ -460,6 +460,46 @@ def enabled_ais(home=None):
     return topics
 
 
+def upgrade_schemas(home=None):
+    """Auto-upgrade every existing AI to neural schema v2 + universal
+    core (idempotent; topic graft preserved). Returns AIs upgraded."""
+    try:
+        from . import schema as _schema
+    except ImportError:
+        import schema as _schema
+    home = _home(home)
+    upgraded = 0
+    topics_dir = home / "topics"
+    if topics_dir.is_dir():
+        for folder in sorted(topics_dir.iterdir()):
+            if not folder.is_dir():
+                continue
+            graph_path = folder / "knowledge-graph.json"
+            proj = {}
+            try:
+                proj = json.loads((folder / "project.json").read_text(
+                    encoding="utf-8"))
+            except Exception:
+                pass
+            graph = {}
+            if graph_path.is_file():
+                try:
+                    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+                except Exception:
+                    graph = {}
+            before = _schema.core_hash(_schema.migrate(graph)) \
+                if graph.get("nodes") else ""
+            graph = _schema.graft(graph, folder.name,
+                                  proj.get("model", ""))
+            if before != graph["universal"]["hash"] or \
+                    not graph_path.is_file():
+                upgraded += 1
+            graph_path.write_text(json.dumps(
+                {"topic": folder.name, **graph}, ensure_ascii=False),
+                encoding="utf-8")
+    return upgraded
+
+
 def run_once(home=None, current_build="", sync_fn=None, update_fn=None,
              notify_fn=None, sleep_fn=None, force=False, background=False):
     """One full auto pass. sync_fn(topic) does cloud sync + local merge +
@@ -504,6 +544,10 @@ def run_once(home=None, current_build="", sync_fn=None, update_fn=None,
                 notify_fn("Odin", "Odin updated itself; "
                                   "sync continues next run.")
                 return summary
+        summary["schema_upgraded"] = upgrade_schemas(home)
+        if summary["schema_upgraded"]:
+            log(home, f"Neural schema upgraded for "
+                      f"{summary['schema_upgraded']} AI(s)")
         for topic in enabled_ais(home):
             last_error = None
             for attempt in range(3):
