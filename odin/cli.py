@@ -9417,6 +9417,9 @@ def main():
     te.add_argument("--topic"); te.add_argument("--rounds", type=int, default=3)
     te.add_argument("--per-pillar", type=int, default=2)
     te.add_argument("--json", action="store_true")
+    pf = sub.add_parser("proof", help="judge proof: offline no-key audit, no teacher keys/calls at runtime")
+    pf.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name)")
+    pf.add_argument("--topic"); pf.add_argument("--json", action="store_true")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -10221,6 +10224,37 @@ def cmd_teacher_exam(args):
         else "Teacher exam not passed yet - weak pillars taught; next auto pass retests.")
 
 
+def cmd_proof(args):
+    """Judge proof: teacher APIs are training/eval only. Runs the
+    audit offline with teacher keys removed, scans the AI folder for
+    teacher keys/endpoints, writes judge-proof.md/json."""
+    from . import proof as proof_mod, audit as audit_mod
+    cfg = load_config()
+    wanted = getattr(args, "ai", "") or getattr(args, "topic", None) or cfg.get("topic", "general")
+    topic = resolve_ai_topic(wanted) or wanted
+    saved = {}
+    for key in list(os.environ):
+        if any(t in key.upper() for t in ("GEMINI", "GROQ", "OPENROUTER", "TEACHER")):
+            saved[key] = os.environ.pop(key)
+    try:
+        report = audit_mod.run_audit(
+            lambda t, q, history=None, web=False: ask(t, q, history=history, web=False),
+            topic=topic, split="public", web=False)
+    finally:
+        os.environ.update(saved)
+    proof = proof_mod.judge_proof(topic, HOME, audit_report=report)
+    path = proof_mod.save_proof(topic, HOME, proof)
+    if getattr(args, "json", False):
+        print(json.dumps(proof, indent=2, default=str)); return
+    ui_heading(f"Judge proof - {ai_display_name(topic)}")
+    print(f"  Model {proof['model']}  Schema hash {proof['schema_core_hash']}")
+    print(f"  Runtime: {proof['runtime_answer_path']} - dependencies: none")
+    print(f"  Teacher APIs: {proof['teacher_use']}")
+    print(f"  Offline no-key audit: {proof['offline_audit']['passed']}/{proof['offline_audit']['total']}")
+    print(f"  Artifact scan: {'CLEAN' if proof['clean'] else proof['artifact_scan_dirty']}")
+    ui_ok(f"Proof saved: {path}")
+
+
 def cmd_self_learn(args):
     """Self-learning mode (odin/selflearn.py): opt-in per AI. Discovers gaps
     from audit failures + weakest scorecard areas + syllabus + approved
@@ -10519,6 +10553,7 @@ def _dispatch(args):
     elif args.cmd == "self-learn": cmd_self_learn(args)
     elif args.cmd == "schema": cmd_schema(args)
     elif args.cmd == "teacher-exam": cmd_teacher_exam(args)
+    elif args.cmd == "proof": cmd_proof(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -12149,6 +12184,7 @@ def show_help():
         c("odin kaggle", "guided Kaggle sign-in, phone verify + API token"),
         c("odin teacher-exam run THOR", "teacher pillars, hardcore questions, teach, unseen retest"),
         c("odin teacher-exam status THOR", "weak/strong pillars, hallucination before/after"),
+        c("odin proof THOR", "judge proof: offline no-key audit, runtime has no teacher API"),
         "",
         h("Your AIs: name, overview, export"),
         c('odin rename "PaperGuru"', "name / rename your AI"),
