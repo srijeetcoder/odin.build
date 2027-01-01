@@ -13,7 +13,10 @@ class CloudLearnTests(unittest.TestCase):
 
     def test_workflow_yaml_cloud_trains_pc_merges(self):
         y = cloudlearn.workflow_yaml("thor")
-        self.assertIn('cron: "0 */6 * * *"', y)
+        self.assertIn('cron: "0 * * * *"', y)
+        self.assertIn("cancel-in-progress: false", y)
+        self.assertIn("timeout-minutes: 25", y)
+        self.assertIn("only at threshold", y)
         self.assertIn("workflow_dispatch", y)
         self.assertIn("contents: write", y)
         self.assertIn("upload-artifact", y)

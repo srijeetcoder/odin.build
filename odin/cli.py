@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "deploy-auto-update-1"  # visible stamp: proves which build served a page
+BUILD = "cloud-hourly-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -9802,7 +9802,7 @@ def cmd_self_learn_cloud(args, topic, cloud_action=None):
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str)); return
         ui_ok(f"Cloud self-learning set up for {ai_display_name(topic)}: {result['folder']}")
         print(f"  Repo: {result['repo'] or 'not created yet'}   Pushed: {result['pushed']}")
-        print("  Cloud (every 6h): learns/collects data + fine-tunes adapter only.")
+        print("  Cloud (every hour): learns/collects data; fine-tunes adapter only at threshold.")
         print("  PC (sync/launch): downloads adapter, merges GGUF locally, audits.")
         for step in result["steps"]:
             print(f"  Next: {step}")
@@ -9882,6 +9882,7 @@ def cmd_self_learn_cloud(args, topic, cloud_action=None):
     print(f"  Enabled: {st['enabled']}   Repo: {st['repo'] or 'not set up'}")
     print(f"  Folder: {st['folder'] or '-'}   Last sync: {st['last_sync_at'] or 'never'}")
     print(f"  Adapter pending local merge: {st['adapter_pending']}")
+    print(f"  Schedule: {st.get('schedule', 'hourly')}   Fine-tune: {st.get('fine_tune', 'only at threshold')}")
     ui_note(st["note"])
 
 
@@ -10039,7 +10040,7 @@ def menu_self_learn():
                                               yes=False, offline=False, json=False))
         elif choice == "5":
             print()
-            ui_option(1, "Cloud setup", "(private GitHub repo + 6h workflow)")
+            ui_option(1, "Cloud setup", "(private GitHub repo + hourly workflow)")
             ui_option(2, "Cloud status")
             ui_option(3, "Cloud sync now", "(pull learning + adapter, merge locally)")
             ui_option(4, "Cloud stop")
@@ -11811,7 +11812,7 @@ def show_help():
         c("odin self-learn status [AI]", "learned topics, graph, examples, last/next run"),
         c("odin self-learn schedule [AI]", "set run cadence + fine-tune threshold"),
         c("odin self-learn stop [AI]", "turn self-learning off (learned memory stays)"),
-        c("odin self-learn cloud setup [AI]", "cloud always-on: GitHub Actions learns + fine-tunes adapter every 6h"),
+        c("odin self-learn cloud setup [AI]", "cloud always-on: GitHub Actions learns every hour, fine-tunes only at threshold"),
         c("odin self-learn cloud sync [AI]", "pull cloud learning + adapter; PC merges GGUF locally, audit accept/rollback"),
         c("odin self-learn cloud status [AI]", "cloud repo, last sync, adapter pending local merge?"),
         c("odin self-learn cloud stop [AI]", "disable cloud schedule (learned memory stays)"),
@@ -13822,7 +13823,7 @@ def auto_fetch_on_launch(force_drive=False, announce=True):
     global _AUTO_FETCH_SHOWN
     lines = []
     try:
-        # Cloud self-learning auto-sync on launch (throttled to 6h): pull
+        # Cloud self-learning auto-sync on launch (throttled to 1h): pull
         # cloud-learned memory + adapter; PC merges GGUF locally. Offline
         # or unconfigured never blocks the menu.
         try:
@@ -13835,7 +13836,7 @@ def auto_fetch_on_launch(force_drive=False, announce=True):
                 if _last:
                     try:
                         from datetime import datetime as _dt, timezone as _tz
-                        _due = (_dt.now(_tz.utc) - _dt.fromisoformat(_last)).total_seconds() > 6 * 3600
+                        _due = (_dt.now(_tz.utc) - _dt.fromisoformat(_last)).total_seconds() > 3600
                     except Exception:
                         _due = True
                 if _cfg.get("enabled") and _due:

@@ -8,7 +8,7 @@ serving). State (memory/graph/examples, no secrets, no private chats) is
 committed in a private-by-default GitHub repo; the adapter travels as a
 workflow artifact. Secrets live only as GitHub repo secrets.
 
-Honest: GitHub Actions cron is periodic (every 6h here), not a literal
+Honest: GitHub Actions cron is periodic (every 1h here), not a literal
 24/7 daemon, and free minutes are limited (private repos especially).
 """
 import hashlib
@@ -231,10 +231,14 @@ def workflow_yaml(topic):
 # Cloud learns/collects data and fine-tunes an adapter ONLY.
 # It never merges a GGUF: the PC downloads the adapter, merges locally,
 # audits before/after, and accepts only if it improves.
-# Periodic (every 6h), not a literal 24/7 daemon. Free minutes are limited.
+# Hourly (cron 0 * * * *), not a literal 24/7 daemon. Short 25-min
+# budget + checkpoint commit each run; concurrency queues safely
+# (cancel-in-progress false, GitHub keeps at most one pending run),
+# so hourly runs never overlap. Fine-tune only at threshold.
+# Free minutes are limited: hourly private-repo runs use them faster.
 on:
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "0 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -244,7 +248,7 @@ concurrency:
 jobs:
   self-learn:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 25
     env:
       ODIN_HOME: ${{{{ github.workspace }}}}/.odin-home
       ODIN_TOPIC: {topic}
@@ -266,7 +270,7 @@ jobs:
           cat self-learn-run.json
       - name: Audit after
         run: odin audit --topic {topic} --out audit-after --compare audit-before/audit-report.json || true
-      - name: Fine-tune adapter on Kaggle (only if secret present)
+      - name: Fine-tune adapter on Kaggle (only at threshold + secret present)
         env:
           KAGGLE_API_TOKEN: ${{{{ secrets.KAGGLE_API_TOKEN }}}}
         run: |
@@ -310,7 +314,7 @@ def write_cloud_repo(folder, topic, home=None):
         ".odin-home/\nadapter/\n*.gguf\n.env\n", encoding="utf-8")
     (folder / "README.md").write_text(
         f"# Odin cloud self-learning: {_sl._safe_topic(topic)}\n\n"
-        "GitHub Actions runs every 6 hours: restores the AI state in "
+        "GitHub Actions runs every hour: restores the AI state in "
         "`state/`, studies new topics, updates memory/graph/examples, "
         "optionally fine-tunes an adapter on Kaggle (only if the "
         "`KAGGLE_API_TOKEN` repo secret exists), uploads the adapter as a "
@@ -391,16 +395,19 @@ def setup(topic, home=None, folder=None, repo="", public=False, push=True):
     _sl.start(topic, home=home)
     return {"topic": topic, "folder": str(folder), "repo": cfg["repo"],
             "pushed": pushed, "steps": steps, "written": written,
-            "note": "Cloud learns + fine-tunes adapter every 6h; PC merges "
+            "note": "Cloud learns hourly + fine-tunes adapter only at threshold; PC merges "
                     "GGUF locally on sync. Periodic, not a 24/7 daemon."}
 
 
 def status(topic, home=None):
     cfg = load_config(topic, home)
-    return {**cfg, "self_learn": _sl.status(topic, home),
+    return {**cfg, "schedule": "hourly (cron 0 * * * *)",
+            "fine_tune": "only at threshold, not every hour",
+            "self_learn": _sl.status(topic, home),
             "note": "Cloud: learn/collect + fine-tune adapter. "
                     "PC: download adapter, merge GGUF locally, audit "
-                    "accept/rollback. Every 6h, not a 24/7 daemon."}
+                    "accept/rollback. Hourly, not a 24/7 daemon; "
+                    "fine-tune only at threshold, not every hour."}
 
 
 def stop(topic, home=None):
