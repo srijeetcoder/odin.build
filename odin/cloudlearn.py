@@ -332,7 +332,8 @@ def write_cloud_repo(folder, topic, home=None):
 
 
 def _run(cmd, cwd=None, timeout=300):
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8",
+               GIT_TERMINAL_PROMPT="0")
     try:
         proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
                               encoding="utf-8", errors="replace",
@@ -340,6 +341,87 @@ def _run(cmd, cwd=None, timeout=300):
         return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
     except Exception as exc:
         return 1, str(exc)
+
+
+def _git(folder, *args, timeout=600):
+    return _run(["git", "-c", "user.name=odin-self-learn",
+                 "-c", "user.email=odin-self-learn@users.noreply.github.com",
+                 *args], cwd=folder, timeout=timeout)
+
+
+def _remote_state_union(folder, topic, home):
+    """Union local state files with origin/main state (nothing lost)."""
+    def show(path):
+        code, out = _run(["git", "show", f"origin/main:{path}"], cwd=folder)
+        return out if code == 0 else ""
+    state_dir = Path(folder) / "state"
+    remote_raw = show("state/self-learn-state.json")
+    if remote_raw.strip():
+        try:
+            local = json.loads((state_dir / "self-learn-state.json")
+                               .read_text(encoding="utf-8"))
+            merged = merge_states(local, json.loads(remote_raw))
+            payload = json.dumps(_sanitize(merged), ensure_ascii=False, indent=2)
+            assert_no_secrets(payload, "self-learn state")
+            (state_dir / "self-learn-state.json").write_text(
+                payload, encoding="utf-8")
+        except Exception:
+            pass
+    remote_rag = show("state/rag.json")
+    if remote_rag.strip() and (state_dir / "rag.json").is_file():
+        try:
+            local_chunks = json.loads((state_dir / "rag.json")
+                                      .read_text(encoding="utf-8")).get("chunks", [])
+            seen = {hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()
+                    for c in local_chunks}
+            for chunk in json.loads(remote_rag).get("chunks", []):
+                key = hashlib.sha256(json.dumps(chunk, sort_keys=True).encode()).hexdigest()
+                if key not in seen:
+                    local_chunks.append(chunk); seen.add(key)
+            (state_dir / "rag.json").write_text(json.dumps(
+                {"chunks": local_chunks}, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+        except Exception:
+            pass
+    remote_train = show("state/train.jsonl")
+    if remote_train.strip():
+        local_path = state_dir / "train.jsonl"
+        lines = local_path.read_text(encoding="utf-8").splitlines() \
+            if local_path.is_file() else []
+        seen = set(lines)
+        lines += [l for l in remote_train.splitlines() if l.strip() and l not in seen]
+        local_path.write_text("\n".join(lines) + ("\n" if lines else ""),
+                              encoding="utf-8")
+
+
+def _push_existing(folder, topic, home):
+    """Fetch + merge origin/main (union state, hourly workflow ours),
+    push HEAD:main with retry. Never force. Returns (pushed, error)."""
+    last = ""
+    for _attempt in range(3):
+        code, out = _git(folder, "fetch", "origin", "main")
+        if code == 0:
+            _remote_state_union(folder, topic, home)
+            _git(folder, "add", "-A")
+            _git(folder, "commit", "-m", "Odin cloud state union")
+            code, out = _git(folder, "merge", "--allow-unrelated-histories",
+                             "--no-edit", "-X", "ours", "origin/main")
+            if code != 0:
+                _git(folder, "merge", "--abort")
+                return False, out.strip()[:300]
+            # Workflow/README/state-union win over any older remote copies.
+            write_cloud_repo(folder, topic, home)
+            _remote_state_union(folder, topic, home)
+            _git(folder, "add", "-A")
+            _git(folder, "commit", "-m", "Odin cloud self-learning hourly update")
+        code, out = _git(folder, "push", "-u", "origin", "HEAD:main")
+        if code == 0:
+            return True, ""
+        last = out.strip()[:300]
+        if "fetch first" not in out and "non-fast-forward" not in out \
+                and "rejected" not in out:
+            break
+    return False, last
 
 
 def setup(topic, home=None, folder=None, repo="", public=False, push=True):
@@ -356,33 +438,73 @@ def setup(topic, home=None, folder=None, repo="", public=False, push=True):
           "-c", "user.email=odin-self-learn@users.noreply.github.com",
           "commit", "-m", "Odin cloud self-learning setup"], cwd=folder)
     visibility = "--public" if public else "--private"
-    if push and shutil.which("gh"):
+    existing_cfg = load_config(topic, home)
+    if not repo:
+        repo = existing_cfg.get("repo", "")
+    name = repo or f"odin-self-learn-{topic}"
+    # Direct remote (URL or local path, used by tests / self-hosted).
+    if push and ("://" in name or name.startswith(("/", ".", "~"))
+                 or name.endswith(".git")):
+        code, _o = _run(["git", "remote", "get-url", "origin"], cwd=folder)
+        if code != 0:
+            _run(["git", "remote", "add", "origin",
+                  str(Path(name).expanduser()) if name.startswith(("~", "."))
+                  else name], cwd=folder)
+        pushed, err = _push_existing(folder, topic, home)
+        if not pushed:
+            steps.append(f"Push to existing remote failed: {err}")
+    elif push and shutil.which("gh"):
         code, out = _run(["gh", "auth", "status"], cwd=folder)
         if code == 0:
-            name = repo or f"odin-self-learn-{topic}"
-            code, out = _run(["gh", "repo", "create", name, visibility,
-                              "--source", ".", "--remote", "origin",
-                              "--push"], cwd=folder, timeout=600)
+            if "/" not in name:
+                code2, owner = _run(["gh", "api", "user", "-q", ".login"],
+                                    cwd=folder)
+                if code2 == 0 and owner.strip():
+                    name = f"{owner.strip()}/{name}"
+            # Existing repo? Detect first - never tell the user to
+            # create a repo that already has commits.
+            code, _o = _run(["gh", "repo", "view", name, "--json",
+                             "nameWithOwner"], cwd=folder)
             if code == 0:
-                pushed = True
-                code2, out2 = _run(["gh", "repo", "view", "--json",
-                                    "nameWithOwner", "-q", ".nameWithOwner"],
-                                   cwd=folder)
-                repo = out2.strip() if code2 == 0 else name
-            else:
-                code, out = _run(["git", "push", "-u", "origin", "HEAD:main"],
-                                 cwd=folder, timeout=600)
-                pushed = code == 0
+                repo = name
+                url = f"https://github.com/{name}.git"
+                code3, cur = _run(["git", "remote", "get-url", "origin"],
+                                  cwd=folder)
+                if code3 != 0:
+                    _run(["git", "remote", "add", "origin", url], cwd=folder)
+                elif cur.strip() != url:
+                    _run(["git", "remote", "set-url", "origin", url],
+                         cwd=folder)
+                pushed, err = _push_existing(folder, topic, home)
                 if not pushed:
-                    steps.append(f"gh repo create failed: {out.strip()[:300]}")
+                    steps.append(f"Existing repo {name} found, but push "
+                                 f"failed: {err}")
+            else:
+                code, out = _run(["gh", "repo", "create", name, visibility,
+                                  "--source", ".", "--remote", "origin",
+                                  "--push"], cwd=folder, timeout=600)
+                if code == 0:
+                    pushed, repo = True, name
+                else:
+                    # Race: repo appeared meanwhile -> existing-repo path.
+                    pushed, err = _push_existing(folder, topic, home)
+                    if pushed:
+                        repo = name
+                    else:
+                        steps.append(f"gh repo create failed: "
+                                     f"{out.strip()[:200]} | push: {err}")
         else:
             steps.append("Run: gh auth login")
+    elif push:
+        code, _o = _run(["git", "remote", "get-url", "origin"], cwd=folder)
+        if code == 0:
+            pushed, err = _push_existing(folder, topic, home)
+            if not pushed:
+                steps.append(f"Push to existing remote failed: {err}")
+    if push and not pushed and not steps:
+        steps.append("Install GitHub CLI (gh) and run: gh auth login")
     if not pushed:
-        name = repo or f"odin-self-learn-{topic}"
         steps += [
-            f"Create a {'public' if public else 'private'} GitHub repo named {name} (no README).",
-            f"In {folder}: git remote add origin https://github.com/<you>/{name}.git",
-            "Then: git push -u origin main",
             "Optional fine-tune: add KAGGLE_API_TOKEN under repo Settings > "
             "Secrets and variables > Actions (never commit it).",
             "Then run the workflow once: repo Actions tab > Odin self-learn > Run workflow.",

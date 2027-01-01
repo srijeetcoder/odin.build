@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "cloud-hourly-1"  # visible stamp: proves which build served a page
+BUILD = "cloud-setup-fix-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -9824,10 +9824,20 @@ def cmd_self_learn_cloud(args, topic, cloud_action=None):
         print(json.dumps(cl.kaggle_train(topic, home=HOME), indent=2, default=str)); return
     if action == "sync":
         from . import audit as audit_mod
-        before = audit_mod.run_audit(
-            lambda t, q, history=None, web=False: ask(t, q, history=history, web=web),
-            topic=topic, split="public", web=False)
+        ui_heading(f"Odin cloud sync - {ai_display_name(topic)}")
+        print("  Pulling cloud learning (Ctrl+C is safe: nothing is lost)...")
         result = cl.sync(topic, home=HOME)
+        if result.get("pull_error"):
+            ui_warn(f"Cloud pull did not finish: {result['pull_error']}")
+            ui_note("Local memory is unchanged. Check internet/GitHub "
+                    "login (gh auth status), then run sync again.")
+        before = None
+        if result.get("adapter", {}).get("installed") or \
+                cl.load_config(topic, HOME).get("adapter_pending"):
+            print("  Adapter found: auditing before local merge...")
+            before = audit_mod.run_audit(
+                lambda t, q, history=None, web=False: ask(t, q, history=history, web=web),
+                topic=topic, split="public", web=False)
         if getattr(args, "json", False):
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
         else:

@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -95,6 +96,62 @@ class CloudLearnTests(unittest.TestCase):
         result = cloudlearn.stop("demo", home=self.home)
         self.assertFalse(result["enabled"])
         self.assertFalse(cloudlearn.load_config("demo", self.home)["enabled"])
+
+    def test_setup_existing_remote_divergent_merges_and_pushes(self):
+        # Remote already exists with its own commit (cloud learned gravity,
+        # old 6h workflow); local setup must fetch/merge/union, never force.
+        def git(cwd, *args):
+            subprocess.run(["git", "-c", "user.name=t",
+                            "-c", "user.email=t@t", *args], cwd=cwd,
+                           check=True, capture_output=True, text=True)
+        bare = Path(tempfile.mkdtemp()) / "remote.git"
+        subprocess.run(["git", "init", "--bare", "-b", "main", str(bare)],
+                       check=True, capture_output=True)
+        seed = Path(tempfile.mkdtemp()) / "seed"
+        seed.mkdir()
+        git(seed, "init", "-b", "main")
+        (seed / ".github/workflows").mkdir(parents=True)
+        (seed / ".github/workflows/odin-self-learn.yml").write_text(
+            'cron: "0 */6 * * *"\n')
+        (seed / "state").mkdir()
+        cloud_state = selflearn.load_state("demo", tempfile.mkdtemp())
+        cloud_state["learned_topics"].append(
+            {"topic": "Gravity", "at": "2027-01-01", "sources": [],
+             "chunks": 1, "examples": 1})
+        (seed / "state/self-learn-state.json").write_text(
+            json.dumps(cloud_state))
+        (seed / "state/rag.json").write_text(json.dumps(
+            {"chunks": [{"text": "cloud chunk", "source": "cloud"}]}))
+        git(seed, "add", "-A"); git(seed, "commit", "-m", "cloud")
+        git(seed, "remote", "add", "origin", str(bare))
+        git(seed, "push", "origin", "HEAD:main")
+        remote_head = subprocess.run(
+            ["git", "-C", str(bare), "rev-parse", "main"],
+            capture_output=True, text=True).stdout.strip()
+        selflearn.start("demo", home=self.home, approved_topics=["gravity"])
+        result = cloudlearn.setup("demo", home=self.home, folder=self.folder,
+                                  repo=str(bare), push=True)
+        self.assertTrue(result["pushed"], result["steps"])
+        # Remote commit is an ancestor (merged, not force-pushed away).
+        code = subprocess.run(
+            ["git", "-C", str(bare), "merge-base", "--is-ancestor",
+             remote_head, "main"]).returncode
+        self.assertEqual(code, 0)
+        wf = subprocess.run(
+            ["git", "-C", str(bare), "show",
+             "main:.github/workflows/odin-self-learn.yml"],
+            capture_output=True, text=True).stdout
+        self.assertIn('cron: "0 * * * *"', wf)
+        state = json.loads(subprocess.run(
+            ["git", "-C", str(bare), "show",
+             "main:state/self-learn-state.json"],
+            capture_output=True, text=True).stdout)
+        self.assertIn("Gravity",
+                      [t["topic"] for t in state["learned_topics"]])
+        rag = json.loads(subprocess.run(
+            ["git", "-C", str(bare), "show", "main:state/rag.json"],
+            capture_output=True, text=True).stdout)
+        self.assertIn("cloud chunk", [c["text"] for c in rag["chunks"]])
 
     def test_kaggle_train_requires_secret(self):
         result = cloudlearn.kaggle_train("demo", home=self.home)
