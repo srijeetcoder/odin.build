@@ -107,7 +107,9 @@ odin share              # try-link: friends chat on phone/PC browser, no install
 odin share --public     # public link anywhere (tunnel auto-downloads once)
 odin serve              # local API on http://127.0.0.1:8765
 odin integrate          # library + API key + MCP + database + deploy guide
-odin sdk                # SDK snippets: JS/TS/Python/Rust/PHP/Go/Java/C#/Ruby/Swift/Kotlin/cURL
+odin power              # optional Power tools: parallel scrape, data checks, agent guide, Blood status
+odin power scrape THOR https://example.com/page   # scrape public pages into RAG (+ --train)
+odin sdk                # SDK snippets: JS/TS/Python/Rust/PHP/Go/Java/C#/Ruby/Swift/Kotlin/Blood/cURL
 odin sdk all --write    # write every SDK snippet into ./odin-sdk/
 odin api-key create     # make a key that protects your Odin API
 odin serve --require-key # API only key holders can ask (OpenAI-style too)
@@ -304,13 +306,33 @@ The answer-quality rules are baked into the training process itself, not patched
 ## Easy integration: library, API key, MCP, database, deploy, SDKs
 
 **SDK snippets for every language** - JavaScript, TypeScript, Python, Rust,
-PHP, Go, Java, C#, Ruby, Swift, Kotlin and cURL/PowerShell:
+PHP, Go, Java, C#, Ruby, Swift, Kotlin, Blood (experimental) and
+cURL/PowerShell:
 
 ```bash
 odin sdk                # list all languages
 odin sdk rust           # print one snippet (php, typescript, go, ...)
 odin sdk all --write    # write ./odin-sdk/ with every file + README
 odin sdk javascript --base-url https://my-odin.example.com   # deployed API
+odin sdk blood          # experimental Blood client (pre-alpha language)
+```
+
+## Power tools (optional, Blood-inspired)
+
+Menu **11. Power tools** borrows the good ideas from the Blood language
+(effects/permissions, structured concurrency, incremental checks,
+property tests, agent guides) in plain Python - Odin core never needs
+Blood, and Odin never auto-installs it (Blood is early pre-alpha and
+its Windows support is experimental). Every tool declares what it
+needs (network/filesystem) and asks before running:
+
+```bash
+odin power scrape THOR https://example.com/a https://example.com/b --train
+# parallel public-page scrape into RAG memory (+ training rows);
+# unchanged pages are skipped from cache, private/robots-blocked refused
+odin power check-data THOR   # duplicates, secrets, held-out leak, format
+odin power guide THOR        # write AGENTS.md for coding agents
+odin power blood             # detect Blood only if you installed it
 ```
 
 Every snippet calls `POST /ask` on your Odin API and reads the key from

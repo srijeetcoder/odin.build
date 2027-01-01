@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "ai-layers-1"  # visible stamp: proves which build served a page
+BUILD = "power-tools-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -8381,6 +8381,46 @@ fun askOdin(question: String): String {
 
 fun main() = println(askOdin("What is physics?"))
 '''),
+"blood": ("Blood (experimental, pre-alpha)", "odin.blood", "blood run (after: blood pkg add http)", r'''// Odin SDK - Blood (EXPERIMENTAL). Blood is early pre-alpha, its
+// TLS/crypto are unaudited and Windows support is experimental, so
+// use this for local experiments only, never production secrets.
+// Start the API first:  odin serve --require-key
+// Setup: blood new my-app, then: blood pkg add http
+// Key: read ODIN_API_KEY from your environment and pass it as the
+// Authorization header - never hardcode a real key in source.
+namespace odin_client
+
+@derive(std.Json)
+struct AskRequest { question: str }
+
+@derive(std.Json)
+struct AskResponse { answer: str }
+
+fn ask_odin(question: str, api_key: str) -> AskResponse
+    needs { http.Client }
+    fails { http.ClientError, http.InvalidHeader }
+{
+    // Local Odin API (plain http on your own PC). For a deployed
+    // https Odin, use the base URL it gives you instead.
+    let req = http.ClientRequest.post("__ODIN_BASE_URL__/ask")
+        .with_header("authorization", "Bearer $api_key")
+        .with_json(AskRequest { question })
+    http.Client.execute(req)?.filter_status_ok()?.json<AskResponse>()?
+}
+
+pub fn main() fails { http.ClientError, http.InvalidHeader } {
+    // Local endpoint: allow plain http + private IPs for localhost.
+    let local = http.ClientFetchConfig {
+        allow_http: true, allow_private_ips: true }
+    provide { std.sys.Host, http.DnsLookup,
+              http.ClientFetch(local) } {
+        // Read ODIN_API_KEY from your environment here and pass it
+        // in - never hardcode a real key in source.
+        let reply = ask_odin("What is physics?", "")?
+        std.sys.Stdio.write_out("${reply.answer}\n")
+    }
+}
+'''),
 "curl": ("cURL + PowerShell", "odin-curl.sh", "bash odin-curl.sh", r'''#!/usr/bin/env bash
 # Odin SDK - cURL. Start the API first:  odin serve --require-key
 BASE="${ODIN_BASE_URL:-__ODIN_BASE_URL__}"
@@ -8463,6 +8503,194 @@ def cmd_sdk(args):
     ui_heading(f"Odin SDK - {label}")
     ui_note(f"Save as {filename}, set ODIN_API_KEY, run: {run_hint}")
     print(code)
+
+# --- Optional Power tools (odin/powertools.py) ----------------------------
+# Blood-inspired ideas (effects/permissions, structured concurrency,
+# incremental checks, property tests, agent guide) in plain Python.
+# Blood itself is never required and never auto-installed: it is early
+# pre-alpha and Windows support is experimental.
+def _power_mod():
+    try:
+        from . import powertools
+    except ImportError:
+        import powertools
+    return powertools
+
+def _power_confirm(key, yes=False):
+    pt = _power_mod()
+    ui_info(f"Needs: {pt.effects_line(key)}")
+    if yes or not sys.stdin.isatty():
+        return True
+    ans = ask_input("Run it? [Enter = yes, n = cancel]: ").strip().lower()
+    return ans not in {"n", "no", "cancel"}
+
+def _power_resolve_ai(wanted=""):
+    topics = list_ai_topics()
+    if wanted:
+        topic = resolve_ai_topic(wanted, topics)
+        if not topic:
+            ui_warn(f"No AI named '{wanted}' on this PC.")
+            if topics:
+                ui_note("Your AIs: " + ", ".join(topics))
+            return None
+        return topic
+    cfg = load_config()
+    if cfg.get("topic") in topics:
+        return cfg["topic"]
+    return choose_ai_topic("use Power tools on") if topics else None
+
+def cmd_power(args):
+    pt = _power_mod()
+    action = getattr(args, "action", "status") or "status"
+    if action == "status":
+        ui_heading("Power tools (optional, Blood-inspired)")
+        ui_note("Odin core never needs Blood. Each tool declares what "
+                "it needs before it runs.")
+        for i, t in enumerate(pt.TOOLS, 1):
+            ui_option(i, t["name"], f"needs: {', '.join(t['needs'])}")
+            ui_note(f"           {t['desc']}")
+        print()
+        ui_info("odin power scrape <AI> <public-url> [more urls...]")
+        ui_info("odin power check-data <AI>")
+        ui_info("odin power guide <AI>")
+        ui_info("odin power blood")
+        ui_info("odin sdk blood")
+        return
+    if action == "blood":
+        if not _power_confirm("blood", yes=True):
+            return
+        def _run(cmd):
+            r = procutil.run(cmd, timeout=8)
+            return (r.stdout or "") + (r.stderr or "")
+        st = pt.blood_status(runner=_run)
+        if st["installed"]:
+            ui_ok(f"Blood found: {st['path']}"
+                  + (f" ({st['version']})" if st["version"] else ""))
+        else:
+            ui_warn("Blood is not installed (that is fine - Odin "
+                    "does not need it).")
+        ui_note(st["hint"])
+        return
+    topic = _power_resolve_ai(getattr(args, "ai", "") or "")
+    if not topic:
+        ui_warn("Build an AI first with menu option 1 (Make your own AI).")
+        return
+    folder = HOME / "topics" / topic
+    if action == "check-data":
+        if not _power_confirm("check-data", yes=getattr(args, "yes", False)):
+            ui_note("Cancelled. Nothing was changed."); return
+        result = pt.check_ai_folder(folder)
+        c = result["counts"]
+        ui_heading(f"Training-data property checks - {ai_display_name(topic)}")
+        ui_info(f"Train rows: {c['train_rows']}  unique prompts: "
+                f"{c['unique_prompts']}  held-out rows: {c['heldout_rows']}")
+        if result["ok"]:
+            ui_ok("All checks passed: no duplicates, no secrets, "
+                  "held-out not in train, format clean.")
+        else:
+            ui_warn(f"{c['violations']} problem(s) found - fix before "
+                    "fine-tuning:")
+            for v in result["violations"][:30]:
+                print(f"  - {v}")
+        if getattr(args, "json", False):
+            print(json.dumps(result, indent=2))
+        return
+    if action == "guide":
+        if not _power_confirm("guide", yes=getattr(args, "yes", False)):
+            ui_note("Cancelled. Nothing was written."); return
+        proj = load_json(folder / "project.json", {})
+        path = pt.write_agent_guide(folder, ai_display_name(topic), topic,
+                                    proj.get("model") or "")
+        ui_ok(f"Agent guide written: {path}")
+        ui_note("Give this file to any coding agent working on this AI.")
+        return
+    if action == "scrape":
+        urls = list(getattr(args, "urls", []) or [])
+        if not urls:
+            ui_warn("Give at least one public URL: "
+                    f"odin power scrape {topic} https://example.com/page")
+            return
+        if not _power_confirm("scrape", yes=getattr(args, "yes", False)):
+            ui_note("Cancelled. Nothing was scraped or saved."); return
+        from .progress import ProgressBar
+        cache_path = folder / "power-scrape-cache.json"
+        cache = pt.load_cache(cache_path)
+        bar = ProgressBar(len(urls), stage="Scraping public pages")
+        pages, report = pt.parallel_scrape(
+            urls, lambda u, t: scrape_page(u, timeout=t), cache=cache,
+            workers=getattr(args, "workers", 6) or 6,
+            timeout=getattr(args, "timeout", 10) or 10,
+            cache_hours=getattr(args, "cache_hours", 24),
+            force=getattr(args, "force", False),
+            progress=lambda done, total: bar.update(done))
+        bar.finish(stage="Scraping done")
+        pt.save_cache(cache_path, cache)
+        saved = pt.save_pages_to_ai(
+            folder, pages,
+            make_training=getattr(args, "train", False))
+        ui_heading(f"Power scrape - {ai_display_name(topic)}")
+        ui_info(f"Requested {report['requested']} page(s): "
+                f"{report['fetched']} fetched, "
+                f"{report['skipped_cached']} skipped (unchanged cache), "
+                f"{report['failed']} failed/blocked, "
+                f"{report['duplicate_content']} duplicate content")
+        ui_ok(f"Saved {saved['chunks_added']} new RAG chunk(s) "
+              f"(total {saved['chunks_total']})"
+              + (f", {saved['training_rows_added']} training row(s)"
+                 if getattr(args, "train", False) else ""))
+        if report["failed"]:
+            ui_note("Failed pages are usually private/local, "
+                    "robots-blocked, or offline. Only public pages "
+                    "are scraped.")
+        ui_note("Check the data any time: "
+                f"odin power check-data {topic}")
+        if getattr(args, "json", False):
+            print(json.dumps({**report, **saved}, indent=2))
+        return
+    ui_warn(f"Unknown power action: {action}")
+
+def menu_power():
+    pt = _power_mod()
+    while True:
+        ui_heading("Power tools (optional)")
+        ui_note("Blood-inspired extras for training and scraping. "
+                "Odin core never needs Blood; nothing here installs "
+                "anything. Type exit to return to the main menu.")
+        for i, t in enumerate(pt.TOOLS, 1):
+            ui_option(i, t["name"], f"needs: {', '.join(t['needs'])}")
+            ui_note(f"           {t['desc']}")
+        ui_option(len(pt.TOOLS) + 1, "Back to main menu")
+        pick = ask_input(f"Select 1-{len(pt.TOOLS) + 1}: ").strip()
+        if pick == str(len(pt.TOOLS) + 1) or pick == "":
+            return
+        if not pick.isdigit() or not 1 <= int(pick) <= len(pt.TOOLS):
+            ui_warn(f"Please enter a number from 1 to {len(pt.TOOLS) + 1}.")
+            continue
+        key = pt.TOOLS[int(pick) - 1]["key"]
+        if key == "blood":
+            cmd_power(argparse.Namespace(action="blood", ai="", urls=[]))
+        elif key == "sdk-blood":
+            cmd_sdk(argparse.Namespace(language="blood", write=False,
+                                       out="", base_url=""))
+        elif key == "scrape":
+            topic = _power_resolve_ai("")
+            if not topic:
+                ui_warn("Build an AI first with menu option 1."); continue
+            raw = ask_input("Paste public page URLs (space separated): ")
+            urls = [u for u in re.split(r"[\s,]+", raw.strip()) if u]
+            train = ask_input("Also make training rows from these pages? "
+                              "[y/N]: ").strip().lower() in {"y", "yes"}
+            cmd_power(argparse.Namespace(
+                action="scrape", ai=topic, urls=urls, yes=False,
+                train=train, force=False, workers=6, timeout=10,
+                cache_hours=24, json=False))
+        else:
+            topic = _power_resolve_ai("")
+            if not topic:
+                ui_warn("Build an AI first with menu option 1."); continue
+            cmd_power(argparse.Namespace(action=key, ai=topic, urls=[],
+                                         yes=False, json=False))
+
 
 def integration_guide():
     ui_heading("Integrate Odin everywhere")
@@ -9420,9 +9648,20 @@ def main():
     pf = sub.add_parser("proof", help="judge proof: offline no-key audit, no teacher keys/calls at runtime")
     pf.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name)")
     pf.add_argument("--topic"); pf.add_argument("--json", action="store_true")
+    pw = sub.add_parser("power", help="optional Power tools: parallel scrape for training, data property checks, agent guide, Blood status")
+    pw.add_argument("action", choices=["status", "scrape", "check-data", "guide", "blood"], nargs="?", default="status")
+    pw.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name)")
+    pw.add_argument("urls", nargs="*", default=[], help="scrape: public page URLs")
+    pw.add_argument("--train", action="store_true", help="scrape: also make training rows from the pages")
+    pw.add_argument("--force", action="store_true", help="scrape: refetch even if the cache is fresh")
+    pw.add_argument("--workers", type=int, default=6, help="scrape: pages fetched at once (default 6)")
+    pw.add_argument("--timeout", type=int, default=10, help="scrape: seconds per page (default 10)")
+    pw.add_argument("--cache-hours", type=float, default=24, help="scrape: skip sources scraped within this many hours (default 24)")
+    pw.add_argument("--yes", "-y", action="store_true", help="run without the permission prompt")
+    pw.add_argument("--json", action="store_true", help="print the report as JSON")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
-    sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
-    sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
+    sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, Blood (experimental), cURL")
+    sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, blood, curl or all")
     sdk.add_argument("--write", action="store_true", help="write snippet files (default folder: odin-sdk)")
     sdk.add_argument("--out", default="", help="folder for --write")
     sdk.add_argument("--base-url", default="", help="API base URL baked into snippets (default http://127.0.0.1:8765)")
@@ -10554,6 +10793,7 @@ def _dispatch(args):
     elif args.cmd == "schema": cmd_schema(args)
     elif args.cmd == "teacher-exam": cmd_teacher_exam(args)
     elif args.cmd == "proof": cmd_proof(args)
+    elif args.cmd == "power": cmd_power(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -11882,6 +12122,14 @@ def _setup_features():
          "size": "~250 MB incl. speech model",
          "ready": lambda: _mod_available("faster_whisper") and _mod_available("sounddevice"),
          "install": lambda: install_dictation()},
+        {"key": "blood", "name": "Blood language (optional, experimental)",
+         "group": "optional",
+         "desc": "only detected if you installed it yourself; Odin never "
+                 "needs or auto-installs Blood (pre-alpha, Windows "
+                 "experimental) - see: odin power blood",
+         "size": "not downloaded by Odin",
+         "ready": lambda: bool(shutil.which("blood")),
+         "install": lambda: bool(shutil.which("blood"))},
         {"key": "kaggle", "name": "Kaggle fine-tuning CLI", "group": "optional",
          "desc": "cloud GPU fine-tuning jobs (kaggle)",
          "size": "~10 MB", "ready": lambda: _mod_available("kaggle") or bool(shutil.which("kaggle")),
@@ -12134,7 +12382,8 @@ def show_help():
         c("8. Detailed overview", "bullet tech info + judge questions"),
         c("9. Self-learning", "AI studies new topics itself, auto fine-tune at threshold"),
         c("10. Auto-run", "everything automatic: hourly sync, merge, deploy, self-update"),
-        c("11. Exit", "close Odin (exit works in every panel)"),
+        c("11. Power tools", "optional: parallel scrape, data checks, agent guide, Blood"),
+        c("12. Exit", "close Odin (exit works in every panel)"),
         "",
         h("Ask & knowledge (RAG)"),
         c('odin ask "question"', "ask your local AI directly"),
@@ -12244,8 +12493,14 @@ def show_help():
         "",
         h("Integrate, SDK, MCP, database, deploy"),
         c("odin integrate", "library + API key + MCP + database + deploy guide"),
-        c("odin sdk [language]", "SDK snippets in 12 languages (JS to Kotlin)"),
+        c("odin power", "optional Power tools: scrape, data checks, guide, Blood status"),
+        c("odin power scrape AI URL...", "parallel scrape public pages into RAG (+ --train rows)"),
+        c("odin power check-data AI", "property checks: duplicates, secrets, held-out leak"),
+        c("odin power guide AI", "write AGENTS.md guide for coding agents"),
+        c("odin power blood", "detect optional Blood (never required, never auto-installed)"),
+        c("odin sdk [language]", "SDK snippets in 13 languages (JS to Kotlin + Blood)"),
         c("odin sdk rust", "ready client code for one language"),
+        c("odin sdk blood", "experimental Blood client for your Odin API"),
         c("odin sdk all --write", "write every SDK snippet into ./odin-sdk/"),
         c("odin sdk all --write --out DIR", "write SDK snippets into a folder you choose"),
         c("odin sdk js --base-url URL", "snippets pointing at your deployed API"),
@@ -12497,10 +12752,11 @@ def menu():
         print(f"  \033[38;5;220m{C['b']}8.{C['reset']} Detailed overview (bullet tech info + judge questions)")
         print(f"  \033[38;5;220m{C['b']}9.{C['reset']} Self-learning (AI studies new topics itself, auto fine-tune)")
         print(f"  \033[38;5;220m{C['b']}10.{C['reset']} Auto-run (everything automatic: hourly sync, merge, deploy, self-update)")
-        print(f"  \033[38;5;172m{C['b']}11.{C['reset']} Exit")
+        print(f"  \033[38;5;220m{C['b']}11.{C['reset']} Power tools (optional: parallel scrape, data checks, agent guide, Blood)")
+        print(f"  \033[38;5;172m{C['b']}12.{C['reset']} Exit")
         try:
             try:
-                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-11:{C['reset']} ").strip()
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-12:{C['reset']} ").strip()
             except MenuExit as e:
                 print("\nBye."); return
             if choice == "1": menu_train()
@@ -12513,14 +12769,15 @@ def menu():
             elif choice == "8": detailed_overview(ask_speak=True)
             elif choice == "9": menu_self_learn()
             elif choice == "10": menu_auto()
-            elif choice == "11": print("Bye."); return
+            elif choice == "11": menu_power()
+            elif choice == "12": print("Bye."); return
         except MenuExit as e:
             if e.eof:
                 print("\nBye."); return
             print("\nBack to main menu.")
         else:
-            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"}:
-                print("Please enter a number from 1 to 11.")
+            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}:
+                print("Please enter a number from 1 to 12.")
         print()
 
 
