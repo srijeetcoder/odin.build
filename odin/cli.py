@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "proprietary-license-1"  # visible stamp: proves which build served a page
+BUILD = "fresh-window-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -13331,7 +13331,7 @@ def logo():
     lines = ["   ██████╗ ██████╗ ██╗███╗   ██╗","  ██╔═══██╗██╔══██╗██║████╗  ██║","  ██║   ██║██║  ██║██║██╔██╗ ██║","  ██║   ██║██║  ██║██║██║╚██╗██║","  ╚██████╔╝██████╔╝██║██║ ╚████║","   ╚═════╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝"]
     left = [f"{c}{C['b']}{l}{C['reset']}" for c, l in zip(blues, lines)]
     # Static banner: ODIN once, spear once directly under it (no gap),
-    # tagline below. No animation, no clearing, no redraw.
+    # tagline below. Static spear, no animation.
     print()
     for l in left:
         print(l)
@@ -13339,6 +13339,32 @@ def logo():
         sys.stdout.write("  " + SPEAR_SIXEL + "\n"); sys.stdout.flush()
     print(f"  \033[38;5;220mmake your own AI{C['reset']}")
     # fallback for old terminals: ODIN only, nothing else
+
+def clear_screen():
+    """Fresh-window look: clear the terminal and put the cursor at the top,
+    so launching Odin (and returning to the main menu) looks like a new
+    window with ODIN at the top and no previous command lines visible.
+    Interactive terminals only: piped/non-TTY runs and subcommands never
+    get clear codes, and ODIN_NO_CLEAR=1 opts out."""
+    if os.environ.get("ODIN_NO_CLEAR") == "1":
+        return
+    try:
+        if not (sys.stdout.isatty() and sys.stdin.isatty()):
+            return
+    except Exception:
+        return
+    if os.name == "nt":
+        try:  # enable ANSI/VT processing on older Windows consoles
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.GetStdHandle(-11)
+            mode = ctypes.c_uint32()
+            if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+        except Exception:
+            pass
+    sys.stdout.write("\033[2J\033[H")
+    sys.stdout.flush()
 
 def startup():
     cfg = load_config(); info = system_info()
@@ -13745,12 +13771,15 @@ MENU_ITEMS = [
 ]
 
 def menu():
+    clear_screen()  # fresh window: ODIN at the top, old command lines gone
     first_run_setup()
     first_run_auto_prompt()
+    pending = ""
     while True:
         notices = auto_fetch_on_launch(announce=False)
         if not account_email():  # guest already chose to continue; do not nag every loop
-            startup()  # no screen clear: scrollback stays free
+            clear_screen()
+            startup()
             print("  [38;5;220m[1m1.[0m Sign in with Google  (recommended)\n  [38;5;220m[1m2.[0m Continue without account")
             first = None
             while first not in {"", "1", "2"}:
@@ -13768,7 +13797,10 @@ def menu():
             else:
                 HOME.mkdir(parents=True, exist_ok=True)
                 (HOME / "account.json").write_text(json.dumps({"email": "guest@odin.local"}), encoding="utf-8")
-        startup()  # no screen clear: scrollback stays free
+        clear_screen()  # returning to the menu redraws a fresh window
+        startup()
+        if pending:
+            print(pending); print(); pending = ""
         if notices:
             for line in notices:
                 print(line)
@@ -13801,11 +13833,10 @@ def menu():
         except MenuExit as e:
             if e.eof:
                 print("\nBye."); return
-            print("\nBack to main menu.")
+            pending = "Back to main menu."
         else:
             if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"}:
-                print("Please enter a number from 0 to 13.")
-        print()
+                pending = "Please enter a number from 0 to 13."
 
 
 def _fmt_size(n):
