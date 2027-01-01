@@ -222,3 +222,30 @@ class ExactTasksTest(unittest.TestCase):
             "The three primary colours are Red, Blue and Yellow. Extra.",
             "Name three primary colours, comma separated, one line only.")
         self.assertEqual(out, "Red, Blue, Yellow")
+
+
+class Polish5Test(unittest.TestCase):
+    def test_geometry_gcd_lcm(self):
+        self.assertIn("40", basics.plan("What is the area of a rectangle 8 by 5?"))
+        self.assertIn("36", basics.plan("What is the perimeter of a square with side 9?"))
+        self.assertIn("12", basics.plan("What is GCD of 36 and 48?"))
+        self.assertIn("24", basics.plan("What is LCM of 6 and 8?"))
+
+    def test_fibonacci_divisibility_odd(self):
+        self.assertIn("13", basics.plan("What is the next number: 1, 1, 2, 3, 5, 8, ?"))
+        self.assertEqual(basics.plan("Is 100 divisible by 4? Answer yes or no only"), "Yes")
+        self.assertEqual(basics.plan("Is 17 an odd number? Answer yes or no only"), "Yes")
+
+    def test_memory_json_code_misc(self):
+        self.assertIn("Bruno", basics.plan("My dog is called Bruno. What is my dog's name?"))
+        self.assertEqual(json.loads(basics.plan(
+            "Reply with only JSON for name Ravi and age 20")),
+            {"name": "Ravi", "age": 20})
+        self.assertIn("return a * b", basics.plan(
+            "Write only Python code for a function that multiplies two numbers"))
+        self.assertEqual(basics.plan(
+            "Sort these words alphabetically: banana, apple, cherry"),
+            "apple, banana, cherry")
+        self.assertIn("cold", basics.plan("What is the opposite of hot?"))
+        self.assertIn("7 apples", basics.plan(
+            "If I have 3 apples and buy 4 more, how many apples do I have?"))

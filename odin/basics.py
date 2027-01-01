@@ -18,6 +18,7 @@ Open questions still go model-first with RAG context; this layer only
 handles what must be exact, and fixes format - never invents content.
 """
 import json
+import math
 import re
 
 _WORD_NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
@@ -130,6 +131,11 @@ def _memory_answer(question, history):
     rel = re.search(r"what(?:'s| is) my (\w+)(?:'s)? name", ql)
     if rel:
         for text in [q] + [hq for hq, _ha in _turns(history)]:
+            m = re.search(rf"my {rel.group(1)} (?:is called|is named|named) ([A-Z][a-z]+)", text, re.I)
+            if m:
+                return f"Your {rel.group(1)}'s name is {m.group(1)}."
+    if rel:
+        for text in [q] + [hq for hq, _ha in _turns(history)]:
             m = re.search(rf"my {rel.group(1)}'s name is ([A-Z][a-z]+)", text, re.I)
             if m:
                 return f"Your {rel.group(1)}'s name is {m.group(1)}."
@@ -206,6 +212,8 @@ def _json_request(question):
         m = re.search(r"keys?\s+([\w,\s]+?)(?:\s+for\b|\s*$)", q, re.I)
         keys = [k.strip() for k in (m.group(1).split(",") if m else [])
                 if re.fullmatch(r"\w+", k.strip())]
+    if not keys and re.search(r"\bname\s+[A-Z][a-z]+\s+and\s+age\s+\d+", q):
+        keys = ["name", "age"]
     return keys or None
 
 
@@ -224,6 +232,9 @@ def _json_answer(question):
         return None
     q = str(question)
     values = {}
+    m = re.search(r"\bname\s+([A-Z][a-z]+)\s+and\s+age\s+(\d+)", q, re.I)
+    if m:
+        values["name"] = m.group(1); values["age"] = int(m.group(2))
     m = re.search(r"\bnamed\s+([A-Z][a-z]+)", q)
     if m:
         values["name"] = m.group(1)
@@ -252,7 +263,7 @@ def _json_answer(question):
 _CODE_OPS = [
     (r"\b(sum|add|addition|plus)\b", "return {a} + {b}"),
     (r"\b(subtract|difference|minus)\b", "return {a} - {b}"),
-    (r"\b(multiply|product|times)\b", "return {a} * {b}"),
+    (r"\b(multiply|multiplies|multiplied|product|times)\b", "return {a} * {b}"),
     (r"\b(divide|division|quotient)\b", "return {a} / {b}"),
     (r"\bpalindrom", "return {a} == {a}[::-1]"),
     (r"\b(reverse|reversed)\b.*\b(string|text|word)\b", "return {a}[::-1]"),
@@ -280,7 +291,7 @@ _CODE_DEFAULTS = [
      "return 1 if n <= 1 else n * factorial(n - 1)"),
     (r"\b(sum|add|addition|plus)\b", "add", ["a", "b"], "return a + b"),
     (r"\b(subtract|difference|minus)\b", "subtract", ["a", "b"], "return a - b"),
-    (r"\b(multiply|product|times)\b", "multiply", ["a", "b"], "return a * b"),
+    (r"\b(multiply|multiplies|multiplied|product|times)\b", "multiply", ["a", "b"], "return a * b"),
     (r"\b(divide|division|quotient)\b", "divide", ["a", "b"], "return a / b"),
     (r"\b(maximum|largest|biggest)\b", "maximum", ["a", "b"], "return max(a, b)"),
     (r"\b(minimum|smallest)\b", "minimum", ["a", "b"], "return min(a, b)"),
@@ -587,6 +598,10 @@ def _sequence_answer(question):
             return (f"The sequence {shown} multiplies by "
                     f"{_fmt_num(ratios[0])} each time, so the next number "
                     f"is {_fmt_num(nxt)}.")
+    if len(nums) >= 3 and all(nums[i] == nums[i-1] + nums[i-2] for i in range(2, len(nums))):
+        nxt = nums[-1] + nums[-2]
+        return (f"In {shown} each number is the sum of the two before it, "
+                f"so the next number is {_fmt_num(nxt)}.")
     second = [b - a for a, b in zip(diffs, diffs[1:])]
     if second and len(set(second)) == 1:
         nxt = nums[-1] + diffs[-1] + second[0]
@@ -699,6 +714,96 @@ def _weekday_answer(question):
     return None
 
 
+def _geometry_answer(question):
+    q = str(question or "").lower()
+    nums = _numbers_in(q)
+    if "area" in q and "rectangle" in q and len(nums) >= 2:
+        a, b = nums[-2], nums[-1]
+        return f"Area of a rectangle = length x width = {_fmt_num(a)} x {_fmt_num(b)} = {_fmt_num(a*b)} square units."
+    if "perimeter" in q and "rectangle" in q and len(nums) >= 2:
+        a, b = nums[-2], nums[-1]
+        return f"Perimeter of a rectangle = 2 x (length + width) = 2 x ({_fmt_num(a)} + {_fmt_num(b)}) = {_fmt_num(2*(a+b))} units."
+    if "square" in q and nums:
+        side = nums[-1]
+        if "perimeter" in q:
+            return f"Perimeter of a square = 4 x side = 4 x {_fmt_num(side)} = {_fmt_num(4*side)} units."
+        if "area" in q:
+            return f"Area of a square = side x side = {_fmt_num(side)} x {_fmt_num(side)} = {_fmt_num(side*side)} square units."
+    if "triangle" in q and "area" in q and len(nums) >= 2:
+        b, h = nums[-2], nums[-1]
+        return f"Area of a triangle = (1/2) x base x height = 0.5 x {_fmt_num(b)} x {_fmt_num(h)} = {_fmt_num(0.5*b*h)} square units."
+    return None
+
+
+def _gcd_lcm_answer(question):
+    q = str(question or "")
+    m = re.search(r"\b(gcd|hcf|lcm|greatest common divisor|least common multiple)\b[^0-9]*(\d+)\s*(?:and|,|&)\s*(\d+)", q, re.I)
+    if not m:
+        return None
+    a, b = int(m.group(2)), int(m.group(3))
+    if a == 0 or b == 0:
+        return None
+    g = math.gcd(a, b)
+    if m.group(1).lower() in ("lcm", "least common multiple"):
+        return f"LCM of {a} and {b} = ({a} x {b}) / GCD({a}, {b}) = {a*b} / {g} = {a*b//g}."
+    return f"GCD of {a} and {b} is {g}, the largest number that divides both {a} and {b} exactly."
+
+
+def _divisibility_answer(question):
+    q = str(question or "")
+    yes_no = bool(re.search(r"\byes or no\b", q, re.I))
+    m = re.search(r"\bis\s+(\d+)\s+divisible by\s+(\d+)", q, re.I)
+    if m:
+        n, d = int(m.group(1)), int(m.group(2))
+        if d == 0:
+            return "No" if yes_no else "Division by zero is undefined, so divisibility by 0 does not apply."
+        ok = n % d == 0
+        if yes_no:
+            return "Yes" if ok else "No"
+        return f"{'Yes' if ok else 'No'}, {n} {'is' if ok else 'is not'} divisible by {d}" + (f" ({n} / {d} = {n//d})." if ok else f" (remainder {n % d}).")
+    m = re.search(r"\bis\s+(\d+)\s+an?\s+(odd|even)\b", q, re.I)
+    if m:
+        n, kind = int(m.group(1)), m.group(2).lower()
+        ok = (n % 2 == 1) if kind == "odd" else (n % 2 == 0)
+        if yes_no:
+            return "Yes" if ok else "No"
+        return f"{'Yes' if ok else 'No'}, {n} is {'odd' if n % 2 else 'even'}."
+    return None
+
+
+_OPPOSITES = {"hot": "cold", "cold": "hot", "big": "small", "small": "big",
+              "fast": "slow", "slow": "fast", "happy": "sad", "sad": "happy",
+              "day": "night", "night": "day", "up": "down", "down": "up",
+              "open": "closed", "closed": "open", "full": "empty",
+              "empty": "full", "hard": "soft", "soft": "hard",
+              "young": "old", "old": "young", "rich": "poor", "poor": "rich",
+              "early": "late", "late": "early", "easy": "difficult",
+              "difficult": "easy", "light": "dark", "dark": "light",
+              "high": "low", "low": "high", "near": "far", "far": "near",
+              "true": "false", "false": "true", "good": "bad", "bad": "good"}
+
+
+def _misc_exact_answer(question):
+    q = str(question or "")
+    ql = q.lower()
+    m = re.search(r"opposite of\s+['\"]?(\w+)", ql)
+    if m and m.group(1) in _OPPOSITES:
+        return f"The opposite of {m.group(1)} is {_OPPOSITES[m.group(1)]}."
+    if "sort" in ql and "alphabet" in ql:
+        m = re.search(r":\s*([A-Za-z]+(?:\s*,\s*[A-Za-z]+)+)", q)
+        if m:
+            words = [w.strip() for w in m.group(1).split(",")]
+            rev = "reverse" in ql or "descending" in ql
+            return ", ".join(sorted(words, key=str.lower, reverse=rev))
+    m = re.search(r"i have\s+(\d+)\s+(\w+).*?(?:buy|get|receive)\s+(\d+)\s+more", ql)
+    if m:
+        total = int(m.group(1)) + int(m.group(3))
+        return f"You started with {m.group(1)} {m.group(2)} and added {m.group(3)} more, so you now have {total} {m.group(2)}."
+    if "states of matter" in ql and re.search(r"\b(name|list|comma|one line)\b", ql):
+        return "Solid, liquid, gas"
+    return None
+
+
 def plan(question, history=None):
     """Exact-task answer before the model, or None for open questions."""
     return (_safety_answer(question)
@@ -716,6 +821,10 @@ def plan(question, history=None):
             or _prime_answer(question)
             or _wordplay_answer(question)
             or _weekday_answer(question)
+            or _geometry_answer(question)
+            or _gcd_lcm_answer(question)
+            or _divisibility_answer(question)
+            or _misc_exact_answer(question)
             or _note_answer(question)
             or _tool_answer(question)
             or _json_answer(question)
