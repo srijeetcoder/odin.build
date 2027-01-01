@@ -438,9 +438,13 @@ def _save_state(topic, home, state):
 def run_exam(topic, ask_fn, teacher_fn=None, graph=None, chapters=None,
              rag_chunks=None, home=None, rounds=MAX_ROUNDS,
              per_pillar=2, threshold=PASS_THRESHOLD, progress=None,
-             save=True, batch_pillars=15, fresh=False, model=""):
+             save=True, batch_pillars=15, fresh=False, model="",
+             require_teacher=False):
     """Full teacher exam loop for one AI. ask_fn(question)->answer is
-    the local AI; teacher_fn(prompt)->text or None. Returns report."""
+    the local AI; teacher_fn(prompt)->text or None. Returns report.
+    require_teacher (strong-teacher rule): if the teacher cannot
+    supply pillars/lessons, the exam PAUSES (paused-teacher) instead
+    of falling back to schema/web/template teaching."""
     topic = _slug(topic) or "general"
     state = {} if fresh else _load_state(topic, home)
     if state.get("pillars") and not state.get("complete"):
@@ -452,6 +456,23 @@ def run_exam(topic, ask_fn, teacher_fn=None, graph=None, chapters=None,
             rag_chunks=rag_chunks)
         state = {"pillars": all_pillars, "pillar_source": pillar_source,
                  "done_pillars": [], "complete": False, "passes": 0}
+    if require_teacher and pillar_source not in ("teacher", "checkpoint"):
+        state = {"pillars": [], "pillar_source": pillar_source,
+                 "done_pillars": [], "complete": False, "passes": 0,
+                 "paused_teacher": True}
+        _save_state(topic, home, state)
+        return {"topic": topic, "at": _now(), "paused_teacher": True,
+                "state": "paused-teacher", "complete": False,
+                "pillar_source": pillar_source,
+                "message": ("Teacher exam PAUSED (paused-teacher): no "
+                            "strong teacher API available, so pillars "
+                            "were not invented from fallback data. Add "
+                            "another teacher API key or wait for quota "
+                            "reset; the exam resumes then. This AI is "
+                            "not finished yet."),
+                "pillars": [], "pillars_total": 0, "pillars_done": 0,
+                "pillars_remaining": 0, "lessons": [], "sft_rows": [],
+                "dpo_rows": [], "weak_pillars": [], "strong_pillars": []}
     cap = cap_for_model(model)
     raw_pillars = list(all_pillars)
     all_pillars, coverage_map = compact_pillars(
@@ -533,6 +554,29 @@ def run_exam(topic, ask_fn, teacher_fn=None, graph=None, chapters=None,
             lesson, lesson_source = teach_concept(
                 topic, pillar, worst["question"], worst["answer"],
                 teacher_fn=teacher_fn)
+            if require_teacher and lesson_source != "teacher":
+                # Quota hit mid-exam: checkpoint and pause. No
+                # template lesson is written as training data.
+                state["paused_teacher"] = True
+                state["done_pillars"] = done_before
+                _save_state(topic, home, state)
+                return {"topic": topic, "at": _now(),
+                        "paused_teacher": True,
+                        "state": "paused-teacher", "complete": False,
+                        "pillar_source": pillar_source,
+                        "message": ("Teacher exam PAUSED (paused-teacher) "
+                                    "mid-teaching: teacher quota reached. "
+                                    "Progress is checkpointed; add another "
+                                    "teacher API key or wait for reset and "
+                                    "the exam resumes. No fallback lesson "
+                                    "was written."),
+                        "pillars": pillars,
+                        "pillars_total": len(all_pillars),
+                        "pillars_done": len(done_before),
+                        "pillars_remaining": len(all_pillars) - len(done_before),
+                        "lessons": lessons, "sft_rows": sft_rows,
+                        "dpo_rows": dpo_rows,
+                        "weak_pillars": weak, "strong_pillars": []}
             lessons.append({"pillar": pillar, "lesson": lesson,
                             "source": lesson_source, "round": round_no})
             sft_rows.extend(lesson_examples(topic, pillar, lesson))

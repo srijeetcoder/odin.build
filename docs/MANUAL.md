@@ -1,5 +1,20 @@
 # Odin manual - when to select which option, step by step
 
+## The strong-teacher rule (read this first)
+
+Odin has NO weak fallback. Making or training an AI requires a
+working strong teacher API (Gemini, Groq or OpenRouter - your own
+free key, saved locally, never printed). If the teacher quota is
+reached, Odin checkpoints your progress, PAUSES the job
+(paused-teacher), tells you which teacher hit its quota, and asks
+you for another teacher API key - and keeps asking. If no teacher
+is available at all, Odin does not make the AI; work starts when a
+teacher is available. When you add a new key, or the quota resets
+(auto-run checks hourly), the paused job resumes from its
+checkpoint by itself. A paused AI is clearly NOT finished yet.
+Your finished AI answers locally with no teacher API and no bill -
+the teacher is only for making and teaching, never for answering.
+
 Odin is the teacher. You give one topic, Odin builds your own AI on
 your PC. No API key is needed to USE your AI. Teacher APIs
 (Gemini/Groq/OpenRouter) only help during training.

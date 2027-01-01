@@ -506,3 +506,19 @@ Every time-taking Odin process (creation, download, train-data, fine-tune, teach
 ### Fully auto-run (`odin auto on`)
 
 One-time `odin auto on` (menu option 10 too; offered once on first launch) installs a background scheduler - Windows Task Scheduler hourly + at logon, macOS launchd, Linux systemd user timer. Every pass Odin self-updates from GitHub when a new build exists (new build serves from the next run), cloud-syncs every enabled AI, downloads and locally merges adapters with audit accept/rollback, and auto-updates deployed AIs with health check + rollback. A lock prevents overlap, failures retry with backoff, and every run is logged with a desktop notification. `odin auto status|run-now|logs|off` controls it; no secrets are read or written by auto-run.
+
+## The strong-teacher rule (no weak fallback)
+
+Odin has NO weak fallback. Making or training an AI requires a
+working strong teacher API (Gemini, Groq or OpenRouter - your own
+free key, saved locally, masked, never printed). If the teacher
+quota is reached, Odin checkpoints progress, PAUSES the job
+(state: `paused-teacher`), tells you which teacher hit its quota,
+and asks you for another teacher API key - and keeps asking. If
+no teacher is available at all, Odin does not make the AI; work
+starts when a teacher is available. Adding a new key, or quota
+reset (auto-run checks hourly), resumes the paused job from its
+checkpoint automatically. A paused AI is clearly NOT finished
+yet; a finished AI requires teacher-generated/verified data plus
+teacher exam/audit. Your finished AI answers locally with no
+teacher API and no bill - the teacher only makes and teaches.

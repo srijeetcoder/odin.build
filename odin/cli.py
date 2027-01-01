@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "manual-pdf-1"  # visible stamp: proves which build served a page
+BUILD = "strong-teacher-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -1050,7 +1050,12 @@ def rag_evaluate(topic, cases=None, k=3):
             "results": results}
 
 _TEACHER_STATE = {"noticed": set(), "dead_until": {}, "dead_models": set(),
-                  "gemini_models": None, "groq_models": None}
+                  "gemini_models": None, "groq_models": None,
+                  "last_failure": None, "last_provider": None}
+def _teacher_failed(provider, reason, reset_at=None):
+    _TEACHER_STATE["last_failure"] = {"provider": provider,
+        "reason": reason, "reset_at": reset_at,
+        "at": time.strftime("%Y-%m-%d %H:%M:%S")}
 def _teacher_notice(key, msg):
     """Teacher failures are announced once per run, never spammed per batch."""
     if key not in _TEACHER_STATE["noticed"]:
@@ -1095,17 +1100,23 @@ def teacher(prompt):
             try:
                 d = json.load(urllib.request.urlopen(req, timeout=90))
                 _TEACHER_STATE["dead_until"].pop("gemini", None)
+                _TEACHER_STATE["last_provider"] = "gemini"
+                _TEACHER_STATE["last_failure"] = None
                 return d["candidates"][0]["content"]["parts"][0]["text"]
             except urllib.error.HTTPError as e:
                 if e.code in (400, 403, 404):
                     _TEACHER_STATE["dead_models"].add(model_name)
                 if e.code == 429:
+                    _teacher_failed("gemini", "quota/rate limit (HTTP 429)",
+                        e.headers.get("Retry-After") if e.headers else None)
                     break
             except Exception:
                 break
         _teacher_cooldown("gemini")
-        _teacher_notice("gemini", "Gemini unavailable/rate-limited - trying other saved APIs, "
-                                  "then research + saved data. (shown once)")
+        if not _TEACHER_STATE.get("last_failure"):
+            _teacher_failed("gemini", "unavailable")
+        _teacher_notice("gemini", "Gemini unavailable/rate-limited - trying your other saved "
+                                  "teacher APIs. (shown once)")
     for env_name, file_name in [("GROQ_API_KEY", "groq_key"), ("OPENROUTER_API_KEY", "openrouter_key")]:
         if not os.getenv(env_name) and key_path(file_name).exists():
             os.environ[env_name] = key_path(file_name).read_text(encoding="utf-8", errors="ignore").strip()
@@ -1134,25 +1145,177 @@ def teacher(prompt):
             try:
                 d = json.load(urllib.request.urlopen(req, timeout=90))
                 _TEACHER_STATE["dead_until"].pop("groq", None)
+                _TEACHER_STATE["last_provider"] = "groq"
+                _TEACHER_STATE["last_failure"] = None
                 return d["choices"][0]["message"]["content"]
             except urllib.error.HTTPError as e:
                 if e.code in (400, 404, 413, 429):
                     _TEACHER_STATE["dead_models"].add(model_name)
+                    if e.code == 429:
+                        _teacher_failed("groq", "quota/rate limit (HTTP 429)",
+                            e.headers.get("Retry-After") if e.headers else None)
             except Exception:
                 break
         _teacher_cooldown("groq")
-        _teacher_notice("groq", "Groq unavailable/rate-limited - continuing with research + saved data. (shown once)")
+        if not _TEACHER_STATE.get("last_failure"):
+            _teacher_failed("groq", "unavailable")
+        _teacher_notice("groq", "Groq unavailable/rate-limited - trying your other saved "
+                                "teacher APIs. (shown once)")
     if os.getenv("OPENROUTER_API_KEY") and not _teacher_cooling("openrouter"):
         req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
             data=json.dumps({"model": "meta-llama/llama-3.3-70b-instruct:free", "messages": [{"role": "user", "content": prompt}]}).encode(),
             headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}", "user-agent": "Mozilla/5.0 Odin/1.0"})
         try:
             d = json.load(urllib.request.urlopen(req, timeout=90))
+            _TEACHER_STATE["last_provider"] = "openrouter"
+            _TEACHER_STATE["last_failure"] = None
             return d["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as e:
+            _teacher_failed("openrouter",
+                "quota/rate limit (HTTP 429)" if e.code == 429 else f"unavailable (HTTP {e.code})",
+                e.headers.get("Retry-After") if e.headers else None)
+            _teacher_cooldown("openrouter")
+            _teacher_notice("openrouter", "OpenRouter unavailable. (shown once)")
         except Exception:
+            _teacher_failed("openrouter", "unavailable")
             _teacher_cooldown("openrouter")
             _teacher_notice("openrouter", "OpenRouter unavailable. (shown once)")
     return None
+
+# --- Strong-teacher gate: no weak fallback, pause and ask instead -------
+# Making/training an AI requires a working strong teacher API. If the
+# quota is reached Odin checkpoints, pauses (paused-teacher) and asks
+# for another teacher API key - and keeps asking. No teacher at all =
+# the AI is not made; work starts when a teacher is available. Using
+# another strong teacher the user already saved is fine; silently
+# downgrading to weak/local/Wikipedia-only data is not. Runtime
+# answering never needs a teacher and is untouched by this gate.
+def _strong_mod():
+    try:
+        from . import strongteacher as _st
+    except ImportError:
+        import strongteacher as _st
+    return _st
+
+def saved_teacher_providers():
+    """Strong teachers the user has already saved (env or key files)."""
+    out = []
+    for prov in _strong_mod().PROVIDERS:
+        if os.getenv(prov["env"]):
+            out.append(prov["id"]); continue
+        try:
+            f = key_path(prov["key_file"])
+            if f.exists() and f.read_text(encoding="utf-8",
+                                           errors="ignore").strip():
+                out.append(prov["id"])
+        except Exception:
+            pass
+    return out
+
+def _teacher_reset_text():
+    fail = _TEACHER_STATE.get("last_failure") or {}
+    reset = fail.get("reset_at")
+    if reset:
+        return f"retry after {reset}"
+    cooling = [f"{pid} until {time.strftime('%H:%M', time.localtime(until))}"
+               for pid, until in _TEACHER_STATE["dead_until"].items()
+               if until > time.time()]
+    return ", ".join(cooling) or None
+
+def pause_for_teacher(topic, stage, reason=None, checkpoint=None):
+    """Checkpoint + write paused-teacher state + raise TeacherPaused.
+    Nothing degraded is written; the AI is marked not finished."""
+    st = _strong_mod()
+    folder = HOME / "topics" / topic
+    if checkpoint is not None:
+        st.write_checkpoint(folder, checkpoint)
+    fail = _TEACHER_STATE.get("last_failure") or {}
+    if not reason:
+        reason = (f"{fail.get('provider', 'teacher')} "
+                  f"{fail.get('reason', 'unavailable')}"
+                  if fail else "no teacher API key saved")
+    record = st.pause_record(topic, stage, reason,
+                             providers_tried=saved_teacher_providers(),
+                             reset_at=_teacher_reset_text(),
+                             checkpoint={"saved": bool(checkpoint)})
+    st.write_pause(folder, record)
+    ui_warn(record["message"])
+    raise st.TeacherPaused(record)
+
+def ask_for_teacher_key(topic="your AI", stage="making your AI"):
+    """Keep asking until a working strong teacher key is added or the
+    user explicitly pauses to the menu. Masked entry, saved keys
+    reused, key never printed or logged. Returns provider id."""
+    import getpass
+    st = _strong_mod()
+    fail = _TEACHER_STATE.get("last_failure") or {}
+    while True:
+        ui_heading("Strong teacher required - paused")
+        if fail:
+            ui_warn(f"Teacher quota reached: {fail.get('provider')} "
+                    f"{fail.get('reason')}"
+                    + (f" (reset: {_teacher_reset_text()})"
+                       if _teacher_reset_text() else ""))
+        ui_info("Odin will not build a weak AI with a fallback. "
+                f"{stage} needs a strong teacher API. "
+                "Add another teacher API key and work resumes "
+                "from the checkpoint:")
+        for i, prov in enumerate(st.PROVIDERS, 1):
+            saved = " [key saved]" if prov["id"] in saved_teacher_providers() else ""
+            print(f"  {i}. Add {prov['label']} key{saved}  "
+                  f"{C['dim']}get one free: {prov['get_key']}{C['reset']}")
+        print(f"  {len(st.PROVIDERS) + 1}. Pause here and return to the menu "
+              "(job stays paused, resumes when a teacher is available)")
+        pick = ask_input(f"Select 1-{len(st.PROVIDERS) + 1}: ").strip()
+        if pick == str(len(st.PROVIDERS) + 1):
+            return None
+        if not (pick.isdigit() and 1 <= int(pick) <= len(st.PROVIDERS)):
+            ui_warn("Pick a number from the list.")
+            continue
+        prov = st.PROVIDERS[int(pick) - 1]
+        key = getpass.getpass(f"{prov['label']} API key (hidden): ").strip()
+        if not key:
+            ui_warn("No key entered - Odin still needs a strong teacher.")
+            continue
+        HOME.mkdir(parents=True, exist_ok=True)
+        key_path(prov["key_file"]).write_text(key, encoding="utf-8")
+        os.environ[prov["env"]] = key
+        _TEACHER_STATE["dead_until"].pop(prov["id"], None)
+        _TEACHER_STATE["dead_models"] = set()
+        _TEACHER_STATE["noticed"].discard(prov["id"])
+        ui_info(f"Checking the {prov['label']} teacher...")
+        if teacher("Reply with exactly: OK"):
+            ui_ok(f"{prov['label']} teacher is working. Resuming {stage}.")
+            return prov["id"]
+        fail = _TEACHER_STATE.get("last_failure") or {}
+        ui_warn(f"That {prov['label']} key did not work "
+                f"({fail.get('reason', 'unavailable')}). "
+                "Odin still needs a strong teacher - try another key.")
+
+def require_strong_teacher(topic, stage, interactive=None,
+                           checkpoint=None):
+    """Gate before making/training. Returns True when a saved strong
+    teacher exists and is not cooling down. Interactive: ask (and
+    keep asking) for another key. Non-interactive: pause + raise."""
+    if interactive is None:
+        interactive = bool(sys.stdin.isatty())
+    saved = saved_teacher_providers()
+    cooling = [pid for pid in saved if _teacher_cooling(pid)]
+    if saved and len(cooling) < len(saved):
+        return True
+    reason = ("all saved teachers are quota-limited/cooling down: "
+              + ", ".join(cooling)) if saved else "no teacher API key saved"
+    if interactive:
+        if ask_for_teacher_key(topic, stage):
+            return True
+    pause_for_teacher(topic, stage, reason=reason, checkpoint=checkpoint)
+
+def _allow_degraded():
+    """Degraded mode exists only as explicit user opt-in, labelled
+    not-finished. Never the silent default."""
+    return os.getenv("ODIN_ALLOW_DEGRADED", "").strip().lower() in (
+        "1", "yes", "true", "on")
+
 
 def find_llama():
     found = shutil.which("llama-completion") or shutil.which("llama-cli") or shutil.which("llama")
@@ -7465,6 +7628,10 @@ def cmd_train_data(args):
     train_rows, eval_rows, stats = build_training_dataset(
         topic, limit=args.limit, chunk_texts=chunk_texts,
         use_teacher=bool(args.teacher))
+    if not args.teacher:
+        ui_warn("No --teacher: dataset built from saved chunks only. "
+                "This is NOT a finished training set - rerun with "
+                "--teacher (strong teacher) before fine-tuning.")
     folder = _write_training_dataset(topic, train_rows, eval_rows, stats)
     print(f"{C['green']}Wrote {stats['unique_examples']} unique training examples "
           f"({stats['train_examples']} train + {stats['eval_examples']} held-out eval):{C['reset']} {folder / 'train.jsonl'}")
@@ -8800,6 +8967,11 @@ def _ai_state(topic):
         state["auto_run"] = bool(_ar.status(home=HOME).get("enabled"))
     except Exception:
         state["auto_run"] = False
+    _pause = _strong_mod().read_pause(folder)
+    state["teacher_paused"] = bool(_pause)
+    state["teacher_pause"] = _pause or {}
+    _proj = load_json(folder / "project.json", {})
+    state["finished"] = bool(_proj.get("finished"))
     state["audited"] = (Path("odin-audit") / "audit-report.json").is_file() \
         or (folder / "judge-report.md").is_file()
     return state
@@ -10670,6 +10842,28 @@ def _auto_sync_one(topic):
     log_file.parent.mkdir(parents=True, exist_ok=True)
     with log_file.open("a", encoding="utf-8") as fh:
         with contextlib.redirect_stdout(fh):
+            _pause = _strong_mod().read_pause(HOME / "topics" / topic)
+            if _pause:
+                if saved_teacher_providers() and not all(
+                        _teacher_cooling(pid)
+                        for pid in saved_teacher_providers()):
+                    print(f"Resuming paused-teacher job for {topic}: "
+                          f"{_pause.get('stage')} (teacher available again)")
+                    try:
+                        if "exam" in str(_pause.get("stage", "")):
+                            cmd_teacher_exam(argparse.Namespace(
+                                action="run", ai=topic, topic=None,
+                                rounds=2, per_pillar=1, json=False))
+                        else:
+                            auto_build(topic, interactive=False)
+                        print(f"Paused job for {topic} resumed and finished "
+                              "that stage.")
+                    except Exception as exc:
+                        print(f"Paused job for {topic} still paused: {exc}")
+                else:
+                    print(f"Paused-teacher job for {topic} still waiting: "
+                          f"{_pause.get('reason')}. Add another teacher "
+                          "API key (Menu 5) - auto-run checks hourly.")
             cmd_self_learn_cloud(args, topic, "sync")
             try:
                 cmd_teacher_exam(argparse.Namespace(
@@ -11028,6 +11222,8 @@ def cmd_teacher_exam(args):
         print(f"  Weak: {', '.join(st['weak']) or 'none'}")
         print(f"  Strong: {', '.join(st['strong']) or 'none'}")
         return
+    if not _allow_degraded():
+        require_strong_teacher(topic, "teacher exam")
     proj = load_json(HOME / "topics" / topic / "project.json", {})
     rag = load_json(HOME / "topics" / topic / "rag.json", {})
     chunks = [c.get("text", "") if isinstance(c, dict) else str(c)
@@ -11042,7 +11238,11 @@ def cmd_teacher_exam(args):
         rounds=max(1, getattr(args, "rounds", 3) or 3),
         per_pillar=max(1, getattr(args, "per_pillar", 2) or 2),
         progress=lambda msg: print(f"  {msg}"),
-        model=proj.get("model", ""))
+        model=proj.get("model", ""),
+        require_teacher=not _allow_degraded())
+    if report.get("paused_teacher"):
+        pause_for_teacher(topic, "teacher exam",
+                          reason="teacher quota reached during exam")
     if getattr(args, "json", False):
         print(json.dumps({k: v for k, v in report.items()
                           if not k.startswith("_")}, indent=2, default=str))
@@ -11139,6 +11339,10 @@ def cmd_self_learn(args):
         ui_ok(f"Self-learning OFF for {ai_display_name(topic)}. Learned memory stays.")
         return
     if action == "run-once":
+        if not _allow_degraded():
+            # Self-learn teaching needs a strong teacher; without one
+            # it pauses instead of teaching from weak fallback data.
+            require_strong_teacher(topic, "self-learn teaching")
         if not sl.status(topic, home=HOME)["enabled"]:
             ui_warn("Self-learning is off for this AI (opt-in). "
                     "Turn it on first: odin self-learn start")
@@ -12056,7 +12260,13 @@ def _teacher_training_rows(topic, target, progress=True):
                 break
         rows.extend(got[:want])
      if len(rows) == _before:
-        break  # teacher unavailable/rate-limited: fallback data carries on
+        break  # teacher unavailable/rate-limited
+    if len(rows) < target and not _allow_degraded():
+        # Strong-teacher rule: never fill training data with weak
+        # fallback rows. Pause; caller checkpoints and asks for a key.
+        pause_for_teacher(topic, "training-data generation",
+                          checkpoint={"teacher_rows": rows,
+                                      "target": target})
     return rows[:target], rejected
 
 def _adapter_merge_guide(topic):
@@ -12108,6 +12318,8 @@ def build_training_dataset(topic, limit=200, chunk_texts=None, teacher_rows=None
         if clean:
             selected.append(clean)
     rejected = {}
+    if use_teacher and not _allow_degraded():
+        require_strong_teacher(topic, "training-data generation")
     # Teacher rows already fetched by auto_build are cleaned the same way.
     for raw in teacher_rows or []:
         clean, reason = _clean_training_row(dict(raw, source=raw.get("source", "teacher")))
@@ -12131,7 +12343,9 @@ def build_training_dataset(topic, limit=200, chunk_texts=None, teacher_rows=None
         selected.extend(extra)
         selected, more_dupes = _dedupe_rows(selected)
         dupes += more_dupes
-    if len(selected) < limit:  # fallback fill: more chunk angles, never duplicates
+    if len(selected) < limit and _allow_degraded():
+        # Explicit degraded opt-in only (labelled not-finished):
+        # more chunk angles, never duplicates.
         more = _chunk_rows(topic, list(reversed(chunk_texts or [])), limit)
         selected.extend(more)
         selected, more_dupes = _dedupe_rows(selected)
@@ -12263,11 +12477,10 @@ def prepare_finetune_dataset(topic, limit, progress=True):
     ui_step(1, total, "Refreshing topic knowledge (research + big chunks + RAG)...")
     _proj = load_json(HOME / "topics" / topic / "project.json", {})
     _model = _proj.get("model") or load_config().get("model")
-    try:
-        auto_build(topic, model_name=_model)
-    except Exception as e:
-        ui_warn(f"Knowledge refresh fell back ({str(e)[:100]}); continuing with saved data.")
-        auto_build_fallback(topic, model_name=_model)
+    # Strong-teacher rule: knowledge refresh needs a teacher; quota
+    # exhaustion pauses fine-tune preparation instead of training on
+    # weak fallback data.
+    auto_build(topic, model_name=_model)
     folder = HOME / "topics" / topic
     chunk_texts = []
     if rag_file(topic).exists():
@@ -12292,8 +12505,8 @@ def prepare_finetune_dataset(topic, limit, progress=True):
           f"duplicates removed {stats['duplicates_removed']}, "
           f"garbage rejected {sum(stats['rejected'].values())}")
     if stats["unique_examples"] < limit:
-        ui_note("Teacher was limited or unavailable, so Odin trained on the clean unique "
-                "examples it has instead of duplicating rows to fake the count.")
+        ui_note("Fewer unique examples than the target after dedupe/quality "
+                "gate; Odin never duplicates rows to fake the count.")
     ui_step(3, total, "Scoring your AI on held-out questions (before fine-tuning)...")
     score = evaluate_ai(topic, phase="before fine-tuning")
     if score:
@@ -12302,7 +12515,7 @@ def prepare_finetune_dataset(topic, limit, progress=True):
     return train_rows + eval_rows, stats
 
 
-def auto_build(topic, ai_name=None, model_name=None):
+def auto_build(topic, ai_name=None, model_name=None, interactive=None):
     """Clay is the pretrained base model. The teacher (Gemini/Groq) researches
     the topic properly - syllabus, concepts, previous-year/exam patterns -
     and writes many BIG knowledge chunks plus quality training examples in
@@ -12312,6 +12525,9 @@ def auto_build(topic, ai_name=None, model_name=None):
     PYQ material is always fresh PYQ-STYLED questions modelled on previous-
     year patterns, never copied previous-year questions."""
     plan = chunk_plan(model_name)
+    if not _allow_degraded():
+        require_strong_teacher(topic, "making your AI",
+                               interactive=interactive)
     started = time.time()
     deadline = started + 15 * 60  # quality budget: up to 15 minutes
     ui_info(f"Automated training '{topic}': researching articles, official/"
@@ -12350,8 +12566,13 @@ def auto_build(topic, ai_name=None, model_name=None):
             "exam and interview angle: likely questions, syllabus points and fresh PYQ-styled practice "
             "modelled on previous-year patterns if this topic is asked in exams (never copy a real PYQ)",
         ]
-    chunk_texts, rows = [], []
-    batch = 0
+    _ckpt = _strong_mod().read_checkpoint(HOME / "topics" / topic)
+    chunk_texts = list(_ckpt.get("chunk_texts") or [])
+    rows = list(_ckpt.get("rows") or [])
+    if chunk_texts or rows:
+        ui_info(f"Resuming from checkpoint: {len(chunk_texts)} chunks, "
+                f"{len(rows)} examples already taught - not redoing them.")
+    batch = int(_ckpt.get("batch") or 0)
     while len(chunk_texts) < plan["chunks"] and time.time() < deadline and batch < len(angles) * 2:
         angle = angles[batch % len(angles)]
         want = min(20, plan["chunks"] - len(chunk_texts))
@@ -12376,8 +12597,19 @@ def auto_build(topic, ai_name=None, model_name=None):
             big = None
         batch += 1
         if not big:
-            ui_warn("Teacher unavailable or rate-limited; continuing with research + saved data.")
-            break
+            if _allow_degraded():
+                ui_warn("Teacher unavailable; explicit degraded mode "
+                        "(ODIN_ALLOW_DEGRADED) - AI will be labelled "
+                        "not finished.")
+                break
+            if interactive is None:
+                interactive = bool(sys.stdin.isatty())
+            if interactive and ask_for_teacher_key(topic, "making your AI"):
+                batch -= 1
+                continue
+            pause_for_teacher(topic, "making your AI (knowledge chunks)",
+                              checkpoint={"chunk_texts": chunk_texts,
+                                          "rows": rows, "batch": batch - 1})
         before = len(chunk_texts)
         chunk_texts = _dedupe_chunks(chunk_texts + _parse_knowledge_chunks(big))
         if len(chunk_texts) == before:
@@ -12400,16 +12632,31 @@ def auto_build(topic, ai_name=None, model_name=None):
             big = None
         ex_batch += 1
         if not big:
-            break
+            if _allow_degraded():
+                break
+            if interactive is None:
+                interactive = bool(sys.stdin.isatty())
+            if interactive and ask_for_teacher_key(topic, "making your AI"):
+                ex_batch -= 1
+                continue
+            pause_for_teacher(topic, "making your AI (training examples)",
+                              checkpoint={"chunk_texts": chunk_texts,
+                                          "rows": rows, "batch": batch})
         before = len(rows)
         rows.extend(_parse_qa_pairs(big))
         if len(rows) == before:
             break
-    if scraped:
+    if scraped and (chunk_texts or _allow_degraded()):
+        # Research supplements teacher chunks; it never replaces them.
         chunk_texts = _dedupe_chunks(chunk_texts + chunks(scraped, words=300))
     chunk_texts = chunk_texts[:plan["chunks"] + 20]
     if not chunk_texts:
-        chunk_texts = [f"{topic}: add documents with odin rag add, or give a Gemini/Groq key for automatic training."]
+        if not _allow_degraded():
+            pause_for_teacher(topic, "making your AI",
+                              reason="teacher produced no knowledge chunks",
+                              checkpoint={"chunk_texts": [], "rows": rows,
+                                          "batch": 0})
+        chunk_texts = [f"{topic}: degraded mode - add a teacher API key and remake this AI."]
     folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
     (folder / "knowledge.md").write_text(
         f"# {topic} - knowledge base\n\nSpecialized only on {topic}. "
@@ -12423,10 +12670,14 @@ def auto_build(topic, ai_name=None, model_name=None):
         topic, limit=plan["dataset"], chunk_texts=chunk_texts, teacher_rows=rows,
         use_teacher=False, ai_name=ai_name, progress=False)
     _write_training_dataset(topic, train_rows, eval_rows, stats)
+    _strong_mod().clear_pause(folder)
+    _strong_mod().clear_checkpoint(folder)
     proj = load_json(folder / "project.json", {})
     proj.update({"topic": topic, "chunks": len(chunk_texts),
                  "chunk_target": plan["chunks"], "example_target": plan["examples"],
-                 "research_sources": sources})
+                 "research_sources": sources,
+                 "finished": not _allow_degraded(),
+                 "degraded_not_finished": bool(_allow_degraded())})
     if model_name: proj["model"] = model_name
     if ai_name: proj["name"] = ai_name
     (folder / "project.json").write_text(json.dumps(proj, indent=2), encoding="utf-8")
@@ -12438,6 +12689,12 @@ def auto_build(topic, ai_name=None, model_name=None):
     return len(chunk_texts), stats["unique_examples"]
 
 def auto_build_fallback(topic, ai_name=None, model_name=None):
+    """Degraded research-only build. Explicit opt-in only
+    (ODIN_ALLOW_DEGRADED=1) and always labelled not finished.
+    Without opt-in this pauses for a strong teacher instead."""
+    if not _allow_degraded():
+        pause_for_teacher(topic, "making your AI",
+                          reason="no strong teacher available")
     folder = HOME / "topics" / topic; folder.mkdir(parents=True, exist_ok=True)
     plan = chunk_plan(model_name)
     text, sources = research_topic(topic)
@@ -12450,7 +12707,8 @@ def auto_build_fallback(topic, ai_name=None, model_name=None):
         ai_name=ai_name, progress=False)
     _write_training_dataset(topic, train_rows, eval_rows, stats)
     proj = load_json(folder / "project.json", {})
-    proj.update({"topic": topic, "chunks": len(chunk_texts), "chunk_target": plan["chunks"]})
+    proj.update({"topic": topic, "chunks": len(chunk_texts), "chunk_target": plan["chunks"],
+                 "finished": False, "degraded_not_finished": True})
     if ai_name: proj["name"] = ai_name
     (folder / "project.json").write_text(json.dumps(proj, indent=2), encoding="utf-8")
     return len(chunk_texts), stats["unique_examples"]
@@ -12485,11 +12743,14 @@ def menu_train():
                 key_path("teacher_key").write_text(key, encoding="utf-8"); os.environ["GEMINI_API_KEY"] = key
                 print("API key updated: " + "*" * min(len(key), 24))
     else:
-        ui_info("Teacher API key first (Gemini/Groq) for automated training. Enter to skip, fallback works.")
-        key = getpass.getpass("API key [Enter = skip]: ").strip()
-        if key:
-            HOME.mkdir(parents=True, exist_ok=True); key_path("teacher_key").write_text(key, encoding="utf-8")
-            os.environ["GEMINI_API_KEY"] = key; print("Teacher key saved locally only: " + "*" * min(len(key), 24))
+        # Strong-teacher rule: no key = no AI. Odin asks, and keeps
+        # asking, until a working teacher key is added or the user
+        # explicitly pauses to the menu. There is no weak fallback.
+        if not ask_for_teacher_key("your new AI", "making your AI"):
+            ui_warn("Paused: no strong teacher, so no AI was made. "
+                    "Add a teacher API key (Menu 5 Account) and run "
+                    "Make your own AI again - work starts then.")
+            return
     topic_raw = ask_input("Topic for your AI (any length, write the full idea): ").strip() or "general"
     # Gemini shortens topic, fallback slug
     short = None
@@ -12529,8 +12790,13 @@ def menu_train():
     from threading import Thread
     result = {}
     def build_bg():
-        try: result["v"] = auto_build(topic, ai_name=ai_name, model_name=model["name"])
-        except Exception as e: print(f"Automated training fallback: {e}"); result["v"] = auto_build_fallback(topic, ai_name=ai_name, model_name=model["name"])
+        try:
+            result["v"] = auto_build(topic, ai_name=ai_name,
+                                     model_name=model["name"],
+                                     interactive=False)
+        except Exception as e:
+            # Paused-teacher (or any failure): never degraded-build.
+            result["paused"] = str(e)
     th = Thread(target=build_bg, daemon=True); th.start()
     try:
         model, path = download_or_fallback(model)
@@ -12540,6 +12806,24 @@ def menu_train():
         print("Your topic knowledge is saved - run Make your own AI again when your internet is back.")
         return
     th.join()
+    if "paused" in result:
+        # Teacher quota hit mid-build: ask for another key right here
+        # and resume from the checkpoint; or pause to the menu.
+        while True:
+            if not ask_for_teacher_key(ai_name, "making your AI"):
+                ui_warn("Paused (paused-teacher): your AI is NOT "
+                        "finished yet. Progress is checkpointed; add "
+                        "a teacher key and run Make your own AI again, "
+                        "or auto-run resumes it when quota resets.")
+                _print_next_steps(topic)
+                return
+            try:
+                result["v"] = auto_build(topic, ai_name=ai_name,
+                                         model_name=model["name"],
+                                         interactive=False)
+                break
+            except Exception as e:
+                result["paused"] = str(e)
     n_chunks, n_rows = result.get("v", (0, 0))
     save_config({"model": model["name"], "model_path": str(path), "topic": topic, "ai_name": ai_name, "system": info})
     proj_file = HOME / "topics" / topic / "project.json"
@@ -14833,6 +15117,15 @@ def _fetch_adapter_zip(topic, try_drive=True, force_drive=False):
 def ongoing_jobs():
     for line in auto_fetch_on_launch(force_drive=True, announce=False):
         print(line)
+    for _rec in _strong_mod().paused_jobs(HOME):
+        print()
+        ui_warn(f"PAUSED (paused-teacher): {_rec.get('topic')} - "
+                f"{_rec.get('stage')}")
+        print(f"  Reason: {_rec.get('reason')}"
+              + (f"   Reset: {_rec.get('reset_at')}" if _rec.get("reset_at") else ""))
+        print("  This AI is NOT finished yet. Add another teacher API "
+              "key (Menu 5 Account) and it resumes from the checkpoint; "
+              "auto-run also checks hourly after quota reset.")
     job = load_json(_job_file(), {}) if _job_file().exists() else {}
     print()
     if not job:
