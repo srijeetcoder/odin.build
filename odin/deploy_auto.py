@@ -539,7 +539,9 @@ def automate(cli, args, provider, out, name, topic, model):
     state_path = cli.HOME / "deployments" / f"{topic}.json"
     state = cli.load_json(state_path, {}) if hasattr(cli, "load_json") else {}
     api_key = state.get("api_key") or ("odin_sk_" + secrets.token_urlsafe(32))
-    state.update({"provider": provider, "api_key": api_key, "topic": topic})
+    state.update({"provider": provider, "api_key": api_key, "topic": topic,
+                  "folder": str(out), "model": model,
+                  "frontend": getattr(args, "frontend", "") or state.get("frontend", "")})
     repo_url = ""
     if not getattr(args, "skip_push", False):
         # Explicit --repo wins; otherwise github_push reuses the
@@ -564,6 +566,16 @@ def automate(cli, args, provider, out, name, topic, model):
         cli.ui_note(f"    odin deploy online {name} --provider {provider} --url https://your-service-url"
                     + (f" --frontend {args.frontend}" if getattr(args, "frontend", "") else ""))
         cli.ui_note("Odin will health-check it and update your frontend env automatically.")
+    try:
+        from . import deploy_update as _du
+        _local = _du.local_version(topic, cli=cli)
+        state.update(deployed_version=_local["version"],
+                     deployed_hash=_local["hash"],
+                     last_update_at=_du._now(),
+                     last_update_result="deployed")
+        state.setdefault("auto_deploy", True)
+    except Exception:
+        pass
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
     try:

@@ -105,9 +105,19 @@ def set_state(state, detail, **extra):
     log(f"{state}: {detail}")
 
 
+def _deployed_version():
+    try:
+        doc = json.loads((Path(__file__).resolve().parent
+                          / "odin-version.json").read_text(encoding="utf-8"))
+        return doc.get("version", ""), doc.get("hash", "")
+    except Exception:
+        return "", ""
+
+
 def snapshot():
     with LOCK:
         data = dict(STATE)
+    version, version_hash = _deployed_version()
     total = int(data.get("total_bytes") or 0)
     done = int(data.get("downloaded_bytes") or 0)
     return {"ok": True, "ready": bool(data.get("ready")),
@@ -118,6 +128,7 @@ def snapshot():
             "download_percent": round(done * 100 / total, 1) if total else None,
             "elapsed_seconds": int(time.time() - STARTED),
             "expected_model": EXPECTED_MODEL,
+            "version": version, "hash": version_hash,
             "odin_home": os.environ.get("ODIN_HOME", ""),
             "disk_free_bytes": _disk_free(),
             "error": data.get("error", "")}
@@ -625,6 +636,57 @@ def cmd_deploy(cli, args):
     raw = getattr(args, "ai", "")
     words = raw if isinstance(raw, list) else [raw] if raw else []
     words = [str(w).strip() for w in words if str(w).strip()]
+    if words and words[0].lower() in ("update", "status", "auto-deploy"):
+        from . import deploy_update as du
+        action = words[0].lower(); rest = words[1:]
+        if action == "auto-deploy" and rest and rest[0].lower() in ("on", "off"):
+            enabled = rest[0].lower() == "on"; rest = rest[1:]
+        else:
+            enabled = None
+        wanted_ai = " ".join(rest)
+        cfg0 = cli.load_config()
+        topic0 = cli.resolve_ai_topic(wanted_ai) if wanted_ai else cfg0.get("topic", "")
+        if not topic0:
+            slug = wanted_ai.lower().replace(" ", "-")
+            if slug and du.has_deployment(slug, cli=cli):
+                topic0 = slug
+            else:
+                cli.ui_warn(f"No AI named '{wanted_ai}' on this PC.")
+                return
+        if action == "auto-deploy":
+            if enabled is None:
+                cli.ui_note("Usage: odin deploy auto-deploy on|off [AI]")
+                return
+            r = du.set_auto_deploy(topic0, enabled, cli=cli)
+            cli.ui_ok(f"Auto-deploy {'ON' if enabled else 'OFF'} for "
+                      f"{cli.ai_display_name(topic0)}"
+                      + ("" if r["has_deployment"] else
+                         " (no deployment yet - deploy online first)"))
+            return
+        if action == "status":
+            st = du.status(topic0, cli=cli)
+            if getattr(args, "json", False):
+                print(json.dumps(st, indent=2, default=str)); return
+            cli.ui_heading(f"Deployment - {cli.ai_display_name(topic0)}")
+            print(f"  Provider: {st['provider'] or '-'}   Repo: {st['repo'] or '-'}")
+            print(f"  URL: {st['url'] or '-'}   Auto-deploy: {st['auto_deploy']}")
+            print(f"  Local version:    {st['local_version']}  ({st['local_hash'][:16]}...)")
+            print(f"  Deployed version: {st['deployed_version'] or 'unknown'}"
+                  f"  ({st['deployed_hash'][:16] + '...' if st['deployed_hash'] else '-'})")
+            print(f"  Up to date: {st['up_to_date']}   Last update: "
+                  f"{st['last_update_at'] or 'never'} {st['last_update_result']}")
+            return
+        r = du.update_deployment(cli, topic0, force=getattr(args, "force", False),
+                                 frontend=getattr(args, "frontend", "") or "")
+        if getattr(args, "json", False):
+            print(json.dumps(r, indent=2, default=str)); return
+        if r.get("updated"):
+            cli.ui_ok(r["note"])
+        elif r.get("up_to_date"):
+            cli.ui_ok(f"Already up to date online (version {r['version']}).")
+        else:
+            cli.ui_warn(f"Deploy update did not go live: {r.get('reason', 'unknown')}")
+        return
     if words and words[0].lower() == "online":
         words = words[1:]
     wanted = " ".join(words)

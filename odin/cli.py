@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "cloud-self-learn-1"  # visible stamp: proves which build served a page
+BUILD = "deploy-auto-update-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -9362,6 +9362,7 @@ def main():
     sl.add_argument("--yes", action="store_true", help="run-once: when threshold is reached, merge data and start fine-tuning")
     sl.add_argument("--offline", action="store_true", help="run-once: skip the audit gap scan")
     sl.add_argument("--json", action="store_true", help="print status/summary as JSON")
+    sl.add_argument("--deploy", action="store_true", help="cloud sync: after audit accepts, auto-update the deployed AI (Railway redeploy + health check + rollback)")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -9369,7 +9370,7 @@ def main():
     sdk.add_argument("--out", default="", help="folder for --write")
     sdk.add_argument("--base-url", default="", help="API base URL baked into snippets (default http://127.0.0.1:8765)")
     mc = sub.add_parser("mcp", help="MCP server for Claude Desktop / Cursor (stdio)"); mc.add_argument("--config", action="store_true", help="print the config JSON to paste into the app")
-    dp = sub.add_parser("deploy", help="deploy your AI online, guided: odin deploy online THOR (Render/Railway/Fly/VPS)"); dp.add_argument("ai", nargs="*", default=[], help="online + AI name, e.g. odin deploy online THOR"); dp.add_argument("--provider", choices=["render","railway","fly","vps"], default="", help="skip the guided pick"); dp.add_argument("--online", action="store_true", help="online deployment (same as the word online)"); dp.add_argument("--yes", "-y", action="store_true", help="no questions, Render default"); dp.add_argument("--open", action="store_true", help="open the provider page in your browser"); dp.add_argument("--write", action="store_true", help=argparse.SUPPRESS); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true"); dp.add_argument("--no-auto", action="store_true", help="only write the folder, no GitHub/provider automation"); dp.add_argument("--repo", default="", help="GitHub repo owner/name to create/push (default: <ai>.odin.build)"); dp.add_argument("--public", action="store_true", help="create the deploy repo public (default private)"); dp.add_argument("--frontend", default="", help="Vercel project folder to update ODIN_API_URL/KEY and redeploy"); dp.add_argument("--url", default="", help="existing service URL: health-check + frontend update only"); dp.add_argument("--skip-push", action="store_true", help="skip GitHub repo create/push")
+    dp = sub.add_parser("deploy", help="deploy your AI online, guided: odin deploy online THOR (Render/Railway/Fly/VPS)"); dp.add_argument("ai", nargs="*", default=[], help="online + AI name, e.g. odin deploy online THOR"); dp.add_argument("--provider", choices=["render","railway","fly","vps"], default="", help="skip the guided pick"); dp.add_argument("--online", action="store_true", help="online deployment (same as the word online)"); dp.add_argument("--yes", "-y", action="store_true", help="no questions, Render default"); dp.add_argument("--open", action="store_true", help="open the provider page in your browser"); dp.add_argument("--write", action="store_true", help=argparse.SUPPRESS); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true"); dp.add_argument("--no-auto", action="store_true", help="only write the folder, no GitHub/provider automation"); dp.add_argument("--repo", default="", help="GitHub repo owner/name to create/push (default: <ai>.odin.build)"); dp.add_argument("--public", action="store_true", help="create the deploy repo public (default private)"); dp.add_argument("--frontend", default="", help="Vercel project folder to update ODIN_API_URL/KEY and redeploy"); dp.add_argument("--url", default="", help="existing service URL: health-check + frontend update only"); dp.add_argument("--skip-push", action="store_true", help="skip GitHub repo create/push"); dp.add_argument("--json", action="store_true", help="deploy update/status: print JSON")
     db = sub.add_parser("db", help="connect a database (SQLite built in, Postgres/MySQL via ODIN_DATABASE_URL)"); db.add_argument("action", choices=["add", "list", "tables", "query", "learn", "remove"], nargs="?", default="list"); db.add_argument("rest", nargs="*"); db.add_argument("--name", default=""); db.add_argument("--topic"); db.add_argument("--limit", type=int, default=100)
     sh = sub.add_parser("share", help="share a try-link: friends chat with your AI in a phone/PC browser, no install (this PC stays on)")
     sh.add_argument("topic", nargs="?", default="", help="which AI to share (topic or AI name); omit to pick from your AIs")
@@ -9835,6 +9836,7 @@ def cmd_self_learn_cloud(args, topic, cloud_action=None):
                   f"{state.get('chunks_added', 0)} memory chunks, "
                   f"{len(state.get('learned_topics', []))} learned topics.")
             print("  " + result["note"])
+        accepted = bool((result.get("state") or {}).get("chunks_added"))
         if result.get("adapter", {}).get("installed") or cl.load_config(topic, HOME).get("adapter_pending"):
             merged = _local_merge_cloud_adapter(topic)
             if merged:
@@ -9846,6 +9848,7 @@ def cmd_self_learn_cloud(args, topic, cloud_action=None):
                 decision = sl.record_finetune_decision(topic, home=HOME,
                                                        before=before, after=after)
                 if decision["decision"] == "accept":
+                    accepted = True
                     cfg = cl.load_config(topic, HOME); cfg["adapter_pending"] = False
                     cl.save_config(cfg, HOME)
                     ui_ok("Local merge accepted: audit improved, merged model serving.")
@@ -9853,6 +9856,24 @@ def cmd_self_learn_cloud(args, topic, cloud_action=None):
                     save_config(prev_cfg)
                     ui_warn("Local merge rolled back: audit did not improve, "
                             "previous model keeps serving.")
+        # Accepted new model/state -> update the live deployment too
+        # (THOR on Railway): export, push to the existing deploy repo,
+        # health-poll the new version, rollback on failure.
+        if accepted or getattr(args, "deploy", False):
+            try:
+                from . import deploy_update as du
+                dep = du.maybe_auto_deploy(
+                    __import__(__name__), topic, home=HOME,
+                    force=getattr(args, "deploy", False))
+                if dep.get("updated"):
+                    ui_ok(dep["note"])
+                elif dep.get("up_to_date"):
+                    ui_ok(f"Deployed AI already up to date (version {dep['version']}).")
+                elif not dep.get("skipped"):
+                    ui_warn("Deploy auto-update did not go live: "
+                            f"{dep.get('reason', 'unknown')}")
+            except Exception as exc:
+                ui_warn(f"Deploy auto-update skipped: {exc}")
         return
     st = cl.status(topic, home=HOME)
     if getattr(args, "json", False):
@@ -10030,7 +10051,7 @@ def menu_self_learn():
                     action="cloud", ai=cloud_action, topic=None, rest=[topic],
                     source=[], learn_topic=[], interval_hours=None, threshold=None,
                     yes=False, offline=False, json=False, repo="", public=False,
-                    out="", from_dir="", to_dir="", no_push=False))
+                    out="", from_dir="", to_dir="", no_push=False, deploy=False))
         else:
             return
 
@@ -11833,6 +11854,10 @@ def show_help():
         c("odin deploy online THOR", "pick a host, Odin automates GitHub+LFS push, deploy, key, health, frontend"),
         c("odin deploy online THOR --provider railway", "skip the pick, go straight to that host"),
         c("odin deploy online THOR --open", "also open the provider page in your browser"),
+        c("odin deploy update THOR", "push accepted self-learning to the live AI, health-check, rollback on failure"),
+        c("odin deploy status THOR", "local vs deployed version/hash, auto-deploy on/off"),
+        c("odin deploy auto-deploy on THOR", "accepted sync auto-updates the deployed AI (off to disable)"),
+        c("odin self-learn cloud sync THOR --deploy", "sync, merge, audit, then auto-update the deployed AI"),
         "",
         h("Account, keys & repair"),
         c("odin forget-keys", "forget all saved API keys for this account"),

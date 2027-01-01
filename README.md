@@ -373,7 +373,21 @@ polling, and Vercel frontend env update + redeploy with
 imports the AI and downloads llama.cpp + the model itself, serves on
 `$PORT` with an API key required, and answers `/health`. Connect
 your frontend (Vercel) with just two env values, `ODIN_API_URL` and
-`ODIN_API_KEY` - then your PC can close. Honest sizing: a 4B model
+`ODIN_API_KEY` - then your PC can close. **Deployed AI auto-update**: when cloud sync on your PC merges an
+adapter and the audit accepts the new model/state for an AI with a
+saved deployment (e.g. THOR on Railway), Odin re-exports the updated
+`.odin` (chunked parts when large), pushes it to the existing deploy
+repo (`<ai>.odin.build`) - that push triggers the Railway/Render
+redeploy - polls `/health` until ready with the expected model and
+new version hash, and verifies the Vercel frontend env is unchanged
+(backend URL + key do not change, so no frontend redeploy). Health or
+audit failure reverts the update commit and pushes, so the previous
+version keeps serving. Commands: `odin deploy update THOR`,
+`odin deploy status THOR` (local vs deployed version/hash),
+`odin deploy auto-deploy on|off THOR`,
+`odin self-learn cloud sync THOR --deploy`. No secrets are committed.
+
+Honest sizing: a 4B model
 wants ~8 GB RAM online; free 512 MB tiers cannot run it, so demo
 from your own PC with `odin share THOR --public`.
 
