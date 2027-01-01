@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "power-tools-1"  # visible stamp: proves which build served a page
+BUILD = "power-scrape-2"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -8539,6 +8539,143 @@ def _power_resolve_ai(wanted=""):
         return cfg["topic"]
     return choose_ai_topic("use Power tools on") if topics else None
 
+
+def _power_choose_ai():
+    """Power scrape FIRST asks which AI - never assumes silently."""
+    topics = list_ai_topics()
+    if not topics:
+        return None
+    cfg = load_config()
+    ui_heading("Which AI?")
+    for i, tp in enumerate(topics, 1):
+        proj = load_json(HOME / "topics" / tp / "project.json", {})
+        model = proj.get("model") or cfg.get("model") or "model not selected yet"
+        mark = "  (current)" if tp == cfg.get("topic") else ""
+        print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}{mark}")
+        print(f"     {C['dim']}Topic: {tp} | Model: {model}{C['reset']}")
+    default = cfg.get("topic") if cfg.get("topic") in topics else topics[0]
+    while True:
+        pick = ask_input(f"Select 1-{len(topics)} [Enter = {ai_display_name(default)}]: ").strip()
+        if not pick:
+            return default
+        if pick.isdigit() and 1 <= int(pick) <= len(topics):
+            return topics[int(pick) - 1]
+        found = resolve_ai_topic(pick, topics)
+        if found:
+            return found
+        ui_warn(f"Enter a number 1-{len(topics)}, the AI name, or exit.")
+
+def _power_pillars(topic):
+    """Schema/topic pillars to seed teacher + fallback queries."""
+    folder = HOME / "topics" / topic
+    proj = load_json(folder / "project.json", {})
+    pillars = []
+    for key in ("chapters", "pillars", "subtopics"):
+        val = proj.get(key)
+        if isinstance(val, list):
+            pillars += [str(v) for v in val]
+    graph = load_json(folder / "knowledge-graph.json", {})
+    nodes = graph.get("nodes") if isinstance(graph, dict) else None
+    if isinstance(nodes, list):
+        for n in nodes:
+            if isinstance(n, dict) and n.get("label"):
+                pillars.append(str(n["label"]))
+    elif isinstance(nodes, dict):
+        pillars += [str(v.get("label") or k) for k, v in nodes.items()
+                    if isinstance(v, dict)]
+    seen, out = set(), []
+    for x in pillars:
+        x = x.strip()
+        if x and x.lower() not in seen and len(x) < 90:
+            seen.add(x.lower()); out.append(x)
+    return out[:60]
+
+def _power_teacher_queries(topic, count):
+    """Teacher AI writes diverse search queries (never URLs). Falls
+    back to topic/schema queries when no key or rate-limited."""
+    pt = _power_mod()
+    needed = max(10, min(400, -(-count // 6)))
+    label = ai_display_name(topic)
+    topic_label = f"{label} ({topic.replace('-', ' ')})"
+    pillars = _power_pillars(topic)
+    queries, source = [], "topic/schema fallback (no teacher answer)"
+    try:
+        reply = teacher(
+            "You are planning web research to train a local AI "
+            f"specialized in: {topic_label}. Known subtopics: "
+            f"{', '.join(pillars[:25]) or 'none yet'}. Write "
+            f"{min(needed, 120)} diverse web SEARCH QUERIES (one per "
+            "line, no numbering, no URLs, no explanations) covering "
+            "every major subtopic: guides, tutorials, official docs, "
+            "examples, mistakes, advanced topics, recent updates. "
+            "Queries only - Odin will find the real links itself.")
+        queries = pt.parse_queries(reply, needed=needed)
+        if queries:
+            source = "teacher AI"
+    except Exception:
+        queries = []
+    if len(queries) < needed:
+        for q in pt.fallback_queries(topic_label, pillars, needed):
+            if q.lower() not in {x.lower() for x in queries}:
+                queries.append(q)
+            if len(queries) >= needed:
+                break
+        if source == "teacher AI":
+            source = "teacher AI + topic/schema fallback"
+    return queries, source
+
+def _power_scrape_report(topic, result, link_report=None):
+    c = result.get("counts") or {}
+    ui_heading(f"Power scrape - {ai_display_name(topic)}")
+    if link_report:
+        ui_info(f"Link hunt: {link_report.get('queries_used', 0)} search "
+                f"queries, {link_report.get('raw_found', 0)} results, "
+                f"{link_report.get('unique', 0)} unique links, "
+                f"{link_report.get('links', 0)} kept from "
+                f"{link_report.get('domains', 0)} domains "
+                f"({link_report.get('domain_capped', 0)} over the "
+                f"per-domain cap, {link_report.get('irrelevant', 0)} "
+                f"irrelevant/junk dropped)")
+    ui_info(f"Links {c.get('links_found', result.get('links', 0))}: "
+            f"{c.get('fetched', 0)} fetched, {c.get('skipped', 0)} "
+            f"skipped (unchanged cache), {c.get('failed', 0)} "
+            f"failed/blocked, {c.get('rejected', 0)} rejected "
+            f"(junk/thin), {c.get('duplicate_content', 0)} duplicate "
+            f"content")
+    ui_ok(f"Saved {c.get('chunks_added', 0)} new RAG chunk(s), "
+          f"{c.get('training_rows_added', 0)} training row(s) so far")
+    if result.get("pending"):
+        ui_warn(f"Paused: {result['pending']} link(s) still pending. "
+                f"Resume any time: odin power scrape {topic} --resume "
+                f"(auto-run also continues it in batches)")
+    else:
+        ui_ok("Scrape job complete. Check the data: "
+              f"odin power check-data {topic}")
+
+def _power_run_job(topic, folder, urls=None, mode="paste", target=None,
+                   train=False, args=None, link_report=None):
+    pt = _power_mod()
+    from .progress import ProgressBar
+    total = len(urls) if urls is not None else \
+        (pt.job_status(folder) or {}).get("links", 1)
+    bar = ProgressBar(max(1, total), stage="Scraping pages in batches")
+    result = pt.run_scrape_job(
+        folder, topic, lambda u, t: scrape_page(u, timeout=t),
+        urls=urls, mode=mode, target=target, train=train,
+        workers=getattr(args, "workers", 6) or 6,
+        timeout=getattr(args, "timeout", 10) or 10,
+        cache_hours=getattr(args, "cache_hours", 24),
+        force=getattr(args, "force", False),
+        max_batches=getattr(args, "max_batches", None),
+        progress=lambda done, tot: bar.update(done))
+    bar.finish(stage="Scraping paused" if result.get("pending")
+               else "Scraping done")
+    _power_scrape_report(topic, result, link_report)
+    if getattr(args, "json", False):
+        print(json.dumps({"result": result, "links": link_report},
+                         indent=2, default=str))
+    return result
+
 def cmd_power(args):
     pt = _power_mod()
     action = getattr(args, "action", "status") or "status"
@@ -8550,6 +8687,8 @@ def cmd_power(args):
             ui_option(i, t["name"], f"needs: {', '.join(t['needs'])}")
             ui_note(f"           {t['desc']}")
         print()
+        ui_info("odin power scrape <AI> --teacher --count 1000 --train  (teacher finds links, Odin scrapes)")
+        ui_info("odin power scrape <AI> --resume   |   odin power scrape status <AI>")
         ui_info("odin power scrape <AI> <public-url> [more urls...]")
         ui_info("odin power check-data <AI>")
         ui_info("odin power guide <AI>")
@@ -8571,11 +8710,14 @@ def cmd_power(args):
                     "does not need it).")
         ui_note(st["hint"])
         return
-    topic = _power_resolve_ai(getattr(args, "ai", "") or "")
-    if not topic:
-        ui_warn("Build an AI first with menu option 1 (Make your own AI).")
-        return
-    folder = HOME / "topics" / topic
+    if action == "scrape":
+        topic = folder = None  # scrape resolves itself (status/teacher/resume)
+    else:
+        topic = _power_resolve_ai(getattr(args, "ai", "") or "")
+        if not topic:
+            ui_warn("Build an AI first with menu option 1 (Make your own AI).")
+            return
+        folder = HOME / "topics" / topic
     if action == "check-data":
         if not _power_confirm("check-data", yes=getattr(args, "yes", False)):
             ui_note("Cancelled. Nothing was changed."); return
@@ -8605,49 +8747,172 @@ def cmd_power(args):
         ui_note("Give this file to any coding agent working on this AI.")
         return
     if action == "scrape":
+        # odin power scrape status [AI]
+        if (getattr(args, "ai", "") or "").strip().lower() == "status":
+            wanted = (getattr(args, "urls", []) or [""])[0]
+            topic = _power_resolve_ai(wanted)
+            if not topic:
+                ui_warn("Build an AI first with menu option 1."); return
+            st = pt.job_status(HOME / "topics" / topic)
+            if not st:
+                ui_note(f"No scrape job for {ai_display_name(topic)} yet. "
+                        f"Start one: odin power scrape {topic} "
+                        "--teacher --count 1000")
+                return
+            c = st["counts"]
+            ui_heading(f"Scrape job - {ai_display_name(topic)}")
+            ui_info(f"Status: {st['status']} ({st['mode']})  "
+                    f"Links: {st['links']}  Done: {st['done']}  "
+                    f"Pending: {st['pending']}  Training rows: "
+                    f"{'yes' if st['train'] else 'no'}")
+            ui_info(f"Fetched {c.get('fetched', 0)}, skipped "
+                    f"{c.get('skipped', 0)}, failed {c.get('failed', 0)}, "
+                    f"rejected {c.get('rejected', 0)}, chunks added "
+                    f"{c.get('chunks_added', 0)}, training rows added "
+                    f"{c.get('training_rows_added', 0)}")
+            if st["pending"]:
+                ui_note(f"Resume: odin power scrape {topic} --resume")
+            if getattr(args, "json", False):
+                print(json.dumps(st, indent=2, default=str))
+            return
+        topic = _power_resolve_ai(getattr(args, "ai", "") or "")
+        if not topic:
+            ui_warn("Build an AI first with menu option 1 (Make your own AI).")
+            return
+        folder = HOME / "topics" / topic
+        if getattr(args, "resume", False):
+            st = pt.job_status(folder)
+            if not st or not st["pending"]:
+                ui_note(f"No unfinished scrape job for "
+                        f"{ai_display_name(topic)}. Start one: "
+                        f"odin power scrape {topic} --teacher --count 1000")
+                return
+            ui_info(f"Resuming scrape for {ai_display_name(topic)}: "
+                    f"{st['pending']} of {st['links']} links pending. "
+                    "Finished pages are not refetched.")
+            if not _power_confirm("scrape", yes=getattr(args, "yes", False)):
+                ui_note("Cancelled. Job stays paused."); return
+            _power_run_job(topic, folder, urls=None, args=args)
+            return
+        if getattr(args, "teacher", False):
+            count = max(1, min(int(getattr(args, "count", 1000) or 1000),
+                               pt.MAX_LINKS))
+            ui_heading(f"Teacher link hunt - {ai_display_name(topic)}")
+            ui_note(pt.estimate_text(count))
+            ui_note("Needs: network (public pages only), teacher API "
+                    "for search queries only (never runtime answers), "
+                    "filesystem (your AI folder). The teacher writes "
+                    "queries, not links - Odin search finds real URLs.")
+            if not _power_confirm("scrape", yes=getattr(args, "yes", False)):
+                ui_note("Cancelled. Nothing was scraped or saved."); return
+            from .progress import ProgressBar
+            queries, source = _power_teacher_queries(topic, count)
+            ui_info(f"{len(queries)} search queries ready ({source}). "
+                    "Hunting real links...")
+            bar = ProgressBar(count, stage="Hunting links")
+            terms = [ai_display_name(topic), topic.replace("-", " ")] + \
+                _power_pillars(topic)[:10]
+            urls, link_report = pt.collect_links(
+                queries, lambda q, lim: web_search(q, limit=lim),
+                count, topic_terms=terms,
+                progress=lambda done, tot: bar.update(done))
+            bar.finish(stage="Link hunt done")
+            if not urls:
+                ui_warn("No usable links found (search may be "
+                        "rate-limited). Try again later or paste your "
+                        "own URLs.")
+                return
+            if len(urls) < count:
+                ui_warn(f"Found {len(urls)} of {count} links - search "
+                        "engines rate-limit big hunts. Scraping what "
+                        "was found; run again later for more.")
+            _power_run_job(topic, folder, urls=urls, mode="teacher",
+                           target=count,
+                           train=getattr(args, "train", False),
+                           args=args, link_report=link_report)
+            return
         urls = list(getattr(args, "urls", []) or [])
         if not urls:
-            ui_warn("Give at least one public URL: "
-                    f"odin power scrape {topic} https://example.com/page")
+            ui_warn("Give public URLs, or let the teacher find links: "
+                    f"odin power scrape {topic} --teacher --count 1000")
             return
         if not _power_confirm("scrape", yes=getattr(args, "yes", False)):
             ui_note("Cancelled. Nothing was scraped or saved."); return
-        from .progress import ProgressBar
-        cache_path = folder / "power-scrape-cache.json"
-        cache = pt.load_cache(cache_path)
-        bar = ProgressBar(len(urls), stage="Scraping public pages")
-        pages, report = pt.parallel_scrape(
-            urls, lambda u, t: scrape_page(u, timeout=t), cache=cache,
-            workers=getattr(args, "workers", 6) or 6,
-            timeout=getattr(args, "timeout", 10) or 10,
-            cache_hours=getattr(args, "cache_hours", 24),
-            force=getattr(args, "force", False),
-            progress=lambda done, total: bar.update(done))
-        bar.finish(stage="Scraping done")
-        pt.save_cache(cache_path, cache)
-        saved = pt.save_pages_to_ai(
-            folder, pages,
-            make_training=getattr(args, "train", False))
-        ui_heading(f"Power scrape - {ai_display_name(topic)}")
-        ui_info(f"Requested {report['requested']} page(s): "
-                f"{report['fetched']} fetched, "
-                f"{report['skipped_cached']} skipped (unchanged cache), "
-                f"{report['failed']} failed/blocked, "
-                f"{report['duplicate_content']} duplicate content")
-        ui_ok(f"Saved {saved['chunks_added']} new RAG chunk(s) "
-              f"(total {saved['chunks_total']})"
-              + (f", {saved['training_rows_added']} training row(s)"
-                 if getattr(args, "train", False) else ""))
-        if report["failed"]:
-            ui_note("Failed pages are usually private/local, "
-                    "robots-blocked, or offline. Only public pages "
-                    "are scraped.")
-        ui_note("Check the data any time: "
-                f"odin power check-data {topic}")
-        if getattr(args, "json", False):
-            print(json.dumps({**report, **saved}, indent=2))
+        _power_run_job(topic, folder, urls=urls, mode="paste",
+                       train=getattr(args, "train", False), args=args)
         return
     ui_warn(f"Unknown power action: {action}")
+
+
+def _power_scrape_menu():
+    """Which AI? -> teacher links / paste URLs / resume -> scraping."""
+    pt = _power_mod()
+    topic = _power_choose_ai()
+    if not topic:
+        ui_warn("Build an AI first with menu option 1."); return
+    folder = HOME / "topics" / topic
+    st = pt.job_status(folder)
+    resumable = bool(st and st["pending"])
+    ui_heading(f"Scrape for {ai_display_name(topic)} - where do links come from?")
+    ui_option(1, "Teacher finds links for me", "(recommended)")
+    ui_note("           teacher AI writes search queries, Odin finds "
+            "real links and starts scraping automatically")
+    ui_option(2, "Paste my own URLs")
+    if resumable:
+        ui_option(3, "Resume previous scrape job",
+                  f"({st['pending']} of {st['links']} links pending)")
+    top = 3 if resumable else 2
+    while True:
+        pick = ask_input(f"Select 1-{top} [Enter = 1]: ").strip()
+        if pick == "":
+            pick = "1"
+        if pick.isdigit() and 1 <= int(pick) <= top:
+            break
+        ui_warn(f"Enter a number 1-{top}, or exit.")
+    base = dict(action="scrape", ai=topic, urls=[], yes=False,
+                train=False, force=False, workers=6, timeout=10,
+                cache_hours=24, json=False, teacher=False, count=1000,
+                resume=False, max_batches=None)
+    if pick == "3":
+        base.update(resume=True)
+        cmd_power(argparse.Namespace(**base)); return
+    if pick == "2":
+        raw = ask_input("Paste public page URLs (space separated): ")
+        urls = [u for u in re.split(r"[\s,]+", raw.strip()) if u]
+        if not urls:
+            ui_warn("No URLs given."); return
+        base["urls"] = urls
+        base["train"] = ask_input(
+            "Also make training rows from these pages? [y/N]: "
+        ).strip().lower() in {"y", "yes"}
+        cmd_power(argparse.Namespace(**base)); return
+    # Teacher mode: how many links?
+    ui_heading("How many links should the teacher hunt?")
+    for i, (n, note) in enumerate(pt.COUNT_OPTIONS, 1):
+        ui_option(i, f"{n} links", f"({note})" if note else "")
+        ui_note(f"           {pt.estimate_text(n).split(': ', 1)[-1]}")
+    ui_option(len(pt.COUNT_OPTIONS) + 1, "Custom number",
+              f"(1-{pt.MAX_LINKS})")
+    while True:
+        pick = ask_input(
+            f"Select 1-{len(pt.COUNT_OPTIONS) + 1} [Enter = 3, "
+            "1000 links]: ").strip()
+        if pick == "":
+            count = 1000; break
+        if pick.isdigit() and 1 <= int(pick) <= len(pt.COUNT_OPTIONS):
+            count = pt.COUNT_OPTIONS[int(pick) - 1][0]; break
+        if pick == str(len(pt.COUNT_OPTIONS) + 1):
+            raw = ask_input(f"How many links (1-{pt.MAX_LINKS})? ").strip()
+            if raw.isdigit() and 1 <= int(raw) <= pt.MAX_LINKS:
+                count = int(raw); break
+            ui_warn(f"Enter a number 1-{pt.MAX_LINKS}."); continue
+        ui_warn("Enter a number from the list, or exit.")
+    base["count"] = count
+    base["teacher"] = True
+    base["train"] = ask_input(
+        "Also make training rows from scraped pages? [Y/n]: "
+    ).strip().lower() not in {"n", "no"}
+    cmd_power(argparse.Namespace(**base))
 
 def menu_power():
     pt = _power_mod()
@@ -8673,17 +8938,7 @@ def menu_power():
             cmd_sdk(argparse.Namespace(language="blood", write=False,
                                        out="", base_url=""))
         elif key == "scrape":
-            topic = _power_resolve_ai("")
-            if not topic:
-                ui_warn("Build an AI first with menu option 1."); continue
-            raw = ask_input("Paste public page URLs (space separated): ")
-            urls = [u for u in re.split(r"[\s,]+", raw.strip()) if u]
-            train = ask_input("Also make training rows from these pages? "
-                              "[y/N]: ").strip().lower() in {"y", "yes"}
-            cmd_power(argparse.Namespace(
-                action="scrape", ai=topic, urls=urls, yes=False,
-                train=train, force=False, workers=6, timeout=10,
-                cache_hours=24, json=False))
+            _power_scrape_menu()
         else:
             topic = _power_resolve_ai("")
             if not topic:
@@ -9653,6 +9908,10 @@ def main():
     pw.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name)")
     pw.add_argument("urls", nargs="*", default=[], help="scrape: public page URLs")
     pw.add_argument("--train", action="store_true", help="scrape: also make training rows from the pages")
+    pw.add_argument("--teacher", action="store_true", help="scrape: teacher AI writes search queries, Odin finds real links and scrapes them")
+    pw.add_argument("--count", type=int, default=1000, help="scrape --teacher: how many links to hunt (100/500/1000/5000/10000, max 10000)")
+    pw.add_argument("--resume", action="store_true", help="scrape: resume the unfinished scrape job for this AI")
+    pw.add_argument("--max-batches", type=int, default=None, help=argparse.SUPPRESS)
     pw.add_argument("--force", action="store_true", help="scrape: refetch even if the cache is fresh")
     pw.add_argument("--workers", type=int, default=6, help="scrape: pages fetched at once (default 6)")
     pw.add_argument("--timeout", type=int, default=10, help="scrape: seconds per page (default 10)")
@@ -10105,6 +10364,20 @@ def _auto_sync_one(topic):
                     per_pillar=1, json=False))
             except Exception as exc:
                 print(f"Teacher exam skipped for {topic}: {exc}")
+            try:
+                pt = _power_mod()
+                st = pt.job_status(HOME / "topics" / topic)
+                if st and st["pending"]:
+                    print(f"Continuing scrape job for {topic}: "
+                          f"{st['pending']} links pending")
+                    cmd_power(argparse.Namespace(
+                        action="scrape", ai=topic, urls=[], yes=True,
+                        train=st["train"], force=False, workers=6,
+                        timeout=10, cache_hours=24, json=False,
+                        teacher=False, count=1000, resume=True,
+                        max_batches=4))
+            except Exception as exc:
+                print(f"Scrape resume skipped for {topic}: {exc}")
 
 
 def cmd_auto(args):
@@ -12494,6 +12767,8 @@ def show_help():
         h("Integrate, SDK, MCP, database, deploy"),
         c("odin integrate", "library + API key + MCP + database + deploy guide"),
         c("odin power", "optional Power tools: scrape, data checks, guide, Blood status"),
+        c("odin power scrape AI --teacher --count 1000", "teacher finds 100-10000 links, Odin scrapes in resumable batches (+ --train)"),
+        c("odin power scrape AI --resume / status AI", "resume or check an unfinished scrape job"),
         c("odin power scrape AI URL...", "parallel scrape public pages into RAG (+ --train rows)"),
         c("odin power check-data AI", "property checks: duplicates, secrets, held-out leak"),
         c("odin power guide AI", "write AGENTS.md guide for coding agents"),

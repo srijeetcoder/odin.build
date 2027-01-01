@@ -449,3 +449,456 @@ def blood_status(which=None, runner=None):
     return {"installed": True, "path": path, "version": version,
             "hint": "Blood found. Odin core still runs without it; "
                     "try the experimental client: odin sdk blood"}
+
+
+# --- Teacher link hunt + big resumable scrape jobs -------------------------
+# Teacher AI invents *queries*, never URLs (hallucinated links are
+# useless). Odin's own web search turns queries into real public URLs,
+# then scraping runs in checkpointed batches so 5k-10k pages can stop
+# (Ctrl+C) and resume without refetching finished pages.
+import math
+import threading
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+COUNT_OPTIONS = [(100, "quick"), (500, ""), (1000, "recommended"),
+                 (5000, ""), (10000, "maximum")]
+MAX_LINKS = 10000
+_TRACKING = {"utm_source", "utm_medium", "utm_campaign", "utm_term",
+             "utm_content", "fbclid", "gclid", "ref", "ref_src",
+             "mc_cid", "mc_eid", "igshid", "si"}
+_JUNK_HOSTS = ("youtube.", "facebook.", "instagram.", "twitter.",
+               "x.com", "tiktok.", "pinterest.", "linkedin.")
+_BOILER = re.compile(r"(?i)cookie|subscribe|sign up|sign in|"
+                     r"advertisement|privacy policy|terms of|"
+                     r"all rights reserved|enable javascript")
+
+
+def canonical_url(url):
+    """One identity per page: no tracking params/fragment/www/case."""
+    raw = _norm_url(url)
+    try:
+        p = urlparse(raw)
+    except Exception:
+        return raw.lower()
+    if p.scheme not in ("http", "https") or not p.netloc:
+        return raw.lower()
+    host = p.netloc.lower()
+    if host.startswith("www."):
+        host = host[4:]
+    path = re.sub(r"/+$", "", p.path or "/") or "/"
+    query = urlencode([(k, v) for k, v in parse_qsl(p.query)
+                       if k.lower() not in _TRACKING])
+    return urlunparse(("https", host, path, "", query, ""))
+
+
+def domain_of(url):
+    try:
+        host = urlparse(str(url or "")).netloc.lower()
+    except Exception:
+        return ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def estimate_scrape(count):
+    """Honest time/storage range before a big scrape starts."""
+    count = max(1, int(count or 1))
+    queries = max(1, math.ceil(count / 7))
+    # Search: ~1-3s per query with politeness delay. Scrape: 6 workers,
+    # ~1.5s/page + per-domain politeness -> ~0.35-0.8s/page effective.
+    low_min = (queries * 1.2 + count * 0.35) / 60
+    high_min = (queries * 3.0 + count * 0.8) / 60
+    return {"count": count, "queries": queries,
+            "minutes_low": round(low_min, 1),
+            "minutes_high": round(high_min, 1),
+            "storage_mb_low": round(count * 0.01, 1),
+            "storage_mb_high": round(count * 0.06, 1)}
+
+
+def _fmt_minutes(m):
+    if m < 1:
+        return "under a minute"
+    if m < 90:
+        return f"about {max(1, round(m))} minutes"
+    return f"about {m / 60:.1f} hours"
+
+
+def estimate_text(count):
+    e = estimate_scrape(count)
+    return (f"{e['count']} links: roughly "
+            f"{_fmt_minutes(e['minutes_low'])} to "
+            f"{_fmt_minutes(e['minutes_high'])} total (link hunt + "
+            f"scraping, search engines may rate-limit and slow it), "
+            f"about {e['storage_mb_low']}-{e['storage_mb_high']} MB "
+            f"of RAG/training text. You can stop with Ctrl+C and "
+            f"resume later; finished pages are never refetched.")
+
+
+_ANGLES = ["complete guide", "tutorial", "explained with examples",
+           "best practices", "common mistakes", "step by step",
+           "for beginners", "advanced techniques", "case study",
+           "official documentation", "research paper", "checklist",
+           "tools and resources", "industry trends", "how it works",
+           "problems and solutions", "tips from experts",
+           "beginner to advanced course", "reference handbook",
+           "real world examples", "cost and pricing guide",
+           "quality standards", "safety guidelines", "history and basics"]
+
+
+def fallback_queries(topic_label, pillars=(), needed=50):
+    """Diverse search queries from topic + schema pillars.
+
+    Used when no teacher key exists (or the teacher is rate-limited),
+    so the flow still works. Queries only - never invented URLs.
+    """
+    topic = re.sub(r"\s+", " ", str(topic_label or "")).strip()
+    subjects = []
+    for p in pillars or ():
+        p = re.sub(r"\s+", " ", str(p or "")).strip()
+        if p and p.lower() not in {s.lower() for s in subjects}:
+            subjects.append(p)
+    if topic and topic.lower() not in {s.lower() for s in subjects}:
+        subjects.insert(0, topic)
+    subjects = subjects or ["general knowledge"]
+    out, seen = [], set()
+
+    def add(q):
+        q = re.sub(r"\s+", " ", q).strip()
+        if q and q.lower() not in seen and len(out) < needed:
+            seen.add(q.lower()); out.append(q)
+
+    for s in subjects:
+        add(s)
+    for angle in _ANGLES:
+        for s in subjects:
+            add(f"{s} {angle}")
+    for mod in ("India", "2026", "free resources", "pdf notes",
+                "video transcript", "faq", "glossary", "comparison"):
+        for angle in _ANGLES[:8]:
+            for s in subjects:
+                add(f"{s} {angle} {mod}")
+    # Last resort combinations so even 10k targets get enough queries.
+    n = 2
+    while len(out) < needed and n < 60:
+        for s in subjects:
+            add(f"{s} guide part {n}")
+        n += 1
+    return out
+
+
+def parse_queries(text, needed=200):
+    """Teacher reply -> clean query lines (URLs rejected on purpose)."""
+    out, seen = [], set()
+    for line in str(text or "").splitlines():
+        q = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip(" \"'`")
+        if not q or len(q) < 4 or len(q) > 160:
+            continue
+        if "http://" in q or "https://" in q or "www." in q:
+            continue  # teacher must not invent links
+        if q.lower() not in seen:
+            seen.add(q.lower()); out.append(q)
+        if len(out) >= needed:
+            break
+    return out
+
+
+def _terms(text):
+    return [w for w in re.findall(r"[a-z0-9]+", str(text or "").lower())
+            if len(w) > 2]
+
+
+def collect_links(queries, search_fn, target, topic_terms=(),
+                  progress=None, domain_cap=None, sleeper=None,
+                  search_delay=0.25):
+    """Queries -> real URLs via search_fn(query, limit).
+
+    Canonical dedupe, per-domain diversity cap (overflow kept as
+    reserve and only used if the target is otherwise unreachable),
+    junk/social hosts and off-topic results filtered.
+    """
+    target = max(1, min(int(target or 1), MAX_LINKS))
+    cap = domain_cap or max(5, math.ceil(target * 0.05))
+    sleeper = sleeper or time.sleep
+    accepted, reserve, seen = [], [], set()
+    per_domain = {}
+    report = {"target": target, "queries_used": 0, "raw_found": 0,
+              "unique": 0, "domain_capped": 0, "irrelevant": 0,
+              "domains": 0, "domain_cap": cap, "cap_relaxed": 0}
+    terms = [t for t in _terms(" ".join(topic_terms or ()))]
+    for query in queries or ():
+        if len(accepted) >= target:
+            break
+        report["queries_used"] += 1
+        try:
+            results = search_fn(query, 10) or []
+        except Exception:
+            results = []
+        if search_delay:
+            sleeper(search_delay)
+        for item in results:
+            if isinstance(item, dict):
+                title = item.get("title") or ""
+                url = item.get("url") or ""
+                snippet = item.get("snippet") or ""
+            else:
+                title, url, snippet = (list(item) + ["", "", ""])[:3]
+            report["raw_found"] += 1
+            canon = canonical_url(url)
+            host = domain_of(canon)
+            if not host or canon in seen:
+                continue
+            if any(j in host for j in _JUNK_HOSTS):
+                report["irrelevant"] += 1; seen.add(canon); continue
+            if terms:
+                hay = _terms(f"{title} {snippet} {canon}")
+                hit = any(h == t or (len(t) >= 5 and len(h) >= 5
+                                     and h[:5] == t[:5])
+                          for t in terms for h in hay)
+                # A result from a topic query with zero topic words in
+                # title/snippet/URL is almost always search junk.
+                if not hit:
+                    report["irrelevant"] += 1; seen.add(canon); continue
+            seen.add(canon)
+            report["unique"] += 1
+            if per_domain.get(host, 0) >= cap:
+                report["domain_capped"] += 1
+                reserve.append(canon)
+                continue
+            per_domain[host] = per_domain.get(host, 0) + 1
+            accepted.append(canon)
+            if len(accepted) >= target:
+                break
+        if progress:
+            progress(len(accepted), target)
+    if len(accepted) < target and reserve:
+        fill = reserve[:target - len(accepted)]
+        report["cap_relaxed"] = len(fill)
+        accepted.extend(fill)
+    report["links"] = len(accepted)
+    report["domains"] = len({domain_of(u) for u in accepted})
+    return accepted, report
+
+
+def quality_ok(page):
+    """Reject junk/boilerplate/thin pages before they enter memory."""
+    blocks = [str(b).strip() for b in (page or {}).get("blocks") or []
+              if str(b).strip()]
+    text = "\n".join(blocks)
+    if len(text) < 250 or len(text.split()) < 40:
+        return False, "too thin"
+    boiler = sum(1 for b in blocks if _BOILER.search(b))
+    if blocks and boiler / len(blocks) > 0.5:
+        return False, "mostly boilerplate"
+    return True, ""
+
+
+JOB_FILE = "power-scrape-job.json"
+
+
+def job_path(folder):
+    return Path(folder) / JOB_FILE
+
+
+def load_job(folder):
+    try:
+        data = json.loads(job_path(folder).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) and data.get("urls") else None
+    except Exception:
+        return None
+
+
+def save_job(folder, job):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    job["updated_at"] = time.time()
+    tmp = job_path(folder).with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(job), encoding="utf-8")
+    tmp.replace(job_path(folder))  # atomic checkpoint
+
+
+def job_status(folder):
+    job = load_job(folder)
+    if not job:
+        return None
+    done = job.get("done") or {}
+    return {"status": job.get("status") or "paused",
+            "mode": job.get("mode") or "paste",
+            "target": job.get("target") or len(job.get("urls") or []),
+            "links": len(job.get("urls") or []),
+            "done": len(done),
+            "pending": len(job.get("urls") or []) - len(done),
+            "train": bool(job.get("train")),
+            "counts": job.get("counts") or {}}
+
+
+def _interleave_domains(urls):
+    """Round-robin by domain so parallel workers never hammer one site."""
+    buckets, order = {}, []
+    for u in urls:
+        d = domain_of(u)
+        if d not in buckets:
+            buckets[d] = []; order.append(d)
+        buckets[d].append(u)
+    out = []
+    while len(out) < len(urls):
+        for d in order:
+            if buckets[d]:
+                out.append(buckets[d].pop(0))
+    return out
+
+
+class _DomainGate:
+    """Minimum seconds between fetches to the same domain."""
+
+    def __init__(self, interval, sleeper):
+        self.interval = max(0.0, float(interval or 0))
+        self.sleeper = sleeper
+        self._lock = threading.Lock()
+        self._last = {}
+
+    def wait(self, url):
+        if not self.interval:
+            return
+        host = domain_of(url)
+        with self._lock:
+            now = time.time()
+            delay = self._last.get(host, 0) + self.interval - now
+            self._last[host] = max(now, self._last.get(host, 0)
+                                   + self.interval)
+        if delay > 0:
+            self.sleeper(delay)
+
+
+def run_scrape_job(folder, topic, fetcher, urls=None, mode="paste",
+                   target=None, train=False, batch_size=25,
+                   flush_batches=4, workers=6, timeout=10,
+                   domain_interval=0.6, cache_hours=24, force=False,
+                   progress=None, max_batches=None, sleeper=None,
+                   retries=1):
+    """Checkpointed batch scraping. Resume = call again with urls=None.
+
+    Finished URLs live in power-scrape-job.json and are never
+    refetched. Pages are flushed into RAG/train every few batches so
+    memory stays bounded even at 10k links. Ctrl+C flushes, marks the
+    job paused and returns instead of losing work.
+    """
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    sleeper = sleeper or time.sleep
+    job = load_job(folder)
+    if urls is not None:
+        clean, seen = [], set()
+        for u in urls:
+            c = canonical_url(u)
+            if domain_of(c) and c not in seen:
+                seen.add(c); clean.append(c)
+        job = {"version": 1, "topic": topic, "mode": mode,
+               "target": target or len(clean), "train": bool(train),
+               "status": "running", "urls": _interleave_domains(clean),
+               "done": {}, "hashes": [], "created_at": time.time(),
+               "counts": {"links_found": len(clean), "fetched": 0,
+                          "skipped": 0, "failed": 0, "rejected": 0,
+                          "duplicate_content": 0, "chunks_added": 0,
+                          "training_rows_added": 0}}
+        save_job(folder, job)
+    if not job:
+        return {"status": "none", "counts": {}, "pending": 0}
+    if train:
+        job["train"] = True
+    job["status"] = "running"
+    counts = job.setdefault("counts", {})
+    for k in ("links_found", "fetched", "skipped", "failed", "rejected",
+              "duplicate_content", "chunks_added", "training_rows_added"):
+        counts.setdefault(k, 0)
+    counts["links_found"] = len(job["urls"])
+    done = job.setdefault("done", {})
+    hashes = set(job.get("hashes") or [])
+    cache_path = folder / "power-scrape-cache.json"
+    cache = load_cache(cache_path)
+    gate = _DomainGate(domain_interval, sleeper)
+    total = len(job["urls"])
+    pending = [u for u in job["urls"] if u not in done]
+    interrupted = False
+    batches_run = 0
+    buffer = []  # (url, status, page-or-None) since last flush
+
+    def flush():
+        pages = [p for _u, s, p in buffer if s == "fetched" and p]
+        if pages:
+            saved = save_pages_to_ai(folder, pages,
+                                     make_training=bool(job.get("train")))
+            counts["chunks_added"] += saved["chunks_added"]
+            counts["training_rows_added"] += saved["training_rows_added"]
+        for u, s, p in buffer:
+            done[u] = s
+            if s in ("fetched", "duplicate"):
+                cache[u] = {"title": (p or {}).get("title") or u,
+                            "hash": content_hash(p["blocks"]) if p else "",
+                            "fetched_at": time.time()}
+        buffer.clear()
+        job["hashes"] = sorted(hashes)
+        save_cache(cache_path, cache)
+        save_job(folder, job)
+
+    def fetch_one(url):
+        hit = cache.get(url)
+        if (hit and not force and cache_hours
+                and time.time() - float(hit.get("fetched_at") or 0)
+                < cache_hours * 3600):
+            return url, "skipped", None
+        page = None
+        for attempt in range(retries + 1):
+            gate.wait(url)
+            try:
+                page = fetcher(url, timeout)
+            except Exception:
+                page = None
+            if page and page.get("blocks"):
+                break
+            if attempt < retries:
+                sleeper(1.0 * (attempt + 1))  # backoff, then retry once
+        if not page or not page.get("blocks"):
+            return url, "failed", None
+        ok, _why = quality_ok(page)
+        if not ok:
+            return url, "rejected", None
+        blocks = [str(b).strip() for b in page["blocks"] if str(b).strip()]
+        return url, "fetched", {"title": page.get("title") or url,
+                                "url": canonical_url(page.get("url") or url),
+                                "blocks": blocks}
+
+    try:
+        while pending:
+            if max_batches is not None and batches_run >= max_batches:
+                break
+            batch, pending = pending[:batch_size], pending[batch_size:]
+            batches_run += 1
+            w = max(1, min(int(workers or 1), 16, len(batch)))
+            with ThreadPoolExecutor(max_workers=w) as pool:
+                results = list(pool.map(fetch_one, batch))
+            for url, status, page in results:
+                if status == "fetched":
+                    h = content_hash(page["blocks"])
+                    if h in hashes:
+                        status, page = "duplicate", None
+                        counts["duplicate_content"] += 1
+                    else:
+                        hashes.add(h)
+                        counts["fetched"] += 1
+                elif status in counts:
+                    counts[status] += 1
+                buffer.append((url, status, page))
+            if progress:
+                progress(len(done) + len(buffer), total)
+            if batches_run % max(1, flush_batches) == 0 or not pending:
+                flush()
+    except KeyboardInterrupt:
+        interrupted = True
+    if buffer:
+        flush()
+    remaining = total - len(done)
+    job["status"] = "done" if remaining == 0 else "paused"
+    save_job(folder, job)
+    return {"status": job["status"], "interrupted": interrupted,
+            "counts": dict(counts), "links": total,
+            "done": len(done), "pending": remaining,
+            "batches_run": batches_run}

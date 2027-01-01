@@ -108,7 +108,8 @@ odin share --public     # public link anywhere (tunnel auto-downloads once)
 odin serve              # local API on http://127.0.0.1:8765
 odin integrate          # library + API key + MCP + database + deploy guide
 odin power              # optional Power tools: parallel scrape, data checks, agent guide, Blood status
-odin power scrape THOR https://example.com/page   # scrape public pages into RAG (+ --train)
+odin power scrape THOR --teacher --count 1000 --train  # teacher finds links, Odin scrapes in resumable batches
+odin power scrape THOR https://example.com/page   # or paste your own public pages into RAG (+ --train)
 odin sdk                # SDK snippets: JS/TS/Python/Rust/PHP/Go/Java/C#/Ruby/Swift/Kotlin/Blood/cURL
 odin sdk all --write    # write every SDK snippet into ./odin-sdk/
 odin api-key create     # make a key that protects your Odin API
@@ -327,9 +328,19 @@ its Windows support is experimental). Every tool declares what it
 needs (network/filesystem) and asks before running:
 
 ```bash
+odin power scrape THOR --teacher --count 1000 --train
+# menu 11 -> 1 asks Which AI?, then teacher finds links: the teacher
+# AI writes diverse search queries (never invented URLs), Odin search
+# collects real links (100/500/1000/5000/10000, deduped, per-domain
+# cap), then scraping starts automatically in checkpointed batches.
+# Ctrl+C pauses; odin power scrape THOR --resume continues without
+# refetching finished pages (auto-run also continues it in batches).
+# No teacher key? Topic/schema queries are used instead.
+odin power scrape status THOR  # links found/fetched/skipped/pending
 odin power scrape THOR https://example.com/a https://example.com/b --train
-# parallel public-page scrape into RAG memory (+ training rows);
-# unchanged pages are skipped from cache, private/robots-blocked refused
+# or paste your own URLs: parallel public-page scrape into RAG
+# memory (+ training rows); unchanged pages skipped from cache,
+# private/robots-blocked refused, junk/thin pages rejected
 odin power check-data THOR   # duplicates, secrets, held-out leak, format
 odin power guide THOR        # write AGENTS.md for coding agents
 odin power blood             # detect Blood only if you installed it
