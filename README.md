@@ -108,7 +108,7 @@ odin share --public     # public link anywhere (tunnel auto-downloads once)
 odin serve              # local API on http://127.0.0.1:8765
 odin integrate          # library + API key + MCP + database + deploy guide
 odin manual             # detailed manual: when to select which option, step by step (docs/MANUAL.md)
-                        # shows at startup after login (Enter = menu, H = hide; --show-at-start brings it back)
+odin manual --pdf       # save Odin-Manual.pdf to Downloads and open it (menu 0. Manual - start here, recommended)
 odin power              # optional Power tools: parallel scrape, data checks, agent guide, Blood status
 odin power scrape THOR --teacher --count 1000 --train  # multi-source hunt (search+Wikipedia+sitemaps+crawl, hard domain cap), scrapes into RAG/train/schema
 odin power scrape THOR https://example.com/page   # or paste your own public pages into RAG (+ --train)

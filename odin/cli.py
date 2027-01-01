@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "manual-start-1"  # visible stamp: proves which build served a page
+BUILD = "manual-pdf-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -8817,15 +8817,71 @@ def _print_next_steps(topic):
         pass
 
 
+def open_file_default(path):
+    """Open a file in the OS default viewer (PDF reader etc.)."""
+    path = str(path)
+    if os.name == "nt":
+        os.startfile(path)  # Windows: default PDF viewer
+        return True
+    from . import procutil as _pu
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    _pu.popen([opener, path], stdout=subprocess.DEVNULL,
+              stderr=subprocess.DEVNULL)
+    return True
+
+
+def make_manual_pdf(open_it=True, out_path=None):
+    """Generate Odin-Manual.pdf (Downloads) and auto-open it.
+
+    Returns (path, pages, opened). Menu 0 and `odin manual --pdf`
+    both land here; ODIN_MANUAL_NO_OPEN=1 saves without opening
+    (tests/servers)."""
+    from . import manualpdf as _mp, nextsteps as _ns
+    path = Path(out_path) if out_path else _mp.manual_pdf_path()
+    pages = _mp.render_manual_pdf(_ns.MANUAL, path)
+    opened = False
+    if open_it and not os.getenv("ODIN_MANUAL_NO_OPEN"):
+        try:
+            opened = bool(open_file_default(path))
+        except Exception:
+            opened = False
+    return path, pages, opened
+
+
+def menu_manual():
+    """Menu 0: Manual - start here (recommended). Saves the PDF to
+    Downloads and opens it automatically; no startup gate."""
+    ui_heading("Manual - start here (recommended)")
+    ui_info("Making your Odin manual PDF (when to select which "
+            "option, step by step)...")
+    try:
+        path, pages, opened = make_manual_pdf(open_it=True)
+    except Exception as e:
+        ui_note(f"Could not make the PDF ({e}). "
+                "Read it in the terminal instead: odin manual")
+        return
+    ui_ok(f"Manual saved: {path}  ({pages} pages)")
+    if opened:
+        ui_ok("Opening it now in your PDF viewer.")
+    else:
+        ui_info(f"Open it from here: {path}")
+    ui_note("Same manual in the terminal any time: odin manual")
+
+
 def cmd_manual(args=None):
     from . import nextsteps as _ns
-    if getattr(args, "show_at_start", False):
-        _set_startup_manual(True)
-        ui_ok("Manual will show at startup after login. Press Enter there for the menu, H to hide it again.")
-        return
-    if getattr(args, "hide_at_start", False):
-        _set_startup_manual(False)
-        ui_ok("Manual hidden at startup. Read it any time: odin manual. Bring it back: odin manual --show-at-start")
+    if getattr(args, "pdf", False) or getattr(args, "no_open", False):
+        try:
+            path, pages, opened = make_manual_pdf(
+                open_it=not getattr(args, "no_open", False),
+                out_path=getattr(args, "out", "") or None)
+        except Exception as e:
+            ui_note(f"Could not make the PDF ({e}). "
+                    "Read it in the terminal instead: odin manual")
+            return
+        ui_ok(f"Manual saved: {path}  ({pages} pages)")
+        if opened:
+            ui_ok("Opening it now in your PDF viewer.")
         return
     print(_ns.MANUAL)
     topic = resolve_ai_topic(getattr(args, "ai", "") or "") \
@@ -10066,8 +10122,9 @@ def main():
     sub.add_parser("version", help="show Odin version")
     _man = sub.add_parser("manual", help="simple step-by-step manual: make a good AI, finish it, update it")
     _man.add_argument("ai", nargs="?", default="")
-    _man.add_argument("--show-at-start", action="store_true", help="show the manual at startup after login (default)")
-    _man.add_argument("--hide-at-start", action="store_true", help="hide the manual at startup (odin manual still works)")
+    _man.add_argument("--pdf", action="store_true", help="save Odin-Manual.pdf to Downloads and open it automatically (menu 0 does this)")
+    _man.add_argument("--no-open", action="store_true", help="with --pdf: only save the PDF, do not open it")
+    _man.add_argument("--out", default="", help="with --pdf: save the PDF to this exact path")
     sub.add_parser("run", help="setup wizard: detect system, choose model, download, set topic")
     st = sub.add_parser("setup", help="auto-install useful libraries: llama.cpp, PDF/Word, web scraping, voices, dictation, share tunnel")
     st.add_argument("--check", action="store_true", help="show which features are ready/missing")
@@ -12921,8 +12978,8 @@ def show_help():
         c("odin --help  /  odin -h", "this help: every command"),
         c("odin --version  /  odin version", "show version (npm i -g odin-ai / pip install odin-ai)"),
         c("odin run", "setup wizard: system, model, download, topic"),
-        c("odin manual", "detailed manual: when to select which option (shows at startup after login)"),
-        c("odin manual --show-at-start", "show manual at startup / --hide-at-start hides it"),
+        c("odin manual", "detailed manual: when to select which option, step by step"),
+        c("odin manual --pdf", "save Odin-Manual.pdf to Downloads and open it (menu 0, recommended)"),
         c("odin setup", "auto-install llama.cpp, PDF/Word, web, voices, dictation"),
         c("odin setup --check", "which features are ready / missing"),
         c("odin setup --all --yes", "install everything incl. optional, no prompts"),
@@ -13243,7 +13300,7 @@ def menu_account():
     opts = []
     if not logged: opts.append("Sign in with Google (recommended)")
     opts += ["Add or change an API key", "Forget a specific API key", "Forget all API keys", "Voice overview (hear every voice, then set one)",
-             f"Startup manual: {'OFF (hidden)' if _startup_manual_hidden() else 'ON (shows after login)'} - toggle"]
+             "Open manual PDF (recommended: when to select which option)"]
     if logged: opts.append("Log out")
     opts.append("Back")
     for i, o in enumerate(opts, 1):
@@ -13274,18 +13331,16 @@ def menu_account():
         print("All API keys forgotten for this account.")
     elif action.startswith("Voice overview"):
         voice_overview()
-    elif action.startswith("Startup manual"):
-        show = _startup_manual_hidden()
-        _set_startup_manual(show)
-        print("Manual will show at startup after login." if show else
-              "Manual hidden at startup. Read it any time: odin manual")
+    elif action.startswith("Open manual PDF"):
+        menu_manual()
     elif action == "Log out":
         f = HOME / "account.json"
         if f.exists(): f.unlink()
         print("Logged out. Sign-in screen will show next time.")
 
 MENU_ITEMS = [
-    ("1", "Make your own AI", 226),
+    ("0", "Manual - start here (recommended)", 226),
+    ("1", "Make your own AI", 220),
     ("2", "Connect / share / integrate your AI (try-link, API, MCP, database)", 220),
     ("3", "Test your AI", 214),
     ("4", "My AIs (name, model, topic, fine-tuned status)", 208),
@@ -13299,48 +13354,9 @@ MENU_ITEMS = [
     ("12", "Exit", 172),
 ]
 
-def _startup_manual_hidden():
-    if os.getenv("ODIN_NO_MANUAL"):
-        return True
-    return bool(load_config().get("hide_startup_manual"))
-
-def _set_startup_manual(show):
-    cfg = load_config()
-    cfg["hide_startup_manual"] = not show
-    save_config(cfg)
-
-def show_startup_manual():
-    """After login, before the main menu: the detailed step-wise
-    manual (when to select which option). Enter = menu, H = hide
-    next time (explicit choice only). Interactive terminals only:
-    piped/non-interactive runs and subcommands never wait here."""
-    if _startup_manual_hidden():
-        return False
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return False
-    from . import nextsteps as _ns
-    ui_heading("Odin manual - when to select which option")
-    for line in _ns.MANUAL.splitlines():
-        if line.startswith("## "):
-            print(f"\n  {GOLD}{C['b']}{line[3:]}{C['reset']}")
-        elif line.startswith("# "):
-            continue
-        else:
-            print(f"  {line}" if line.strip() else "")
-    print()
-    ui_info("Enter = open the main menu.  H + Enter = hide this "
-            "manual next time (bring it back: odin manual "
-            "--show-at-start, or Menu 5 Account).")
-    pick = ask_input("Press Enter for the menu [H = hide next time]: ").strip().lower()
-    if pick == "h":
-        _set_startup_manual(False)
-        ui_note("Manual hidden at startup. Read it any time: odin manual")
-    return True
-
 def menu():
     first_run_setup()
     first_run_auto_prompt()
-    _manual_shown = False
     while True:
         notices = auto_fetch_on_launch(announce=False)
         if not account_email():  # guest already chose to continue; do not nag every loop
@@ -13362,12 +13378,6 @@ def menu():
             else:
                 HOME.mkdir(parents=True, exist_ok=True)
                 (HOME / "account.json").write_text(json.dumps({"email": "guest@odin.local"}), encoding="utf-8")
-        if not _manual_shown:
-            _manual_shown = True
-            try:
-                show_startup_manual()
-            except MenuExit:
-                print("Bye."); return
         startup()  # no screen clear: scrollback stays free
         if notices:
             for line in notices:
@@ -13381,10 +13391,11 @@ def menu():
             print(f"  \033[38;5;{_color}m{C['b']}{_num}.{C['reset']} {_label}")
         try:
             try:
-                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 1-12:{C['reset']} ").strip()
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 0-12:{C['reset']} ").strip()
             except MenuExit as e:
                 print("\nBye."); return
-            if choice == "1": menu_train()
+            if choice == "0": menu_manual()
+            elif choice == "1": menu_train()
             elif choice == "2": menu_connect()
             elif choice == "3": menu_test()
             elif choice == "4": list_ais()
@@ -13401,8 +13412,8 @@ def menu():
                 print("\nBye."); return
             print("\nBack to main menu.")
         else:
-            if choice not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}:
-                print("Please enter a number from 1 to 12.")
+            if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"}:
+                print("Please enter a number from 0 to 12.")
         print()
 
 
@@ -14631,10 +14642,10 @@ def how_ai_made():
     print("  \033[38;5;220m\033[1mYOUR AI\033[0m  all 8 layers, one tool")
     print("\nSimple step-by-step manual (make, teach, fine-tune, "
           "deploy, update):")
-    print("  \033[38;5;220m\033[1m1.\033[0m Show the manual")
+    print("  \033[38;5;220m\033[1m1.\033[0m Open the manual PDF (recommended)")
     print("  \033[38;5;220m\033[1m2.\033[0m Back to menu")
     if ask_input("Select 1-2 [Enter = 2]: ").strip() == "1":
-        cmd_manual()
+        menu_manual()
 
 # --- Fine-tune job tracking (Colab / Drive / Kaggle) ---
 def _job_file():

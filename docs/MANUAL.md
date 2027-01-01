@@ -4,18 +4,20 @@ Odin is the teacher. You give one topic, Odin builds your own AI on
 your PC. No API key is needed to USE your AI. Teacher APIs
 (Gemini/Groq/OpenRouter) only help during training.
 
-This manual shows at startup after login. Press Enter to open the
-menu. Press H at that screen to hide it next time; bring it back
-any time with: odin manual --show-at-start
-Read it any time with: odin manual
+Start here (recommended): in the main menu select 0. Manual.
+Odin saves this manual as a PDF (Odin-Manual.pdf in your Downloads
+folder) and opens it for you automatically.
+Read it in the terminal any time with: odin manual.
+Save and open the PDF any time with: odin manual --pdf
 
 ## Quick map - the main menu (type odin, then a number)
 
+0. Manual - start here (recommended) - select when: first time, or you do not know which option to pick. Saves and opens this manual as a PDF.
 1. Make your own AI - select when: first time, or a new topic.
 2. Connect / share / integrate your AI (try-link, API, MCP, database) - select when: your AI is ready and others/apps must use it.
 3. Test your AI - select when: you want to chat, voice-chat or auto-test it.
 4. My AIs (name, model, topic, fine-tuned status) - select when: checking status or fine-tuning.
-5. Account (Google sign-in, API keys) - select when: sign-in, keys, logout, startup manual on/off.
+5. Account (Google sign-in, API keys) - select when: sign-in, keys, logout, open the manual PDF.
 6. Ongoing jobs (fine-tuning status) - select when: a job is running or stuck.
 7. How your AI is made (visual) - select when: you want to understand or explain Odin.
 8. Detailed overview (bullet tech info + judge questions) - select when: judges, viva, or a full report.
@@ -160,13 +162,14 @@ Local AI (only on this PC):
 
 Select: 7. How your AI is made (visual) - general AI layers
 (Backend -> LLM -> RAG -> Agents -> Evals -> System Design ->
-Security -> Deployment) plus how Odin trains your AI, and this
-manual.
+Security -> Deployment) plus how Odin trains your AI.
+Select: 0. Manual - start here (recommended) - this manual as a
+PDF, saved to Downloads and opened automatically.
 Select: 8. Detailed overview - bullet tech info + judge
 questions with answers, saved as detailed-overview.md.
 Account/keys problem? Select: 5. Account - Google sign-in,
-add/change/forget API keys, voice overview, logout, and the
-startup-manual on/off switch.
+add/change/forget API keys, voice overview, logout, and
+opening the manual PDF.
 
 ## Step 10 - Finished checklist (your AI is fully ready when)
 
@@ -179,7 +182,6 @@ startup-manual on/off switch.
 After every process Odin prints "Next steps to finish your AI"
 with exactly what is left and the exact menu/command for it.
 Full status any time: odin power scrape status <AI>
-This manual any time: odin manual
-Hide this manual at startup: press H on the startup screen, or
-odin manual --hide-at-start. Show it again:
-odin manual --show-at-start (or Menu 5 Account).
+This manual any time: select 0 in the main menu (recommended),
+or run odin manual in the terminal, or odin manual --pdf to save
+Odin-Manual.pdf to Downloads and open it automatically.
