@@ -176,7 +176,10 @@ def runner_command():
 def _run(cmd, runner=None):
     if runner is not None:
         return runner(cmd)
-    return procutil.run(cmd, timeout=120)
+    # Always capture: schtasks/launchctl/systemctl print SUCCESS/ERROR/
+    # XML/tables that must never leak into Odin's clean summary. Callers
+    # surface the exact captured error only when a step actually fails.
+    return procutil.run(cmd, timeout=120, capture_output=True, text=True)
 
 
 def _ok(result):

@@ -192,6 +192,20 @@ class AutoRunTests(unittest.TestCase):
         self.assertTrue(stale.acquire())
         stale.release()
 
+    def test_scheduler_output_captured_never_leaks(self):
+        # Real-PC cosmetic bug: schtasks SUCCESS/ERROR/XML/table leaked
+        # into `odin auto on/status`. _run must capture child output.
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            result = ar._run([sys.executable, "-c",
+                              "print('SUCCESS: leaked');"
+                              "import sys; print('ERROR: leaked',"
+                              " file=sys.stderr)"])
+        self.assertEqual(buf.getvalue(), "")
+        self.assertIn("SUCCESS", result.stdout)
+        self.assertIn("ERROR", result.stderr)
+
     def test_off_by_default(self):
         result = ar.run_once(home=self.home, sync_fn=lambda t: None,
                              notify_fn=lambda t, m: None)
