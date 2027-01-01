@@ -82,4 +82,4 @@ async function ask(question, options = {}) {
   return new OdinClient(options.baseUrl, options).ask(question, options);
 }
 
-module.exports = { OdinClient, ask, version: "0.2.0" };
+module.exports = { OdinClient, ask, version: "0.3.0" };

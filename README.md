@@ -455,7 +455,18 @@ one search with `odin rag search "query" --explain`.
 
 ## License
 
-MIT. Open source, use it anywhere.
+Odin is **proprietary software** - Copyright (c) 2026-2027 Srijeet
+Chatterjee, all rights reserved. You may download, install and use Odin
+for personal, educational and internal business purposes, and the AIs
+and outputs you create with Odin are yours. You may not copy,
+redistribute, sell, sublicense or modify-and-distribute Odin itself,
+build a competing product or service from its code, or use the Odin
+name or logo, without prior written permission. Full terms are in
+[LICENSE](LICENSE); third-party models and libraries keep their own
+licences (see [NOTICE](NOTICE)). Versions released under the MIT
+License before this change remain MIT for those versions only.
+
+This summary is not legal advice.
 
 
 ## QnA history

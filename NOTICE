@@ -1,0 +1,34 @@
+Odin - Third-Party Notices
+
+Odin itself is proprietary software. Copyright (c) 2026-2027 Srijeet
+Chatterjee. All rights reserved. See the LICENSE file.
+
+Odin downloads, connects to, or works with third-party components that
+are NOT part of Odin and are NOT owned by Srijeet Chatterjee. Each such
+component remains under its own licence and terms, and using Odin does
+not grant you any rights in them beyond what their own licences allow.
+You are responsible for following those terms, including any
+registration, acceptable-use or commercial-use conditions.
+
+Examples (not exhaustive):
+
+- Qwen models (Alibaba) - Qwen licence terms for the model you download.
+- Llama models (Meta) - Meta Llama Community Licence; some models are
+  gated and require accepting Meta's terms first.
+- Gemma models (Google) - Gemma Terms of Use; some models are gated.
+- Phi models (Microsoft) - Microsoft's licence terms for the model.
+- llama.cpp - MIT License (its own copyright holders).
+- Optional Python libraries Odin can install for you (for example
+  pypdf, python-docx, beautifulsoup4, edge-tts, faster-whisper,
+  sounddevice, SpeechRecognition, kaggle) - each under its own licence.
+- Teacher and cloud services you connect with your own accounts and API
+  keys (for example Gemini, Groq, OpenRouter, xAI, NVIDIA, Cloudflare,
+  Cerebras, Cohere, Mistral, Tavily, Exa, Brave, Google Colab, Kaggle,
+  GitHub, Railway, Render, Fly.io, Vercel) - each under its own terms of
+  service, including any rules on training data, distillation and
+  free-tier use.
+- Datasets, web pages and documents Odin fetches or that you supply -
+  rights remain with their respective owners.
+
+AIs and outputs you create with Odin belong to you, subject to the
+third-party model, data and service terms above.

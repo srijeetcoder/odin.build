@@ -333,4 +333,14 @@ Full status any time: odin power scrape status <AI>
 This manual any time: select 0 in the main menu (recommended),
 or run odin manual in the terminal, or odin manual --pdf to save
 Odin-Manual.pdf to Downloads and open it automatically.
+
+## Licence (simple words)
+
+Odin is proprietary software, Copyright (c) 2026-2027 Srijeet
+Chatterjee, all rights reserved. You may use Odin and you own the
+AIs and outputs you create with it. You may not copy, redistribute,
+sell or modify-and-distribute Odin itself, or build a competing
+product from its code, without prior written permission. Full terms:
+LICENSE file in the Odin repository. Third-party models and
+libraries keep their own licences. This note is not legal advice.
 """

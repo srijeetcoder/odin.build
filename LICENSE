@@ -1,7 +1,90 @@
-MIT License
+Odin Proprietary License
 
-Copyright (c) 2026 Srijeet Chatterjee
+Copyright (c) 2026-2027 Srijeet Chatterjee. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, subject to the following conditions: the above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+PLAIN-LANGUAGE SUMMARY (not a substitute for the full terms below)
+------------------------------------------------------------------
+You may download, install and use Odin, and you own the AIs and outputs
+you create with it. You may not copy, redistribute, sell, sublicense or
+modify-and-distribute the Odin software itself, build a competing
+product or service from its code, or use the Odin name or logo, without
+prior written permission from Srijeet Chatterjee.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+FULL TERMS
+----------
+
+1. Ownership
+   Odin, including its source code, documentation, design, name and logo
+   (the "Software"), is the property of Srijeet Chatterjee (the "Owner").
+   All rights not expressly granted in this licence are reserved.
+
+2. Permission to use
+   Subject to these terms, the Owner grants you a non-exclusive,
+   non-transferable, revocable licence to download, install and use the
+   Software for personal, educational and internal business purposes,
+   including creating, training, testing, sharing and deploying your own
+   AIs with Odin.
+
+3. Your AIs and outputs are yours
+   AIs, models, adapters, datasets, documents and other outputs that you
+   create using Odin belong to you. This licence does not claim ownership
+   of your outputs. (Third-party model and data licences in section 6 may
+   still apply to those outputs.)
+
+4. What you may not do
+   Without the Owner's prior written permission, you may not:
+   a. copy, redistribute, publish, sell, rent, lease or sublicense the
+      Software, in whole or in part, in source or binary form;
+   b. modify the Software and distribute the modified version;
+   c. use the Software's code, in whole or in part, to create, offer or
+      sell a competing product or service;
+   d. remove, hide or alter copyright, licence or ownership notices;
+   e. use the name "Odin", the Odin logo, or confusingly similar names
+      or marks for your own product or service;
+   f. circumvent licence, account or usage controls in the Software.
+
+5. Contributions and feedback
+   If you send the Owner code, fixes or suggestions for Odin, you grant
+   the Owner a perpetual, worldwide, royalty-free licence to use them in
+   Odin without obligation to you, unless agreed otherwise in writing.
+
+6. Third-party components
+   Odin works with third-party models, libraries and services (for
+   example Qwen, Llama, Gemma and Phi models, llama.cpp, and Python and
+   JavaScript libraries). Those components are not owned by the Owner and
+   remain under their own licences and terms, which you must follow. See
+   the NOTICE file for details. Nothing in this licence grants rights in
+   any third-party component.
+
+7. Earlier MIT-licensed versions
+   Versions of Odin released under the MIT License before this licence
+   change remain available under the MIT License for those versions only.
+   This proprietary licence applies to this version and all later
+   versions.
+
+8. No warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+   NONINFRINGEMENT. You use the Software, and any AI it creates, at your
+   own risk, and you are responsible for checking AI outputs before
+   relying on them.
+
+9. Limitation of liability
+   IN NO EVENT SHALL THE OWNER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+   OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE, INCLUDING LOSS OF
+   DATA, LOSS OF PROFITS OR BUSINESS INTERRUPTION, EVEN IF ADVISED OF
+   THE POSSIBILITY OF SUCH DAMAGES.
+
+10. Termination
+    This licence ends automatically if you break these terms. On
+    termination you must stop using and delete copies of the Software.
+    Sections 1, 3, 6, 8 and 9 survive termination.
+
+11. Governing law
+    This licence is governed by the laws of India.
+
+For commercial licensing, redistribution or partnership permission,
+contact the Owner through the Odin repository:
+https://github.com/srijeetcoder/odin.build

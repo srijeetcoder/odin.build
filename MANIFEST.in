@@ -1,4 +1,4 @@
-include README.md LICENSE pyproject.toml install.ps1 install.sh
+include README.md LICENSE NOTICE pyproject.toml install.ps1 install.sh
 include package.json index.js index.d.ts
 recursive-include bin *.js
 recursive-include docs *.md *.html *.svg

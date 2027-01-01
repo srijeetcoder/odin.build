@@ -1,7 +1,7 @@
 # Packaging Odin: npm + pip
 
 Odin ships as **one codebase, two packages**, both named `odin-ai`, both
-versioned together (currently `0.2.0`). The brain is Python; the npm package
+versioned together (currently `0.3.0`). The brain is Python; the npm package
 bundles that same Python code and launches it with the Python 3.9+ already on
 the user's PC, so npm users need no pip step.
 
@@ -46,6 +46,14 @@ console.log(await ask("What is gravity?")); // defaults from ODIN_BASE_URL / ODI
 ```
 
 Keep the API key server-side; never ship it in browser code.
+
+## Licence
+
+Odin is proprietary (see `LICENSE` and `NOTICE` in the repo root).
+Package metadata therefore says `SEE LICENSE IN LICENSE` (npm) /
+`Proprietary - see LICENSE` (pip), never MIT. Versions before 0.3.0
+were MIT; that applies to those old versions only. This note is not
+legal advice.
 
 ## Publish a release (maintainer)
 
