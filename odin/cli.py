@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "fresh-window-1"  # visible stamp: proves which build served a page
+BUILD = "teacher-popup-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -8248,23 +8248,35 @@ def handle_mcp_message(msg):
     return error(-32601, f"Method not found: {method}")
 
 
-def cmd_teacher_window(wait=True):
-    """Open the Teacher Connector popup window (local only)."""
-    tc = _connector_mod()
-    server, url = tc.open_window(HOME, legacy_key_path=key_path)
+def cmd_teacher_window(wait=True, web=False):
+    """Open the Teacher Connector as a small desktop popup window
+    (black-and-white, software-like). --web forces the local web UI
+    in a browser app-mode window / tab instead."""
+    try:
+        from . import teacherwindow as _tw
+    except ImportError:
+        import teacherwindow as _tw
     ui_heading("Odin Teacher Connector")
-    ui_info("Window opened in your browser. Sign in with Google on "
-            "the provider's own site, create a key in its API "
-            "section, paste it in the window. Keys stay encrypted "
-            "on this PC. No weak fallback: quota end = pause + ask.")
-    ui_info(f"Window address (this PC only): {url.split('?')[0]}")
+    ui_info("Opening the small Teacher Connector window. Sign in "
+            "with Google on the provider's own site, create a key "
+            "in its API section, paste it in the window. Keys stay "
+            "encrypted on this PC. No weak fallback: quota end = "
+            "pause + ask.")
+    result = _tw.open_teacher_window(HOME, legacy_key_path=key_path,
+                                     force_web=web)
+    if result.get("mode") == "tkinter":
+        ui_info("Teacher Connector window closed.")
+        return result
+    server, url = result["server"], result["url"]
+    ui_info("Window opened (" + result.get("mode", "web") +
+            "). Address (this PC only): " + url.split('?')[0])
     if wait and sys.stdin.isatty():
         try:
             ask_input("Press Enter here when you are done adding keys... ")
         except Exception:
             pass
     server.shutdown()
-    return url
+    return result
 
 def cmd_teacher(args):
     action = getattr(args, "action", "setup") or "setup"
@@ -8280,7 +8292,7 @@ def cmd_teacher(args):
         ui_note("Add keys: odin teacher setup (popup window). "
                 "Quota end = pause + ask, never a weak fallback.")
         return
-    cmd_teacher_window()
+    cmd_teacher_window(web=getattr(args, "web", False))
 
 def cmd_mcp(args):
     if getattr(args, "config", False):
@@ -10508,6 +10520,7 @@ def main():
     sdk.add_argument("--base-url", default="", help="API base URL baked into snippets (default http://127.0.0.1:8765)")
     tc_ = sub.add_parser("teacher", help="Teacher Connector: popup window to add grouped strong teacher APIs (Google sign-in on provider site, paste key); no weak fallback")
     tc_.add_argument("action", choices=["setup", "window", "status"], nargs="?", default="setup")
+    tc_.add_argument("--web", action="store_true", help="open the local web UI in a browser app-mode window instead of the small desktop popup")
     mc = sub.add_parser("mcp", help="MCP server for Claude Desktop / Cursor (stdio)"); mc.add_argument("--config", action="store_true", help="print the config JSON to paste into the app")
     dp = sub.add_parser("deploy", help="deploy your AI online, guided: odin deploy online THOR (Render/Railway/Fly/VPS)"); dp.add_argument("ai", nargs="*", default=[], help="online + AI name, e.g. odin deploy online THOR"); dp.add_argument("--provider", choices=["render","railway","fly","vps"], default="", help="skip the guided pick"); dp.add_argument("--online", action="store_true", help="online deployment (same as the word online)"); dp.add_argument("--yes", "-y", action="store_true", help="no questions, Render default"); dp.add_argument("--open", action="store_true", help="open the provider page in your browser"); dp.add_argument("--write", action="store_true", help=argparse.SUPPRESS); dp.add_argument("--out", default=""); dp.add_argument("--force", action="store_true"); dp.add_argument("--no-auto", action="store_true", help="only write the folder, no GitHub/provider automation"); dp.add_argument("--repo", default="", help="GitHub repo owner/name to create/push (default: <ai>.odin.build)"); dp.add_argument("--public", action="store_true", help="create the deploy repo public (default private)"); dp.add_argument("--frontend", default="", help="Vercel project folder to update ODIN_API_URL/KEY and redeploy"); dp.add_argument("--url", default="", help="existing service URL: health-check + frontend update only"); dp.add_argument("--skip-push", action="store_true", help="skip GitHub repo create/push"); dp.add_argument("--json", action="store_true", help="deploy update/status: print JSON")
     db = sub.add_parser("db", help="connect a database (SQLite built in, Postgres/MySQL via ODIN_DATABASE_URL)"); db.add_argument("action", choices=["add", "list", "tables", "query", "learn", "remove"], nargs="?", default="list"); db.add_argument("rest", nargs="*"); db.add_argument("--name", default=""); db.add_argument("--topic"); db.add_argument("--limit", type=int, default=100)

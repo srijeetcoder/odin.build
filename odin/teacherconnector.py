@@ -469,21 +469,21 @@ def window_html(token):
     return """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Odin Teacher Connector</title><style>
-body{background:#0b0b0d;color:#f5eeda;font-family:system-ui,Segoe UI,sans-serif;
-margin:0;padding:28px}h1{color:#f5c518;letter-spacing:3px;margin:0}
-.sub{color:#b8ab8a;max-width:860px;line-height:1.5}.group{color:#f5c518;
+body{background:#000;color:#fff;font-family:system-ui,Segoe UI,sans-serif;
+margin:0;padding:28px}h1{color:#fff;letter-spacing:3px;margin:0}
+.sub{color:#bbb;max-width:860px;line-height:1.5}.group{color:#fff;
 margin:30px 0 6px;font-size:18px}.cards{display:grid;gap:14px;
 grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
-.card{background:#15151a;border:1px solid #3a3220;border-radius:14px;padding:16px}
-.card h3{margin:0 0 6px}.note{color:#b8ab8a;font-size:13px;line-height:1.45}
-.state{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid #f5c518;
-color:#f5c518}.ready{color:#7ee787;border-color:#7ee787}
-input{width:100%;box-sizing:border-box;background:#0b0b0d;color:#fff;
-border:1px solid #444;border-radius:8px;padding:9px;margin:8px 0}
-button,a.btn{background:#f5c518;color:#111;border:0;border-radius:8px;
+.card{background:#111;border:1px solid #444;border-radius:14px;padding:16px}
+.card h3{margin:0 0 6px}.note{color:#bbb;font-size:13px;line-height:1.45}
+.state{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid #888;
+color:#fff}.ready{color:#fff;border-color:#fff}
+input{width:100%;box-sizing:border-box;background:#000;color:#fff;
+border:1px solid #555;border-radius:8px;padding:9px;margin:8px 0}
+button,a.btn{background:#fff;color:#000;border:0;border-radius:8px;
 padding:9px 13px;font-weight:700;cursor:pointer;text-decoration:none;
-display:inline-block;margin:4px 4px 4px 0}button.ghost{background:#26262e;
-color:#f5eeda}.msg{font-size:13px;min-height:18px;color:#7ee787}
+display:inline-block;margin:4px 4px 4px 0}button.ghost{background:#222;
+color:#fff}.msg{font-size:13px;min-height:18px;color:#fff}
 </style></head><body>
 <h1>ODIN</h1><h2>Teacher Connector</h2>
 <p class="sub">Add strong teacher APIs you own. Odin groups them by task
@@ -616,7 +616,7 @@ def open_window(home, legacy_key_path=None, opener=None,
         if chrome:
             try:
                 subprocess.Popen([chrome, f"--app={url}",
-                                  "--window-size=1180,860"])
+                                  "--window-size=900,640"])
                 opened = True
             except Exception:
                 opened = False
