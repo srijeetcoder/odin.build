@@ -22,6 +22,10 @@ from fractions import Fraction
 # ---------------------------------------------------------------- knowledge
 # (keys, answer) - keys are distinctive phrases; longest match wins.
 KNOWLEDGE = [
+    (("layers of building an ai", "order should i learn to build an ai",
+      "how to build an ai layer", "ai building layers",
+      "8 layers", "eight layers"),
+     "The 8 basic layers of building an AI, in learning order: 1. Backend (APIs, databases, auth - the server every AI feature sits on), 2. LLM (tokens, context window, embeddings, prompting), 3. RAG (retrieve your documents and answer grounded in them), 4. AI Agents (plan, call tools, loop with guardrails), 5. Evals (held-out tests, graders, hallucination checks), 6. AI System Design (routing, latency, cost, fallbacks), 7. AI Security (prompt injection, secret handling, tool permissions), 8. Deployment (hosting, health checks, updates, rollback). Odin maps each layer to a built-in component: local API server, local GGUF model, advanced local RAG, self-learning and teacher-exam loops, odin audit and benchmark, model planning with cloud-train/PC-merge, secret-free exports with odin proof, and one-command deploy with rollback."),
     # science
     (("lightning before thunder", "thunder after lightning", "see lightning"),
      "We see lightning before we hear thunder because light travels much faster than sound: light reaches your eyes almost instantly, while sound covers only about 343 metres per second. Counting the seconds between the flash and the thunder and dividing by 3 gives the storm's distance in kilometres."),
@@ -467,4 +471,6 @@ def training_rows(limit=None):
         rows.append({"prompt": f"What is the antonym of {word}?",
                      "response": f"Antonyms of '{word}': {ant}.",
                      "category": "general curriculum", "source": "general curriculum"})
+    from . import layers as _layers
+    rows.extend(_layers.training_rows())
     return rows[:limit] if limit else rows

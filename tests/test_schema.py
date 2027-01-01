@@ -91,7 +91,7 @@ class TestSchemaV2(unittest.TestCase):
         self.assertEqual(small["universal"]["depth"], "compact")
         self.assertEqual(thor["universal"]["depth"], "deep")
         self.assertLess(len(small["nodes"]), len(thor["nodes"]))
-        self.assertEqual(schema.coverage(small)["areas_covered"], 8)
+        self.assertEqual(schema.coverage(small)["areas_covered"], 9)
 
     def test_schema_examples_and_merge_sync(self):
         g = schema.graft(schema.empty_graph(), "physics", "Qwen3 1.7B")

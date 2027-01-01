@@ -878,7 +878,7 @@ def loads(text):
 # with the topic schema grafted on top. Depth adapts to model size so a
 # 0.6B gets the compact core and 4B/8B get the deep core. The core hash is
 # identical across AIs of the same depth - that is the proof of injection.
-UNIVERSAL_VERSION = 1
+UNIVERSAL_VERSION = 2
 _CORE_AREAS = {
     "reasoning": [
         ("Break problem into parts", "process"),
@@ -917,6 +917,13 @@ _CORE_AREAS = {
         ("Say unknown honestly", "process"),
         ("Never invent facts", "process"),
         ("State specialization limits", "process")],
+    # The 8 basic layers of building an AI, in learning order
+    # (odin/layers.py): every AI knows the stack it is built from.
+    "ai-building": [(f"Layer {i + 1} {name}", "concept")
+                    for i, name in enumerate(
+                        ["Backend", "LLM", "RAG", "AI Agents", "Evals",
+                         "AI System Design", "AI Security",
+                         "Deployment"])],
 }
 _CORE_EDGES = [
     ("Break problem into parts", "requires", "Check each step"),
@@ -979,7 +986,7 @@ def universal_core(depth="standard"):
                                 context=f"universal {area}")
         area_node["universal"] = True
         area_node["area"] = area
-        chosen = nodes if depth != "compact" else nodes[:4]
+        chosen = nodes if depth != "compact" or area == "ai-building" else nodes[:4]
         for label, ntype in chosen:
             node = upsert_node(graph, label, "odin-universal",
                                confidence=0.92, node_type=ntype,
@@ -1003,6 +1010,9 @@ def universal_core(depth="standard"):
     if depth == "deep":
         for subject, relation, obj in _CORE_DEEP_EDGES:
             _upsert_edge(graph, subject, relation, obj, "odin-universal")
+    _layers = [label for label, _ in _CORE_AREAS["ai-building"]]
+    for prev, nxt in zip(_layers, _layers[1:]):
+        _upsert_edge(graph, nxt, "requires", prev, "odin-universal")
     for edge in graph["edges"]:
         edge["universal"] = True
         edge["weight"] = max(edge["weight"], 0.85)
@@ -1108,5 +1118,12 @@ def coverage(graph):
             "reasoning_paths": len(found), "reasoning_probes": len(probes),
             "avg_path_strength": round(sum(p["strength"] for p in found) /
                                        max(1, len(found)), 4),
-            "score": round((sum(areas.values()) / len(areas)) * 0.6 +
-                           (len(found) / len(probes)) * 0.4, 4)}
+            "ai_layers": _layer_coverage(graph),
+            "score": round((sum(areas.values()) / len(areas)) * 0.5 +
+                           (len(found) / len(probes)) * 0.3 +
+                           _layer_coverage(graph)["score"] * 0.2, 4)}
+
+
+def _layer_coverage(graph):
+    from . import layers as _layers
+    return _layers.coverage(graph)

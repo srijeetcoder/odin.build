@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "teacher-exam-1"  # visible stamp: proves which build served a page
+BUILD = "ai-layers-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -13738,6 +13738,15 @@ def how_ai_made():
         print(f"  │  \033[2m{note}\033[0m")
         print("  ▼")
     print("  \033[38;5;220m\033[1mYOUR AI\033[0m  running locally, no API key needed to answer")
+    from . import layers as _layers
+    print("\n\033[38;5;220m\033[1mThe 8 basic layers of building an AI\033[0m")
+    print("Every Odin AI is taught this stack, in this order:\n")
+    for title, desc, note in _layers.overview_steps():
+        print(f"  \033[38;5;220m\033[1m{title}\033[0m")
+        print(f"  │  {desc}")
+        print(f"  │  \033[2m{note}\033[0m")
+        print("  ▼")
+    print("  \033[38;5;220m\033[1mYOUR AI\033[0m  all 8 layers, one tool")
     ask_input("\nPress Enter to return: ")
 
 # --- Fine-tune job tracking (Colab / Drive / Kaggle) ---

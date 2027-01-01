@@ -146,6 +146,13 @@ def default_dataset():
               "Explain time dilation and length contraction with the Lorentz factor; why can a 0.99c muon reach Earth?",
               {"type": "contains_any", "terms": ["lorentz", "time dilation", "muon"]},
               "Gamma ~7 at 0.99c extends muon lifetime in Earth frame.", difficulty="hard", split="heldout"))
+    add(_case("KNOW-007", "knowledge",
+              "In what order should I learn the basic layers of building an AI?",
+              {"type": "contains_all", "terms": ["backend", "llm", "rag",
+               "agents", "evals", "system design", "security",
+               "deployment"]},
+              "Backend -> LLM -> RAG -> AI Agents -> Evals -> AI System "
+              "Design -> AI Security -> Deployment."))
     add(_case("KNOW-006", "knowledge", "What is the chemical symbol for gold?",
               {"type": "contains_all", "terms": ["au"]}, "Au", difficulty="easy"))
     # Reasoning / mathematics (exact, calculator-verifiable)
