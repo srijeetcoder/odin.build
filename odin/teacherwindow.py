@@ -99,8 +99,11 @@ def save_key_action(home, pid, key, account_id=None,
                       legacy_key_path=legacy_key_path, opener=opener)
     if result.get("ok"):
         tc.set_key(home, pid, key or "", account_id=account_id,
-                   legacy_key_path=legacy_key_path)
-        result = dict(result, message="Saved. Teacher ready.")
+                   legacy_key_path=legacy_key_path,
+                   model=result.get("model"))
+        note = result.get("note")
+        result = dict(result, message="Saved. Teacher ready."
+                      + (f" ({note})" if note else ""))
     else:
         result = dict(result, message="Not saved: "
                       + (result.get("error") or "check failed"))

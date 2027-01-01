@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "teacher-popup-1"  # visible stamp: proves which build served a page
+BUILD = "teacher-probe-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -1163,7 +1163,7 @@ def _teacher_direct(prompt):
                                 "teacher APIs. (shown once)")
     if os.getenv("OPENROUTER_API_KEY") and not _teacher_cooling("openrouter"):
         req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions",
-            data=json.dumps({"model": "meta-llama/llama-3.3-70b-instruct:free", "messages": [{"role": "user", "content": prompt}]}).encode(),
+            data=json.dumps({"model": "openrouter/free", "messages": [{"role": "user", "content": prompt}]}).encode(),
             headers={"content-type": "application/json", "authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}", "user-agent": "Mozilla/5.0 Odin/1.0"})
         try:
             d = json.load(urllib.request.urlopen(req, timeout=90))

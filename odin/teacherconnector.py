@@ -58,7 +58,9 @@ PROVIDERS = (
     {"id": "openrouter", "label": "OpenRouter", "group": "strong",
      "env": "OPENROUTER_API_KEY", "key_file": "openrouter_key",
      "base_url": "https://openrouter.ai/api/v1",
-     "models": ["meta-llama/llama-3.3-70b-instruct:free"],
+     "models": ["nvidia/nemotron-3-ultra-550b-a55b:free",
+                "google/gemma-4-31b-it:free", "openrouter/free"],
+     "auth_paths": ["/auth/key", "/key"],
      "get_key": "https://openrouter.ai/keys",
      "google_signin": True,
      "free_note": "Free models: about 20 req/min, 50/day "
@@ -66,7 +68,10 @@ PROVIDERS = (
     {"id": "nvidia", "label": "NVIDIA NIM", "group": "strong",
      "env": "NVIDIA_API_KEY", "key_file": "nvidia_key",
      "base_url": "https://integrate.api.nvidia.com/v1",
-     "models": ["meta/llama-3.3-70b-instruct"],
+     "models": ["meta/llama-3.3-70b-instruct",
+                "meta/llama-3.1-70b-instruct",
+                "nvidia/llama-3.1-nemotron-ultra-253b-v1",
+                "openai/gpt-oss-120b"],
      "get_key": "https://build.nvidia.com",
      "google_signin": None,
      "free_note": "Developer program credits, roughly 40 req/min "
@@ -74,7 +79,8 @@ PROVIDERS = (
     {"id": "groq", "label": "Groq", "group": "bulk",
      "env": "GROQ_API_KEY", "key_file": "groq_key",
      "base_url": "https://api.groq.com/openai/v1",
-     "models": ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"],
+     "models": ["llama-3.3-70b-versatile", "openai/gpt-oss-120b",
+                "qwen/qwen3-32b"],
      "get_key": "https://console.groq.com/keys",
      "google_signin": True,
      "free_note": "Free tier, fast. Daily caps were cut in late 2026; "
@@ -263,7 +269,8 @@ def get_key(home, pid, legacy_key_path=None):
     return None
 
 
-def set_key(home, pid, key, account_id=None, legacy_key_path=None):
+def set_key(home, pid, key, account_id=None, legacy_key_path=None,
+            model=None):
     prov = provider_by_id(pid)
     if not prov or not (key or "").strip():
         raise ValueError("unknown provider or empty key")
@@ -272,6 +279,8 @@ def set_key(home, pid, key, account_id=None, legacy_key_path=None):
              "added_at": time.strftime("%Y-%m-%d %H:%M:%S")}
     if account_id:
         entry["account_id"] = str(account_id).strip()
+    if model:
+        entry["model"] = str(model).strip()
     store["keys"][pid] = entry
     save_store(home, store)
     os.environ[prov["env"]] = key.strip()
@@ -339,7 +348,8 @@ def status(home, legacy_key_path=None):
         cool = float(q.get("cooldown_until") or 0)
         out.append({
             "id": prov["id"], "label": prov["label"],
-            "group": prov["group"], "models": prov["models"],
+            "group": prov["group"],
+            "models": _model_order(home, prov),
             "get_key": prov["get_key"],
             "google_signin": prov["google_signin"],
             "free_note": prov["free_note"],
@@ -365,7 +375,7 @@ class TeacherUnavailable(Exception):
             "the Teacher Connector window or wait for the quota reset.")
 
 
-def _chat(home, prov, key, prompt, timeout=90, opener=None):
+def _base(home, prov):
     base = prov["base_url"]
     if "{account_id}" in base:
         entry = load_store(home)["keys"].get(prov["id"]) or {}
@@ -375,28 +385,124 @@ def _chat(home, prov, key, prompt, timeout=90, opener=None):
             raise ValueError("Cloudflare account ID missing - add it "
                              "in the Teacher Connector window")
         base = base.format(account_id=account)
-    model = prov["models"][0]
+    return base.rstrip("/")
+
+
+def _retired(home, pid):
+    _s, q = _quota(home, pid)
+    return set(q.get("retired_models") or [])
+
+
+def mark_retired(home, pid, model):
+    store, q = _quota(home, pid)
+    retired = list(q.get("retired_models") or [])
+    if model not in retired:
+        retired.append(model)
+    q["retired_models"] = retired
+    q["last_error"] = f"model retired: {model}"
+    save_store(home, store)
+
+
+def _model_order(home, prov):
+    """Saved/discovered model first, then defaults, retired last-out."""
+    entry = load_store(home)["keys"].get(prov["id"]) or {}
+    retired = _retired(home, prov["id"])
+    order = []
+    for m in [entry.get("model")] + list(prov["models"]):
+        if m and m not in order and m not in retired:
+            order.append(m)
+    return order or list(prov["models"])
+
+
+def _request(url, key, opener=None, timeout=30, payload=None):
     req = urllib.request.Request(
-        base.rstrip("/") + "/chat/completions",
-        data=json.dumps({"model": model,
-                         "messages": [{"role": "user",
-                                       "content": prompt}]}).encode(),
+        url,
+        data=json.dumps(payload).encode() if payload is not None else None,
         headers={"content-type": "application/json",
                  "authorization": f"Bearer {key}",
                  "user-agent": "Mozilla/5.0 Odin/1.0"})
     open_fn = opener or urllib.request.urlopen
     with open_fn(req, timeout=timeout) as resp:
-        data = json.load(resp)
+        return json.load(resp)
+
+
+def _chat(home, prov, key, prompt, timeout=90, opener=None, model=None):
+    model = model or _model_order(home, prov)[0]
+    data = _request(_base(home, prov) + "/chat/completions", key,
+                    opener=opener, timeout=timeout,
+                    payload={"model": model,
+                             "messages": [{"role": "user",
+                                           "content": prompt}]})
     text = data["choices"][0]["message"]["content"]
     usage = (data.get("usage") or {}).get("total_tokens", 0)
     return text, model, usage
 
 
+# HTTP codes meaning "this model is gone", not "your key is bad".
+MODEL_GONE = (404, 410)
+
+
+def _pick_discovered(prov, available):
+    """Choose a strong available model from a provider catalogue.
+    OpenRouter: only :free models. Others: big instruct models,
+    never guard/vision/embedding/tts."""
+    avail = [m for m in available if isinstance(m, str)]
+    for m in prov["models"]:
+        if m in avail:
+            return m
+    bad = ("guard", "vision", "embed", "whisper", "tts", "rerank",
+           "safety", "moderation", "image", "audio", "1b", "3b",
+           "8b", "12b")
+    cands = [m for m in avail
+             if not any(b in m.lower() for b in bad)]
+    if prov["id"] == "openrouter":
+        cands = [m for m in cands if m.endswith(":free")]
+    strong = ("70b", "120b", "253b", "340b", "405b", "550b",
+              "nemotron-3-ultra", "nemotron-ultra", "ultra",
+              "large", "command-a", "grok-4", "gemma-4-31b")
+    for hint in strong:
+        for m in cands:
+            if hint in m.lower():
+                return m
+    return cands[0] if cands else None
+
+
+def _auth_check(home, prov, key, opener=None):
+    """Validate the KEY itself, not a model. Returns
+    (state, model) state in ok|bad-key|quota|unknown.
+    OpenRouter: /auth/key. Others: GET /models (auth required)."""
+    base = _base(home, prov)
+    paths = prov.get("auth_paths") or ["/models"]
+    last = "unknown"
+    for path in paths:
+        try:
+            data = _request(base + path, key, opener=opener, timeout=20)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                return "bad-key", None
+            if e.code == 429:
+                return "quota", None
+            last = "unknown"  # endpoint moved; try next / chat
+            continue
+        except Exception:
+            return "unknown", None
+        ids = []
+        for item in (data.get("data") or data.get("models") or []):
+            if isinstance(item, dict):
+                ids.append(item.get("id") or
+                           str(item.get("name", "")).split("/")[-1])
+        model = _pick_discovered(prov, [i for i in ids if i])
+        return "ok", model
+    return last, None
+
+
 def teacher_complete(home, task, prompt, legacy_key_path=None,
                      opener=None, timeout=90):
     """One unified call. Returns {text, provider, model, task} -
-    provenance for every training example. Raises TeacherUnavailable
-    instead of ever downgrading."""
+    provenance for every training example. A retired model
+    (404/410) is marked and the next model in the same provider
+    is tried - same strength, never a downgrade. Raises
+    TeacherUnavailable instead of ever downgrading."""
     groups = TASK_GROUPS.get(task, TASK_GROUPS["general"])
     tried = []
     for group in groups:
@@ -407,35 +513,45 @@ def teacher_complete(home, task, prompt, legacy_key_path=None,
             if not key or cooling_down(home, prov["id"]):
                 continue
             tried.append(prov["id"])
-            try:
-                text, model, usage = _chat(home, prov, key, prompt,
-                                           timeout=timeout, opener=opener)
-                if text and text.strip():
-                    record_use(home, prov["id"], tokens=usage)
-                    return {"text": text, "provider": prov["id"],
-                            "model": model, "task": task}
-                record_use(home, prov["id"], error="empty reply")
-            except urllib.error.HTTPError as e:
-                retry = 0
-                if e.headers:
-                    try:
-                        retry = int(e.headers.get("Retry-After") or 0)
-                    except Exception:
-                        retry = 0
-                record_use(home, prov["id"],
-                           error=f"HTTP {e.code}",
-                           cooldown_seconds=(retry or 240)
-                           if e.code == 429 else 0)
-            except Exception as e:
-                record_use(home, prov["id"],
-                           error=type(e).__name__)
+            for model in _model_order(home, prov):
+                try:
+                    text, model, usage = _chat(
+                        home, prov, key, prompt, timeout=timeout,
+                        opener=opener, model=model)
+                    if text and text.strip():
+                        record_use(home, prov["id"], tokens=usage)
+                        return {"text": text, "provider": prov["id"],
+                                "model": model, "task": task}
+                    record_use(home, prov["id"], error="empty reply")
+                    break
+                except urllib.error.HTTPError as e:
+                    if e.code in MODEL_GONE:
+                        mark_retired(home, prov["id"], model)
+                        continue  # next model, same provider
+                    retry = 0
+                    if e.headers:
+                        try:
+                            retry = int(e.headers.get("Retry-After") or 0)
+                        except Exception:
+                            retry = 0
+                    record_use(home, prov["id"],
+                               error=f"HTTP {e.code}",
+                               cooldown_seconds=(retry or 240)
+                               if e.code == 429 else 0)
+                    break
+                except Exception as e:
+                    record_use(home, prov["id"],
+                               error=type(e).__name__)
+                    break
     raise TeacherUnavailable(task, tried)
 
 
 def probe(home, pid, key=None, account_id=None, legacy_key_path=None,
           opener=None):
-    """Validate a key with one tiny call before saving. Search keys
-    are format-checked only (no quota spent)."""
+    """Validate the KEY before saving - never reject a valid key
+    because one model retired. Auth/models endpoint first; tiny
+    chat across the model list only if auth is inconclusive.
+    Search keys are format-checked only (no quota spent)."""
     prov = provider_by_id(pid)
     if not prov:
         return {"ok": False, "error": "unknown provider"}
@@ -452,16 +568,55 @@ def probe(home, pid, key=None, account_id=None, legacy_key_path=None,
         store["keys"][pid] = entry
         save_store(home, store)
     try:
-        text, model, _u = _chat(home, prov, key,
-                                "Reply with exactly: OK",
-                                timeout=30, opener=opener)
-        return {"ok": bool(text), "provider": pid, "model": model}
-    except urllib.error.HTTPError as e:
+        state, model = _auth_check(home, prov, key, opener=opener)
+    except ValueError as e:
+        return {"ok": False, "provider": pid, "error": str(e)}
+    if state == "bad-key":
         return {"ok": False, "provider": pid,
-                "error": f"provider said HTTP {e.code} - check the key"}
-    except Exception as e:
-        return {"ok": False, "provider": pid,
-                "error": f"could not reach provider ({type(e).__name__})"}
+                "error": "key rejected by provider (HTTP 401/403) - "
+                         "copy the full key again"}
+    if state == "quota":
+        return {"ok": True, "provider": pid,
+                "model": _model_order(home, prov)[0],
+                "note": "key is valid but quota is full right now; "
+                        "saved, Odin will wait for reset"}
+    if state == "ok":
+        return {"ok": True, "provider": pid,
+                "model": model or _model_order(home, prov)[0],
+                "note": "key verified"}
+    # Auth endpoint inconclusive: tiny chat, model by model.
+    gone = []
+    for model in _model_order(home, prov):
+        try:
+            text, model, _u = _chat(home, prov, key,
+                                    "Reply with exactly: OK",
+                                    timeout=30, opener=opener,
+                                    model=model)
+            return {"ok": bool(text), "provider": pid, "model": model}
+        except urllib.error.HTTPError as e:
+            if e.code in MODEL_GONE:
+                gone.append(model)
+                continue
+            if e.code in (401, 403):
+                return {"ok": False, "provider": pid,
+                        "error": "key rejected by provider "
+                                 f"(HTTP {e.code}) - copy the full "
+                                 "key again"}
+            if e.code == 429:
+                return {"ok": True, "provider": pid, "model": model,
+                        "note": "key is valid but quota is full "
+                                "right now; saved"}
+            return {"ok": False, "provider": pid,
+                    "error": f"provider error HTTP {e.code} - "
+                             "try again in a minute"}
+        except Exception as e:
+            return {"ok": False, "provider": pid,
+                    "error": "could not reach provider "
+                             f"({type(e).__name__}) - check internet"}
+    return {"ok": False, "provider": pid,
+            "error": "key may be valid but every listed model is "
+                     "retired (" + ", ".join(gone) + ") - Odin "
+                     "needs a model-list update"}
 
 
 # --- popup window (local only) ---------------------------------------------
@@ -583,7 +738,8 @@ def make_server(home, legacy_key_path=None, opener=None):
                 if result.get("ok"):
                     set_key(home, pid, payload.get("key", ""),
                             account_id=payload.get("account_id"),
-                            legacy_key_path=legacy_key_path)
+                            legacy_key_path=legacy_key_path,
+                            model=result.get("model"))
                 return self._send(200, json.dumps(result))
             if self.path == "/api/remove":
                 remove_key(home, pid, legacy_key_path)

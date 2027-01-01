@@ -152,3 +152,90 @@ class TestConnector(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProbeValidatesKeyNotModel(unittest.TestCase):
+    """Valid keys must not be rejected because a model retired
+    (Srijeet PC: OpenRouter HTTP 404, NVIDIA HTTP 410)."""
+
+    def setUp(self):
+        self.home = pathlib.Path(tempfile.mkdtemp(prefix="odin-tc-home-"))
+        for prov in tc.PROVIDERS:
+            os.environ.pop(prov["env"], None)
+
+    def _http(self, code):
+        def opener(req, timeout=0):
+            raise urllib.error.HTTPError(req.full_url, code, "x", {}, None)
+        return opener
+
+    def test_openrouter_auth_ok_model_404_saved(self):
+        def opener(req, timeout=0):
+            if "/auth/key" in req.full_url:
+                return FakeResp({"data": {"label": "k"}})
+            raise urllib.error.HTTPError(req.full_url, 404, "gone",
+                                         {}, None)
+        out = tc.probe(self.home, "openrouter", key="fake-openrouter-key-1234",
+                       opener=opener)
+        self.assertTrue(out["ok"], out)
+
+    def test_nvidia_models_ok_chat_410_saved(self):
+        def opener(req, timeout=0):
+            if req.full_url.endswith("/models"):
+                return FakeResp({"data": [
+                    {"id": "meta/llama-3.1-70b-instruct"},
+                    {"id": "meta/llama-guard-4-12b"}]})
+            raise urllib.error.HTTPError(req.full_url, 410, "gone",
+                                         {}, None)
+        out = tc.probe(self.home, "nvidia", key="fake-nvidia-key-1234",
+                       opener=opener)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["model"], "meta/llama-3.1-70b-instruct")
+
+    def test_bad_key_401_not_saved_clear_message(self):
+        out = tc.probe(self.home, "openrouter", key="fake-bad-key",
+                       opener=self._http(401))
+        self.assertFalse(out["ok"])
+        self.assertIn("key rejected", out["error"])
+
+    def test_quota_429_key_valid_saved(self):
+        out = tc.probe(self.home, "groq", key="gsk-fake",
+                       opener=self._http(429))
+        self.assertTrue(out["ok"], out)
+        self.assertIn("quota", out["note"])
+
+    def test_all_providers_probe_paths(self):
+        for prov in tc.PROVIDERS:
+            if prov["group"] == "search":
+                continue
+            seen = []
+
+            def opener(req, timeout=0, seen=seen):
+                seen.append(req.full_url)
+                return FakeResp({"data": [{"id": m} for m in
+                                          prov["models"]]})
+            out = tc.probe(self.home, prov["id"], key="fake-key-1234",
+                           account_id="acct1", opener=opener)
+            self.assertTrue(out["ok"], (prov["id"], out))
+            self.assertTrue(seen, prov["id"])
+            self.assertNotIn("fake-key-1234", seen[0])
+
+    def test_training_retired_model_moves_to_next(self):
+        tc.set_key(self.home, "nvidia", "fake-nvidia-key-1234")
+        calls = []
+
+        def opener(req, timeout=0):
+            body = json.loads(req.data.decode())
+            calls.append(body["model"])
+            if body["model"] == "meta/llama-3.3-70b-instruct":
+                raise urllib.error.HTTPError(req.full_url, 410,
+                                             "gone", {}, None)
+            return FakeResp(chat_payload("strong answer"))
+
+        out = tc.teacher_complete(self.home, "exam", "grade",
+                                  opener=opener)
+        self.assertEqual(out["model"], "meta/llama-3.1-70b-instruct")
+        self.assertEqual(calls[0], "meta/llama-3.3-70b-instruct")
+        # Retired model is remembered and skipped next time.
+        calls.clear()
+        tc.teacher_complete(self.home, "exam", "grade", opener=opener)
+        self.assertNotIn("meta/llama-3.3-70b-instruct", calls)
