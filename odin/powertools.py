@@ -258,8 +258,123 @@ def save_pages_to_ai(folder, pages, make_training=False):
             existing.append(json.dumps(row, ensure_ascii=False))
             added_rows += 1
         train_path.write_text("\n".join(existing) + "\n", encoding="utf-8")
+    # Neural schema graft: scraped concepts/relations join the AI's
+    # knowledge graph immediately, so `odin schema status` reflects it.
+    schema_nodes = schema_edges = 0
+    try:
+        from . import schema as _schema
+        graph_path = folder / "knowledge-graph.json"
+        try:
+            graph = json.loads(graph_path.read_text(encoding="utf-8"))
+            if not isinstance(graph, dict):
+                graph = _schema.empty_graph()
+        except Exception:
+            graph = _schema.empty_graph()
+        for page in pages or []:
+            title = re.sub(r"\s+", " ", str(page.get("title") or "")).strip()
+            text = " ".join(str(b) for b in (page.get("blocks") or [])[:4])
+            graph, n, e, _c = _schema.ingest(
+                graph, text[:4000], source=page.get("url") or "web scrape",
+                concepts=[title] if 3 <= len(title) <= 80 else [])
+            schema_nodes += n
+            schema_edges += e
+        graph_path.write_text(json.dumps(graph), encoding="utf-8")
+    except Exception:
+        pass  # schema graft must never lose scraped chunks/rows
+    integration = record_integration(folder, added_chunks, added_rows)
     return {"chunks_added": added_chunks, "chunks_total": len(chunks),
-            "training_rows_added": added_rows}
+            "training_rows_added": added_rows,
+            "schema_nodes_added": schema_nodes,
+            "schema_edges_added": schema_edges,
+            "integration": integration}
+
+
+# --- Integration pipeline state -------------------------------------------
+# Scraped knowledge must land INSIDE the AI, not beside it: chunks ->
+# rag.json (answers use them immediately), rows -> train.jsonl (next
+# fine-tune), concepts -> knowledge-graph.json (neural schema). This
+# state tracks rows added since the last fine-tune so status can show
+# "pending" and the existing auto-train/cloud machinery can queue a
+# fine-tune at the same threshold self-learning uses (50 rows).
+INTEGRATION_FILE = "power-integration.json"
+FINETUNE_THRESHOLD = 50
+
+
+def load_integration(folder):
+    try:
+        data = json.loads((Path(folder) / INTEGRATION_FILE)
+                          .read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def record_integration(folder, chunks_added, rows_added):
+    folder = Path(folder)
+    state = load_integration(folder)
+    state["pending_training_rows"] = int(
+        state.get("pending_training_rows") or 0) + int(rows_added or 0)
+    state["scraped_chunks_total"] = int(
+        state.get("scraped_chunks_total") or 0) + int(chunks_added or 0)
+    state["scraped_rows_total"] = int(
+        state.get("scraped_rows_total") or 0) + int(rows_added or 0)
+    state["last_scrape_at"] = time.time()
+    state["finetune_threshold"] = FINETUNE_THRESHOLD
+    state["ready_to_finetune"] = (
+        state["pending_training_rows"] >= FINETUNE_THRESHOLD)
+    (folder / INTEGRATION_FILE).write_text(
+        json.dumps(state, indent=1), encoding="utf-8")
+    # Keep project.json counts truthful (export manifest reads them).
+    proj_path = folder / "project.json"
+    try:
+        proj = json.loads(proj_path.read_text(encoding="utf-8"))
+        if isinstance(proj, dict):
+            rag = json.loads((folder / "rag.json").read_text(
+                encoding="utf-8"))
+            proj["chunks"] = len(rag.get("chunks") or [])
+            proj["train_examples"] = len(
+                _read_jsonl(folder / "train.jsonl"))
+            proj_path.write_text(json.dumps(proj, indent=1),
+                                 encoding="utf-8")
+    except Exception:
+        pass
+    return state
+
+
+def ai_integration_status(folder):
+    """Exact counts for status screens: chunks, rows, pending, schema."""
+    folder = Path(folder)
+    chunks = 0
+    try:
+        rag = json.loads((folder / "rag.json").read_text(encoding="utf-8"))
+        chunks = len(rag.get("chunks") or [])
+    except Exception:
+        pass
+    nodes = edges = 0
+    try:
+        graph = json.loads((folder / "knowledge-graph.json")
+                           .read_text(encoding="utf-8"))
+        nodes = len(graph.get("nodes") or {})
+        edges = len(graph.get("edges") or [])
+    except Exception:
+        pass
+    state = load_integration(folder)
+    proj = {}
+    try:
+        proj = json.loads((folder / "project.json").read_text(
+            encoding="utf-8"))
+    except Exception:
+        pass
+    return {"chunks": chunks,
+            "train_rows": len(_read_jsonl(folder / "train.jsonl")),
+            "heldout_rows": len(_read_jsonl(folder / "eval.jsonl")),
+            "schema_nodes": nodes, "schema_edges": edges,
+            "pending_training_rows": int(
+                state.get("pending_training_rows") or 0),
+            "finetune_threshold": FINETUNE_THRESHOLD,
+            "ready_to_finetune": bool(state.get("ready_to_finetune")),
+            "last_scrape_at": state.get("last_scrape_at"),
+            "finetuned": bool(proj.get("finetuned"))}
 
 
 # --- Property-style training-data checks ----------------------------------
@@ -669,10 +784,9 @@ def collect_links(queries, search_fn, target, topic_terms=(),
                 break
         if progress:
             progress(len(accepted), target)
-    if len(accepted) < target and reserve:
-        fill = reserve[:target - len(accepted)]
-        report["cap_relaxed"] = len(fill)
-        accepted.extend(fill)
+    # Hard cap: reserve links are NEVER used to relax domain diversity.
+    # (31 links from 1 domain for a 500 target was the old failure.)
+    report["cap_relaxed"] = 0
     report["links"] = len(accepted)
     report["domains"] = len({domain_of(u) for u in accepted})
     return accepted, report
@@ -828,6 +942,10 @@ def run_scrape_job(folder, topic, fetcher, urls=None, mode="paste",
                                      make_training=bool(job.get("train")))
             counts["chunks_added"] += saved["chunks_added"]
             counts["training_rows_added"] += saved["training_rows_added"]
+            counts["schema_nodes_added"] = counts.get(
+                "schema_nodes_added", 0) + saved.get("schema_nodes_added", 0)
+            counts["schema_edges_added"] = counts.get(
+                "schema_edges_added", 0) + saved.get("schema_edges_added", 0)
         for u, s, p in buffer:
             done[u] = s
             if s in ("fetched", "duplicate"):

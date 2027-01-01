@@ -107,8 +107,9 @@ odin share              # try-link: friends chat on phone/PC browser, no install
 odin share --public     # public link anywhere (tunnel auto-downloads once)
 odin serve              # local API on http://127.0.0.1:8765
 odin integrate          # library + API key + MCP + database + deploy guide
+odin manual             # simple step-by-step manual: make, teach, fine-tune, deploy, update (docs/MANUAL.md)
 odin power              # optional Power tools: parallel scrape, data checks, agent guide, Blood status
-odin power scrape THOR --teacher --count 1000 --train  # teacher finds links, Odin scrapes in resumable batches
+odin power scrape THOR --teacher --count 1000 --train  # multi-source hunt (search+Wikipedia+sitemaps+crawl, hard domain cap), scrapes into RAG/train/schema
 odin power scrape THOR https://example.com/page   # or paste your own public pages into RAG (+ --train)
 odin sdk                # SDK snippets: JS/TS/Python/Rust/PHP/Go/Java/C#/Ruby/Swift/Kotlin/Blood/cURL
 odin sdk all --write    # write every SDK snippet into ./odin-sdk/

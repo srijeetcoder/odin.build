@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "power-scrape-2"  # visible stamp: proves which build served a page
+BUILD = "power-hunt-3"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -8043,7 +8043,12 @@ def cmd_deploy(args):
     """Guided: odin deploy online THOR (Render/Railway/Fly/VPS)."""
     from .deploy_online import cmd_deploy as _cmd
     import sys as _sys
-    return _cmd(_sys.modules[__name__], args)
+    result = _cmd(_sys.modules[__name__], args)
+    _t = resolve_ai_topic(getattr(args, "ai", "") or "") or \
+        load_config().get("topic")
+    if _t:
+        _print_next_steps(_t)
+    return result
 
 # --- SDK snippets for every language: one local AI, called from any stack.
 # Snippets talk to `odin serve` (POST /ask). The API key is read from the
@@ -8590,11 +8595,152 @@ def _power_pillars(topic):
             seen.add(x.lower()); out.append(x)
     return out[:60]
 
+def _hunt_search(query, limit=10, page=0):
+    """One hunt search: DDG+Brave+Bing in parallel, with pagination."""
+    results, lock = [], threading.Lock()
+    def run(engine):
+        try:
+            found = engine(query, max(limit, 10), 6, page)
+        except Exception:
+            found = []
+        with lock:
+            results.extend(found)
+    threads = [threading.Thread(target=run, args=(e,), daemon=True)
+               for e in (_engine_ddg, _engine_brave, _engine_bing)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(timeout=8)
+    out, seen = [], set()
+    for title, url, snippet in results:
+        if url and url.lower() not in seen:
+            seen.add(url.lower())
+            out.append((title, url, snippet))
+    return out[:limit * 2]
+
+
+def _hunt_wiki(query, limit=50, offset=0):
+    """Wikipedia search API with offset pagination (no key, reliable)."""
+    out = []
+    try:
+        url = ("https://en.wikipedia.org/w/api.php?action=query"
+               "&list=search&format=json"
+               f"&srlimit={min(50, limit)}&sroffset={offset}"
+               f"&srsearch={urllib.parse.quote(query)}")
+        req = urllib.request.Request(url, headers={"user-agent": _WEB_UA})
+        d = json.load(urllib.request.urlopen(req, timeout=8))
+        for hit in d.get("query", {}).get("search", []):
+            title = hit.get("title", "")
+            if title:
+                snippet = re.sub(
+                    r"\s+", " ", html.unescape(re.sub(
+                        r"<[^>]+>", " ", hit.get("snippet", "")))).strip()
+                out.append((f"Wikipedia: {title}",
+                            "https://en.wikipedia.org/wiki/"
+                            + urllib.parse.quote(title.replace(" ", "_")),
+                            snippet))
+    except Exception:
+        pass
+    return out
+
+
+def _hunt_fetch_text(url, cap=2_000_000, timeout=8):
+    if not _public_url_ok(url):
+        return ""
+    try:
+        opener = urllib.request.build_opener(_SafeRedirect())
+        req = urllib.request.Request(url, headers={"user-agent": _WEB_UA})
+        with opener.open(req, timeout=timeout) as resp:
+            if not _public_url_ok(resp.geturl()):
+                return ""
+            return resp.read(cap).decode("utf-8", "ignore")
+    except Exception:
+        return ""
+
+
+def _hunt_sitemap(domain):
+    """Sitemap discovery: robots.txt Sitemap lines + /sitemap.xml,
+    following a sitemap index one level. Bounded and public-only."""
+    candidates = [f"https://{domain}/sitemap.xml"]
+    robots = _hunt_fetch_text(f"https://{domain}/robots.txt", 200_000, 5)
+    for m in re.finditer(r"(?im)^sitemap:\s*(\S+)", robots or ""):
+        if m.group(1) not in candidates:
+            candidates.insert(0, m.group(1))
+    urls, seen_maps = [], set()
+    queue = candidates[:4]
+    while queue and len(urls) < 3000:
+        sm = queue.pop(0)
+        if sm in seen_maps:
+            continue
+        seen_maps.add(sm)
+        xml = _hunt_fetch_text(sm)
+        if not xml:
+            continue
+        locs = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", xml)
+        if "<sitemapindex" in xml:
+            # Prefer child sitemaps that look content-bearing.
+            locs.sort(key=lambda u: 0 if re.search(
+                r"(?i)post|page|article|blog|content|learn|course", u)
+                else 1)
+            queue.extend(locs[:6])
+        else:
+            urls.extend(html.unescape(u) for u in locs)
+    return urls[:3000]
+
+
+def _hunt_page_links(url):
+    """Outbound links (anchor, url) from one public page, for crawl."""
+    if not _robots_ok(url):
+        return []
+    page = _hunt_fetch_text(url, 1_000_000)
+    if not page:
+        return []
+    out = []
+    for m in re.finditer(r'(?is)<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+                         page):
+        href = html.unescape(m.group(1)).strip()
+        if href.startswith(("#", "mailto:", "tel:", "javascript:")):
+            continue
+        anchor = re.sub(r"\s+", " ", html.unescape(
+            re.sub(r"<[^>]+>", " ", m.group(2)))).strip()[:120]
+        out.append((anchor, urllib.parse.urljoin(url, href)))
+        if len(out) >= 300:
+            break
+    return out
+
+
+def _power_hunt(topic, folder, count, bar):
+    """Multi-source hunt: search + Wikipedia + sitemaps + crawl."""
+    from . import linkhunt as lh
+    pt = _power_mod()
+    queries, source = _power_teacher_queries(topic, count)
+    ui_info(f"{len(queries)} search queries ready ({source}). Hunting "
+            "links from search, Wikipedia, sitemaps and crawl...")
+    terms = [ai_display_name(topic), topic.replace("-", " ")] + \
+        _power_pillars(topic)[:14]
+    pillars = _power_pillars(topic)
+
+    def more_queries(round_no):
+        return pt.fallback_queries(
+            f"{ai_display_name(topic)} ({topic.replace('-', ' ')})",
+            pillars, needed=160)[round_no * 40:round_no * 40 + 120]
+
+    hunt = lh.LinkHunt(
+        folder, topic, count, terms,
+        sources={"search": _hunt_search, "wiki": _hunt_wiki,
+                 "sitemap": _hunt_sitemap,
+                 "page_links": _hunt_page_links},
+        progress=lambda found, tot, domains, label: bar.update(
+            found, stage=f"Hunting links ({label}, {domains} domains)"),
+        more_queries=more_queries)
+    return hunt.hunt(queries)
+
+
 def _power_teacher_queries(topic, count):
     """Teacher AI writes diverse search queries (never URLs). Falls
     back to topic/schema queries when no key or rate-limited."""
     pt = _power_mod()
-    needed = max(10, min(400, -(-count // 6)))
+    needed = max(20, min(160, -(-count // 4)))
     label = ai_display_name(topic)
     topic_label = f"{label} ({topic.replace('-', ' ')})"
     pillars = _power_pillars(topic)
@@ -8624,26 +8770,114 @@ def _power_teacher_queries(topic, count):
             source = "teacher AI + topic/schema fallback"
     return queries, source
 
+
+def _ai_state(topic):
+    """Real state for next-steps/status: integration + hunt + job +
+    deploy + auto-run. Every screen reads the same truth."""
+    pt = _power_mod()
+    folder = HOME / "topics" / topic
+    state = pt.ai_integration_status(folder)
+    job = pt.job_status(folder) or {}
+    state["job_pending"] = job.get("pending", 0)
+    try:
+        from . import linkhunt as _lh
+        hs = _lh.hunt_status(folder) or {}
+        state["hunt_pending"] = hs.get("status") == "hunting"
+        state["hunt_found"] = hs.get("found", 0)
+        state["hunt_target"] = hs.get("target", 0)
+    except Exception:
+        pass
+    try:
+        from . import deploy_update as _du
+        dep = _du.status(topic, home=HOME)
+        state.update({k: dep.get(k) for k in
+                      ("has_deployment", "provider", "repo", "url")})
+        state["deploy_up_to_date"] = dep.get("up_to_date")
+    except Exception:
+        state["has_deployment"] = False
+    try:
+        from . import autorun as _ar
+        state["auto_run"] = bool(_ar.status(home=HOME).get("enabled"))
+    except Exception:
+        state["auto_run"] = False
+    state["audited"] = (Path("odin-audit") / "audit-report.json").is_file() \
+        or (folder / "judge-report.md").is_file()
+    return state
+
+
+def _print_next_steps(topic):
+    """After every major process: exact remaining steps, no dead ends."""
+    try:
+        from . import nextsteps as _ns
+        state = _ai_state(topic)
+        print()
+        print(_ns.render_checklist(topic, ai_display_name(topic), state))
+        print(_ns.update_path(topic, state))
+    except Exception:
+        pass
+
+
+def cmd_manual(args=None):
+    from . import nextsteps as _ns
+    print(_ns.MANUAL)
+    topic = resolve_ai_topic(getattr(args, "ai", "") or "") \
+        or load_config().get("topic")
+    if topic and (HOME / "topics" / topic).is_dir():
+        _print_next_steps(topic)
+
+
+def _power_integration_report(topic):
+    """Where scraped knowledge went + fine-tune next step."""
+    pt = _power_mod()
+    st = pt.ai_integration_status(HOME / "topics" / topic)
+    ui_info(f"{ai_display_name(topic)} now: {st['chunks']} RAG chunks, "
+            f"{st['train_rows']} training rows, schema "
+            f"{st['schema_nodes']} nodes/{st['schema_edges']} edges, "
+            f"{'fine-tuned' if st['finetuned'] else 'not fine-tuned'}")
+    if st["ready_to_finetune"]:
+        ui_ok(f"{st['pending_training_rows']} new training rows pending "
+              f"(threshold {st['finetune_threshold']}) - ready to "
+              "fine-tune. Start it from My AIs (option 4) or: "
+              "odin fine-tune. Cloud self-learn/auto-run also picks "
+              "this up; the adapter merges on this PC and only goes "
+              "live if the audit improves.")
+    elif st["pending_training_rows"]:
+        ui_note(f"{st['pending_training_rows']} new training row(s) "
+                f"pending since last fine-tune (auto fine-tune "
+                f"threshold {st['finetune_threshold']}). RAG answers "
+                "already use the new knowledge.")
+    return st
+
+
 def _power_scrape_report(topic, result, link_report=None):
     c = result.get("counts") or {}
     ui_heading(f"Power scrape - {ai_display_name(topic)}")
     if link_report:
-        ui_info(f"Link hunt: {link_report.get('queries_used', 0)} search "
-                f"queries, {link_report.get('raw_found', 0)} results, "
-                f"{link_report.get('unique', 0)} unique links, "
-                f"{link_report.get('links', 0)} kept from "
-                f"{link_report.get('domains', 0)} domains "
-                f"({link_report.get('domain_capped', 0)} over the "
-                f"per-domain cap, {link_report.get('irrelevant', 0)} "
-                f"irrelevant/junk dropped)")
+        ps = link_report.get("per_source") or {}
+        ui_info(f"Link hunt: {link_report.get('links', 0)} links from "
+                f"{link_report.get('domains', 0)} domains in "
+                f"{link_report.get('seconds', 0)}s - search "
+                f"{ps.get('search', 0)}, Wikipedia {ps.get('wiki', 0)}, "
+                f"sitemaps {ps.get('sitemap', 0)}, crawl "
+                f"{ps.get('crawl', 0)} "
+                f"({link_report.get('queries_used', 0)} queries, "
+                f"{link_report.get('domain_capped', 0)} over the "
+                f"{link_report.get('domain_cap', 0)}/domain cap, "
+                f"{link_report.get('irrelevant', 0)} junk dropped; "
+                f"{link_report.get('stopped_reason', '')})")
     ui_info(f"Links {c.get('links_found', result.get('links', 0))}: "
             f"{c.get('fetched', 0)} fetched, {c.get('skipped', 0)} "
             f"skipped (unchanged cache), {c.get('failed', 0)} "
             f"failed/blocked, {c.get('rejected', 0)} rejected "
             f"(junk/thin), {c.get('duplicate_content', 0)} duplicate "
             f"content")
-    ui_ok(f"Saved {c.get('chunks_added', 0)} new RAG chunk(s), "
-          f"{c.get('training_rows_added', 0)} training row(s) so far")
+    ui_ok(f"Saved into {ai_display_name(topic)}: "
+          f"{c.get('chunks_added', 0)} new RAG chunk(s) (answers use "
+          f"them immediately), {c.get('training_rows_added', 0)} "
+          f"training row(s) in train.jsonl, "
+          f"{c.get('schema_nodes_added', 0)} schema node(s) / "
+          f"{c.get('schema_edges_added', 0)} edge(s)")
+    _power_integration_report(topic)
     if result.get("pending"):
         ui_warn(f"Paused: {result['pending']} link(s) still pending. "
                 f"Resume any time: odin power scrape {topic} --resume "
@@ -8651,6 +8885,7 @@ def _power_scrape_report(topic, result, link_report=None):
     else:
         ui_ok("Scrape job complete. Check the data: "
               f"odin power check-data {topic}")
+    _print_next_steps(topic)
 
 def _power_run_job(topic, folder, urls=None, mode="paste", target=None,
                    train=False, args=None, link_report=None):
@@ -8758,6 +8993,7 @@ def cmd_power(args):
                 ui_note(f"No scrape job for {ai_display_name(topic)} yet. "
                         f"Start one: odin power scrape {topic} "
                         "--teacher --count 1000")
+                _power_integration_report(topic)
                 return
             c = st["counts"]
             ui_heading(f"Scrape job - {ai_display_name(topic)}")
@@ -8770,6 +9006,12 @@ def cmd_power(args):
                     f"rejected {c.get('rejected', 0)}, chunks added "
                     f"{c.get('chunks_added', 0)}, training rows added "
                     f"{c.get('training_rows_added', 0)}")
+            from . import linkhunt as _lh
+            hs = _lh.hunt_status(HOME / "topics" / topic)
+            if hs:
+                ui_info(f"Link hunt: {hs['found']} of {hs['target']} "
+                        f"links ({hs['status']})")
+            _power_integration_report(topic)
             if st["pending"]:
                 ui_note(f"Resume: odin power scrape {topic} --resume")
             if getattr(args, "json", False):
@@ -8806,16 +9048,16 @@ def cmd_power(args):
             if not _power_confirm("scrape", yes=getattr(args, "yes", False)):
                 ui_note("Cancelled. Nothing was scraped or saved."); return
             from .progress import ProgressBar
-            queries, source = _power_teacher_queries(topic, count)
-            ui_info(f"{len(queries)} search queries ready ({source}). "
-                    "Hunting real links...")
             bar = ProgressBar(count, stage="Hunting links")
-            terms = [ai_display_name(topic), topic.replace("-", " ")] + \
-                _power_pillars(topic)[:10]
-            urls, link_report = pt.collect_links(
-                queries, lambda q, lim: web_search(q, limit=lim),
-                count, topic_terms=terms,
-                progress=lambda done, tot: bar.update(done))
+            try:
+                link_report = _power_hunt(topic, folder, count, bar)
+            except KeyboardInterrupt:
+                bar.finish(stage="Link hunt paused")
+                ui_warn("Hunt paused and checkpointed. Run the same "
+                        "command again to continue hunting, then "
+                        "scraping starts automatically.")
+                return
+            urls = link_report["urls"]
             bar.finish(stage="Link hunt done")
             if not urls:
                 ui_warn("No usable links found (search may be "
@@ -8823,9 +9065,11 @@ def cmd_power(args):
                         "own URLs.")
                 return
             if len(urls) < count:
-                ui_warn(f"Found {len(urls)} of {count} links - search "
-                        "engines rate-limit big hunts. Scraping what "
-                        "was found; run again later for more.")
+                ui_warn(f"Found {len(urls)} of {count} links from "
+                        f"{link_report['domains']} domains "
+                        f"({link_report['stopped_reason']}). Scraping "
+                        "what was found; run again later and the hunt "
+                        "continues from its checkpoint.")
             _power_run_job(topic, folder, urls=urls, mode="teacher",
                            target=count,
                            train=getattr(args, "train", False),
@@ -9812,6 +10056,8 @@ def main():
     p.add_argument("--version", action="version", version=f"odin {VERSION}")
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("version", help="show Odin version")
+    _man = sub.add_parser("manual", help="simple step-by-step manual: make a good AI, finish it, update it")
+    _man.add_argument("ai", nargs="?", default="")
     sub.add_parser("run", help="setup wizard: detect system, choose model, download, set topic")
     st = sub.add_parser("setup", help="auto-install useful libraries: llama.cpp, PDF/Word, web scraping, voices, dictation, share tunnel")
     st.add_argument("--check", action="store_true", help="show which features are ready/missing")
@@ -10367,7 +10613,19 @@ def _auto_sync_one(topic):
             try:
                 pt = _power_mod()
                 st = pt.job_status(HOME / "topics" / topic)
-                if st and st["pending"]:
+                from . import linkhunt as _lh
+                hs = _lh.hunt_status(HOME / "topics" / topic)
+                if hs and hs["status"] == "hunting" and not (
+                        st and st["pending"]):
+                    print(f"Continuing link hunt for {topic}: "
+                          f"{hs['found']} of {hs['target']} links")
+                    cmd_power(argparse.Namespace(
+                        action="scrape", ai=topic, urls=[], yes=True,
+                        train=True, force=False, workers=6, timeout=10,
+                        cache_hours=24, json=False, teacher=True,
+                        count=int(hs["target"] or 1000), resume=False,
+                        max_batches=4))
+                elif st and st["pending"]:
                     print(f"Continuing scrape job for {topic}: "
                           f"{st['pending']} links pending")
                     cmd_power(argparse.Namespace(
@@ -10734,6 +10992,7 @@ def cmd_teacher_exam(args):
     (ui_ok if report["passed"] else ui_warn)(
         "Teacher exam PASSED - unseen variations answered well." if report["passed"]
         else "Teacher exam not passed yet - weak pillars taught; next auto pass retests.")
+    _print_next_steps(topic)
 
 
 def cmd_proof(args):
@@ -11008,10 +11267,12 @@ def cmd_audit(args):
         f"Audit: {s['passed']}/{s['total']} passed ({s['pass_rate']}%), "
         f"{s['critical_failures']} critical. Release gate: {'PASS' if gate else 'FAIL'}.")
     ui_ok(f"Report saved: {md_path} and {json_path}")
+    _print_next_steps(topic)
 
 def _dispatch(args):
     if args.cmd == "version": print(f"odin {VERSION}")
     elif args.cmd == "run": cmd_run(args)
+    elif args.cmd == "manual": cmd_manual(args)
     elif args.cmd == "setup": cmd_setup(args)
     elif args.cmd == "model-plan": cmd_model_plan(args)
     elif args.cmd == "system":
@@ -11129,9 +11390,10 @@ def chunk_plan(model_name=None):
         return {"chunks": 110, "examples": 90, "words": "260-380", "dataset": 280, "label": "big model"}
     return {"chunks": 140, "examples": 110, "words": "300-450", "dataset": 330, "label": "biggest model"}
 
-def _engine_ddg(query, limit, timeout):
+def _engine_ddg(query, limit, timeout, page=0):
     out = []
-    url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
+    url = ("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
+           + (f"&s={page * 30}" if page else ""))
     req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 Odin/1.0"})
     page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
     for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
@@ -11146,9 +11408,10 @@ def _engine_ddg(query, limit, timeout):
             break
     return out
 
-def _engine_brave(query, limit, timeout):
+def _engine_brave(query, limit, timeout, page=0):
     out = []
-    url = "https://search.brave.com/search?q=" + urllib.parse.quote(query)
+    url = ("https://search.brave.com/search?q=" + urllib.parse.quote(query)
+           + (f"&offset={page}" if page else ""))
     req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Odin/1.0"})
     page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
     seen = set()
@@ -11169,9 +11432,10 @@ def _engine_brave(query, limit, timeout):
             break
     return out
 
-def _engine_bing(query, limit, timeout):
+def _engine_bing(query, limit, timeout, page=0):
     out = []
-    url = "https://www.bing.com/search?q=" + urllib.parse.quote(query)
+    url = ("https://www.bing.com/search?q=" + urllib.parse.quote(query)
+           + (f"&first={page * 10 + 1}" if page else ""))
     req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Odin/1.0"})
     page = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
     for m in re.finditer(r'<li class="b_algo".*?<h2[^>]*><a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
@@ -12558,6 +12822,15 @@ def menu_test():
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
         print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
+        try:
+            _ist = _power_mod().ai_integration_status(HOME / "topics" / tp)
+            print(f"     {C['dim']}Knowledge: {_ist['chunks']} chunks | "
+                  f"{_ist['train_rows']} training rows | schema "
+                  f"{_ist['schema_nodes']} nodes | "
+                  f"{_ist['pending_training_rows']} rows pending "
+                  f"fine-tune{C['reset']}")
+        except Exception:
+            pass
     print(f"\n  {C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
     choice = ask_input("Select AI number [Enter = current]: ").strip()
     topic = topics[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(topics) else cfg.get("topic", topics[0])
@@ -12829,6 +13102,15 @@ def list_ais():
         status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
         print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}")
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
+        try:
+            _ist = _power_mod().ai_integration_status(HOME / "topics" / tp)
+            print(f"     {C['dim']}Knowledge: {_ist['chunks']} chunks | "
+                  f"{_ist['train_rows']} training rows | schema "
+                  f"{_ist['schema_nodes']} nodes | "
+                  f"{_ist['pending_training_rows']} rows pending "
+                  f"fine-tune{C['reset']}")
+        except Exception:
+            pass
     print()
     ui_option(1, "Fine-tune an AI that is not fine-tuned")
     ui_option(2, "Export an AI to a .odin file", "(share / backup)")
@@ -14279,7 +14561,12 @@ def how_ai_made():
         print(f"  │  \033[2m{note}\033[0m")
         print("  ▼")
     print("  \033[38;5;220m\033[1mYOUR AI\033[0m  all 8 layers, one tool")
-    ask_input("\nPress Enter to return: ")
+    print("\nSimple step-by-step manual (make, teach, fine-tune, "
+          "deploy, update):")
+    print("  \033[38;5;220m\033[1m1.\033[0m Show the manual")
+    print("  \033[38;5;220m\033[1m2.\033[0m Back to menu")
+    if ask_input("Select 1-2 [Enter = 2]: ").strip() == "1":
+        cmd_manual()
 
 # --- Fine-tune job tracking (Colab / Drive / Kaggle) ---
 def _job_file():
@@ -14715,7 +15002,8 @@ def export_ai(topic=None, out=None):
         "model": model_name, "model_file": model["file"] if model else "",
         "model_url": model["url"] if model else "",
         "finetuned": bool(proj.get("finetuned")) and any(k.startswith("ai/adapter/") for k in entries),
-        "chunks": proj.get("chunks"), "train_examples": proj.get("train_examples"),
+        "chunks": len((load_json(folder / "rag.json", {}) or {}).get("chunks") or []),
+        "train_examples": sum(1 for _l in (folder / "train.jsonl").read_text(encoding="utf-8", errors="ignore").splitlines() if _l.strip()) if (folder / "train.jsonl").is_file() else 0,
         "schema_version": 2,
         "universal_schema": proj.get("universal_schema", {}),
         "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -14762,6 +15050,7 @@ def export_ai(topic=None, out=None):
     print("  Inside: knowledge, training data, judge report" + (", adapter" if manifest["finetuned"] else ""))
     print("  Not inside: API keys, base model weights (import fetches the model if missing).")
     print(f"  Share it, back it up, or load it anywhere with: odin import {out_path.name}")
+    _print_next_steps(topic)
     return out_path
 
 def import_ai(path, force=False):
