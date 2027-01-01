@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "self-learn-1"  # visible stamp: proves which build served a page
+BUILD = "cloud-self-learn-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -9345,8 +9345,15 @@ def main():
         ip.add_argument("--off", action="store_true", help="schedule: turn auto-training off")
         ip.add_argument("--yes", action="store_true", help="auto-train run: merge data and start fine-tuning when ready")
     sl = sub.add_parser("self-learn", help="self-learning mode: AI studies new topics itself, memory now, auto fine-tune at threshold")
-    sl.add_argument("action", choices=["start", "status", "stop", "run-once", "schedule"], nargs="?", default="status")
+    sl.add_argument("action", choices=["start", "status", "stop", "run-once", "schedule", "cloud"], nargs="?", default="status")
+    sl.add_argument("--repo", default="", help="cloud setup: GitHub repo owner/name")
+    sl.add_argument("--public", action="store_true", help="cloud setup: public repo (default private)")
+    sl.add_argument("--out", default="", help="cloud setup: local cloud repo folder")
+    sl.add_argument("--from", dest="from_dir", default="", help="cloud restore-state: state folder")
+    sl.add_argument("--to", dest="to_dir", default="", help="cloud export-state: state folder")
+    sl.add_argument("--no-push", action="store_true", help="cloud setup: only write folder, do not create/push repo")
     sl.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name); omit for current AI")
+    sl.add_argument("rest", nargs="*", default=[], help="cloud: setup|status|sync|stop [AI]")
     sl.add_argument("--topic")
     sl.add_argument("--source", action="append", default=[], help="user-approved source URL to study (repeatable)")
     sl.add_argument("--learn-topic", action="append", default=[], help="user-approved topic to study (repeatable)")
@@ -9713,6 +9720,151 @@ def _print_self_learn_status(st):
     ui_note("Learned knowledge is in RAG memory immediately; model weights change "
             "only after an accepted fine-tune. Private chats are never mined.")
 
+def _local_merge_cloud_adapter(topic):
+    """PC-side merge: cloud fine-tuned the adapter, this PC merges it into
+    the matching base GGUF with local llama.cpp tooling. Returns merged
+    GGUF path or None (adapter stays pending, previous model keeps
+    serving = rollback-safe)."""
+    adapter = HOME / "topics" / topic / "adapter-cloud"
+    if not (adapter / "adapter_config.json").is_file():
+        return None
+    proj = load_json(HOME / "topics" / topic / "project.json", {})
+    base = (proj.get("adapter_base_model")
+            or (model_by_name(proj.get("model") or load_config().get("model", "")) or {}).get("train_base")
+            or "Qwen/Qwen3-4B-Instruct-2507")
+    convert = next((c for c in (HOME / "llama.cpp" / "convert_hf_to_gguf.py",
+                                HOME / "bin" / "convert_hf_to_gguf.py",
+                                Path.home() / "llama.cpp" / "convert_hf_to_gguf.py")
+                    if c.is_file()), None)
+    quantize = shutil.which("llama-quantize") or next(
+        (str(c) for c in (HOME / "bin" / "llama-quantize",
+                          HOME / "bin" / "llama-quantize.exe") if c.is_file()), None)
+    try:
+        import peft, transformers  # noqa: F401
+        have_libs = True
+    except Exception:
+        have_libs = False
+    if not (convert and quantize and have_libs):
+        ui_warn("Cloud adapter downloaded and pending LOCAL merge on this PC. "
+                "Local merge needs transformers+peft and llama.cpp "
+                "(convert_hf_to_gguf.py + llama-quantize). One-time setup: "
+                "py -m pip install transformers peft torch, then clone "
+                "llama.cpp into ~/.odin/llama.cpp and build llama-quantize. "
+                "Until then the previous model keeps serving (rollback-safe); "
+                "cloud memory/graph already synced.")
+        return None
+    ui_heading(f"Local merge on this PC: {ai_display_name(topic)}")
+    ui_info(f"Merging cloud adapter into {base} locally, quantizing Q4_K_M. "
+            "Cloud never merged a GGUF.")
+    work = HOME / "topics" / topic / "local-merge"
+    work.mkdir(parents=True, exist_ok=True)
+    script = work / "merge_local.py"
+    script.write_text(
+        "import torch\nfrom peft import PeftModel\n"
+        "from transformers import AutoModelForCausalLM, AutoTokenizer\n"
+        f"base={base!r}; adapter={str(adapter)!r}; out={str(work / 'merged')!r}\n"
+        "m=AutoModelForCausalLM.from_pretrained(base, torch_dtype=torch.float16)\n"
+        "m=PeftModel.from_pretrained(m, adapter).merge_and_unload()\n"
+        "m.save_pretrained(out); AutoTokenizer.from_pretrained(base).save_pretrained(out)\n"
+        "print('ODIN_LOCAL_MERGE_OK')\n", encoding="utf-8")
+    r = procutil.run([sys.executable, str(script)], timeout=7200)
+    if r.returncode != 0:
+        ui_warn("Local merge failed; adapter stays pending, previous model "
+                "keeps serving (rollback).")
+        return None
+    f16 = work / "model-f16.gguf"
+    r = procutil.run([sys.executable, str(convert), str(work / "merged"),
+                      "--outfile", str(f16), "--outtype", "f16"], timeout=7200)
+    if r.returncode != 0:
+        ui_warn("GGUF conversion failed locally; previous model keeps serving.")
+        return None
+    q4 = work / "odin-model-q4_k_m.gguf"
+    r = procutil.run([quantize, str(f16), str(q4), "Q4_K_M"], timeout=7200)
+    if r.returncode != 0 or not _gguf_ok(q4):
+        ui_warn("Local quantization failed; previous model keeps serving.")
+        return None
+    return q4
+
+
+def cmd_self_learn_cloud(args, topic, cloud_action=None):
+    """Cloud always-on self-learning. Cloud learns + fine-tunes adapter;
+    PC merges GGUF locally on sync/launch, audit accept/rollback."""
+    from . import cloudlearn as cl
+    from . import selflearn as sl
+    action = cloud_action or "status"
+    if action == "setup":
+        result = cl.setup(topic, home=HOME, folder=getattr(args, "out", "") or None,
+                          repo=getattr(args, "repo", ""),
+                          public=getattr(args, "public", False),
+                          push=not getattr(args, "no_push", False))
+        if getattr(args, "json", False):
+            print(json.dumps(result, ensure_ascii=False, indent=2, default=str)); return
+        ui_ok(f"Cloud self-learning set up for {ai_display_name(topic)}: {result['folder']}")
+        print(f"  Repo: {result['repo'] or 'not created yet'}   Pushed: {result['pushed']}")
+        print("  Cloud (every 6h): learns/collects data + fine-tunes adapter only.")
+        print("  PC (sync/launch): downloads adapter, merges GGUF locally, audits.")
+        for step in result["steps"]:
+            print(f"  Next: {step}")
+        ui_note("Periodic GitHub Actions schedule, not a literal 24/7 daemon; "
+                "free minutes are limited. Secrets only as repo secrets.")
+        return
+    if action == "stop":
+        result = cl.stop(topic, home=HOME)
+        print(json.dumps(result, indent=2) if getattr(args, "json", False)
+              else f"Cloud self-learning OFF for {ai_display_name(topic)}. {result['note']}")
+        return
+    if action == "restore-state":
+        print(json.dumps(cl.restore_state(topic, getattr(args, "from_dir", "") or "state",
+                                          home=HOME), indent=2, default=str)); return
+    if action == "export-state":
+        print(json.dumps(cl.export_state(topic, getattr(args, "to_dir", "") or "state",
+                                         home=HOME), indent=2, default=str)); return
+    if action == "kaggle-train":
+        print(json.dumps(cl.kaggle_train(topic, home=HOME), indent=2, default=str)); return
+    if action == "sync":
+        from . import audit as audit_mod
+        before = audit_mod.run_audit(
+            lambda t, q, history=None, web=False: ask(t, q, history=history, web=web),
+            topic=topic, split="public", web=False)
+        result = cl.sync(topic, home=HOME)
+        if getattr(args, "json", False):
+            print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+        else:
+            state = result.get("state") or {}
+            ui_ok(f"Cloud sync done for {ai_display_name(topic)}: "
+                  f"{state.get('chunks_added', 0)} memory chunks, "
+                  f"{len(state.get('learned_topics', []))} learned topics.")
+            print("  " + result["note"])
+        if result.get("adapter", {}).get("installed") or cl.load_config(topic, HOME).get("adapter_pending"):
+            merged = _local_merge_cloud_adapter(topic)
+            if merged:
+                prev_cfg = load_config()
+                installed = _install_merged_gguf(merged, topic)
+                after = audit_mod.run_audit(
+                    lambda t, q, history=None, web=False: ask(t, q, history=history, web=web),
+                    topic=topic, split="public", web=False)
+                decision = sl.record_finetune_decision(topic, home=HOME,
+                                                       before=before, after=after)
+                if decision["decision"] == "accept":
+                    cfg = cl.load_config(topic, HOME); cfg["adapter_pending"] = False
+                    cl.save_config(cfg, HOME)
+                    ui_ok("Local merge accepted: audit improved, merged model serving.")
+                else:
+                    save_config(prev_cfg)
+                    ui_warn("Local merge rolled back: audit did not improve, "
+                            "previous model keeps serving.")
+        return
+    st = cl.status(topic, home=HOME)
+    if getattr(args, "json", False):
+        print(json.dumps(st, ensure_ascii=False, indent=2, default=str)); return
+    ui_heading(f"Odin cloud self-learning - {ai_display_name(topic)} ({topic})")
+    print(f"  Enabled: {st['enabled']}   Repo: {st['repo'] or 'not set up'}")
+    print(f"  Folder: {st['folder'] or '-'}   Last sync: {st['last_sync_at'] or 'never'}")
+    print(f"  Adapter pending local merge: {st['adapter_pending']}")
+    ui_note(st["note"])
+
+
+
 def cmd_self_learn(args):
     """Self-learning mode (odin/selflearn.py): opt-in per AI. Discovers gaps
     from audit failures + weakest scorecard areas + syllabus + approved
@@ -9721,12 +9873,25 @@ def cmd_self_learn(args):
     through the existing Colab/Kaggle flow with audit accept/rollback."""
     from . import selflearn as sl
     cfg = load_config()
-    wanted = getattr(args, "ai", "") or getattr(args, "topic", None) or ""
-    topic = resolve_ai_topic(wanted) if wanted else cfg.get("topic", "general")
-    if wanted and not topic:
-        ui_warn(f"No AI named '{wanted}' on this PC yet. Build one with menu option 1.")
-        return
     action = getattr(args, "action", "status") or "status"
+    wanted = getattr(args, "ai", "") or getattr(args, "topic", None) or ""
+    if action == "cloud":
+        topic = cfg.get("topic", "general")
+    else:
+        topic = resolve_ai_topic(wanted) if wanted else cfg.get("topic", "general")
+        if wanted and not topic:
+            ui_warn(f"No AI named '{wanted}' on this PC yet. Build one with menu option 1.")
+            return
+    if action == "cloud":
+        # odin self-learn cloud setup|status|sync|stop [AI]
+        # Parser shape: action=cloud, ai=<setup|status|sync|stop>, rest=[AI]
+        rest = list(getattr(args, "rest", []) or [])
+        cloud_action = wanted or "status"
+        if rest:
+            resolved = resolve_ai_topic(rest[0])
+            topic = resolved or rest[0]
+        cmd_self_learn_cloud(args, topic, cloud_action)
+        return
     if action in ("start", "schedule"):
         st = sl.start(topic, home=HOME,
                       interval_hours=getattr(args, "interval_hours", None),
@@ -9824,8 +9989,9 @@ def menu_self_learn():
         ui_option(2, "Run one learning pass now", "(audit gaps -> study -> memory + examples)")
         ui_option(3, "Schedule", "(set hours between runs + fine-tune threshold)")
         ui_option(4, "Stop self-learning")
-        ui_option(5, "Back")
-        choice = ask_input("Select 1-5 [Enter = back]: ").strip()
+        ui_option(5, "Cloud always-on (setup/status/sync/stop)", "(cloud learns + fine-tunes, PC merges)")
+        ui_option(6, "Back")
+        choice = ask_input("Select 1-6 [Enter = back]: ").strip()
         if choice == "1":
             cmd_self_learn(argparse.Namespace(action="start", ai=topic, topic=None,
                                               source=[], learn_topic=[],
@@ -9850,6 +10016,21 @@ def menu_self_learn():
                                               source=[], learn_topic=[],
                                               interval_hours=None, threshold=None,
                                               yes=False, offline=False, json=False))
+        elif choice == "5":
+            print()
+            ui_option(1, "Cloud setup", "(private GitHub repo + 6h workflow)")
+            ui_option(2, "Cloud status")
+            ui_option(3, "Cloud sync now", "(pull learning + adapter, merge locally)")
+            ui_option(4, "Cloud stop")
+            ui_option(5, "Back")
+            sub = ask_input("Select 1-5 [Enter = back]: ").strip()
+            cloud_action = {"1": "setup", "2": "status", "3": "sync", "4": "stop"}.get(sub)
+            if cloud_action:
+                cmd_self_learn(argparse.Namespace(
+                    action="cloud", ai=cloud_action, topic=None, rest=[topic],
+                    source=[], learn_topic=[], interval_hours=None, threshold=None,
+                    yes=False, offline=False, json=False, repo="", public=False,
+                    out="", from_dir="", to_dir="", no_push=False))
         else:
             return
 
@@ -11609,6 +11790,10 @@ def show_help():
         c("odin self-learn status [AI]", "learned topics, graph, examples, last/next run"),
         c("odin self-learn schedule [AI]", "set run cadence + fine-tune threshold"),
         c("odin self-learn stop [AI]", "turn self-learning off (learned memory stays)"),
+        c("odin self-learn cloud setup [AI]", "cloud always-on: GitHub Actions learns + fine-tunes adapter every 6h"),
+        c("odin self-learn cloud sync [AI]", "pull cloud learning + adapter; PC merges GGUF locally, audit accept/rollback"),
+        c("odin self-learn cloud status [AI]", "cloud repo, last sync, adapter pending local merge?"),
+        c("odin self-learn cloud stop [AI]", "disable cloud schedule (learned memory stays)"),
         c("odin audit --judge --repeats 3", "teacher LLM judge + consistency repeats"),
         c("odin audit --compare odin-audit/audit-report.json", "regression diff vs previous audit"),
         c("odin history", "QnA log on this PC, by session/IP"),
@@ -13612,6 +13797,32 @@ def auto_fetch_on_launch(force_drive=False, announce=True):
     global _AUTO_FETCH_SHOWN
     lines = []
     try:
+        # Cloud self-learning auto-sync on launch (throttled to 6h): pull
+        # cloud-learned memory + adapter; PC merges GGUF locally. Offline
+        # or unconfigured never blocks the menu.
+        try:
+            from . import cloudlearn as _cl
+            _topic = load_config().get("topic", "")
+            if _topic:
+                _cfg = _cl.load_config(_topic, HOME)
+                _last = _cfg.get("last_sync_at") or ""
+                _due = True
+                if _last:
+                    try:
+                        from datetime import datetime as _dt, timezone as _tz
+                        _due = (_dt.now(_tz.utc) - _dt.fromisoformat(_last)).total_seconds() > 6 * 3600
+                    except Exception:
+                        _due = True
+                if _cfg.get("enabled") and _due:
+                    _res = _cl.sync(_topic, home=HOME)
+                    if (_res.get("state") or {}).get("chunks_added"):
+                        lines.append(f"  {C['green']}Cloud self-learning synced:{C['reset']} "
+                                     f"{_res['state']['chunks_added']} new memory chunks for '{_topic}'.")
+                    if _res.get("adapter", {}).get("installed"):
+                        lines.append("  Cloud adapter downloaded - run 'odin self-learn cloud sync' "
+                                     "to merge it locally on this PC (audit accept/rollback).")
+        except Exception:
+            pass
         if _purge_legacy_job(announce=False):
             lines.append(f"  {C['green']}Removed a stale fine-tune job from the old backend.{C['reset']}")
             lines.append("  Odin fine-tunes on Google Colab and Google Drive only now.")

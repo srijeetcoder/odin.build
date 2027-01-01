@@ -1,0 +1,102 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from odin import cloudlearn, selflearn
+
+
+class CloudLearnTests(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.folder = Path(tempfile.mkdtemp()) / "cloud-repo"
+
+    def test_workflow_yaml_cloud_trains_pc_merges(self):
+        y = cloudlearn.workflow_yaml("thor")
+        self.assertIn('cron: "0 */6 * * *"', y)
+        self.assertIn("workflow_dispatch", y)
+        self.assertIn("contents: write", y)
+        self.assertIn("upload-artifact", y)
+        self.assertIn("KAGGLE_API_TOKEN", y)
+        self.assertIn("never merges a GGUF", y)
+        self.assertIn("git pull --rebase", y)
+        self.assertNotIn("llama-quantize", y)
+
+    def test_setup_writes_private_repo_files_and_state(self):
+        selflearn.start("demo", home=self.home, approved_topics=["gravity"])
+        result = cloudlearn.setup("demo", home=self.home,
+                                  folder=self.folder, push=False)
+        self.assertFalse(result["pushed"])
+        self.assertTrue(result["steps"])
+        wf = self.folder / ".github/workflows/odin-self-learn.yml"
+        self.assertTrue(wf.is_file())
+        self.assertTrue((self.folder / "state/self-learn-state.json").is_file())
+        self.assertTrue((self.folder / "state/checkpoint.json").is_file())
+        cfg = cloudlearn.load_config("demo", self.home)
+        self.assertTrue(cfg["enabled"])
+        self.assertIn("PC merges", cfg["architecture"])
+
+    def test_secret_refused_in_state(self):
+        with self.assertRaises(ValueError):
+            cloudlearn.assert_no_secrets("token ghp_" + "a" * 30)
+
+    def test_simulated_cloud_run_and_sync_merge(self):
+        # Local AI learns one topic; cloud copy learns another; sync unions.
+        selflearn.start("demo", home=self.home, threshold=1,
+                        approved_topics=["photosynthesis"])
+        cloudlearn.setup("demo", home=self.home, folder=self.folder,
+                         push=False)
+        # Simulate cloud runner: fresh ODIN_HOME restored from repo state.
+        cloud_home = tempfile.mkdtemp()
+        restored = cloudlearn.restore_state(
+            "demo", self.folder / "state", home=cloud_home)
+        self.assertTrue(restored["merged"])
+        selflearn.start("demo", home=cloud_home, threshold=1,
+                        approved_topics=["gravity"])
+        summary = selflearn.run_once(
+            "demo", home=cloud_home,
+            search_fn=lambda q: [("Gravity", "https://en.wikipedia.org/wiki/Gravity", "")],
+            scrape_fn=lambda url: {"title": "Gravity", "url": url, "blocks": [
+                "Gravity is the attraction between masses that pulls objects "
+                "toward each other across space and time.",
+                "Gravity causes objects near Earth to fall toward the ground "
+                "with increasing speed every second."]},
+            sleep_fn=lambda s: None)
+        self.assertTrue(summary["ran"])
+        cloudlearn.export_state("demo", self.folder / "state", home=cloud_home)
+        # Fake cloud adapter artifact arrives in repo folder.
+        adapter = self.folder / "adapter"
+        adapter.mkdir()
+        (adapter / "adapter_config.json").write_text("{}")
+        (adapter / "adapter_model.safetensors").write_bytes(b"x" * 64)
+        result = cloudlearn.sync("demo", home=self.home,
+                                 folder=self.folder, pull=False)
+        self.assertTrue(result["adapter"]["installed"])
+        self.assertTrue(cloudlearn.load_config("demo", self.home)["adapter_pending"])
+        st = selflearn.status("demo", home=self.home)
+        self.assertIn("gravity", [t.lower() for t in st["learned_topics"]])
+        self.assertGreater(st["graph_nodes"], 0)
+
+    def test_merge_states_conflict_safe_union(self):
+        local = selflearn.load_state("demo", self.home)
+        cloud = json.loads(json.dumps(local))
+        cloud["learned_topics"].append(
+            {"topic": "Gravity", "at": "2027-01-01", "sources": [],
+             "chunks": 1, "examples": 1})
+        merged = cloudlearn.merge_states(local, cloud)
+        self.assertEqual(len(merged["learned_topics"]), 1)
+
+    def test_stop_disables(self):
+        cloudlearn.setup("demo", home=self.home, folder=self.folder,
+                         push=False)
+        result = cloudlearn.stop("demo", home=self.home)
+        self.assertFalse(result["enabled"])
+        self.assertFalse(cloudlearn.load_config("demo", self.home)["enabled"])
+
+    def test_kaggle_train_requires_secret(self):
+        result = cloudlearn.kaggle_train("demo", home=self.home)
+        self.assertFalse(result["ran"])
+
+
+if __name__ == "__main__":
+    unittest.main()
