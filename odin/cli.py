@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "neural-schema-2"  # visible stamp: proves which build served a page
+BUILD = "teacher-exam-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -233,6 +233,13 @@ def estimate_train_minutes(model, examples=200, epochs=1):
     mid = max(5, round(steps / 100 * rate))
     return max(3, round(mid * 0.65)), max(6, round(mid * 1.6))
 
+def _pillar_cap(model_name):
+    try:
+        from .teacherexam import cap_for_model
+        return cap_for_model(model_name)
+    except Exception:
+        return None
+
 def model_plan(model, ram_gb=None, examples=200, epochs=1):
     """Compatibility + training plan for one catalogue model."""
     ram = float(ram_gb or 0) or None
@@ -252,6 +259,7 @@ def model_plan(model, ram_gb=None, examples=200, epochs=1):
             "train_base": model.get("train_base", ""), "train_vram_gb": model.get("train_vram_gb"),
             "examples": int(examples or 200), "epochs": int(epochs or 1),
             "train_minutes_estimate": [lo, hi], "warnings": warnings,
+            "teacher_exam_pillar_cap": _pillar_cap(model["name"]),
             "adapter_rule": "LoRA adapter only merges into this exact train_base; it cannot attach to a different size/family."}
 
 def dataset_readiness(topic):
@@ -282,7 +290,7 @@ def cmd_model_plan(args):
     train base, GPU/VRAM, time estimate, data readiness, benchmark plan."""
     info = system_info(); ram = getattr(args, "ram", None) or info.get("ram_gb") or 4
     examples = getattr(args, "examples", 200) or 200; epochs = getattr(args, "epochs", 1) or 1
-    wanted = [m for m in MODELS if m["name"] in ("Qwen3 0.6B", "Qwen3 1.7B", "Qwen3 4B", "Qwen3 8B")]
+    wanted = list(MODELS)
     plans = [model_plan(m, ram, examples, epochs) for m in wanted]
     cfg = load_config(); topic = getattr(args, "topic", None) or cfg.get("topic", "general")
     ready = dataset_readiness(topic)
@@ -297,6 +305,7 @@ def cmd_model_plan(args):
         lo, hi = pl["train_minutes_estimate"]
         print(f"  {i}. {pl['model']}  download {pl['download']}  run RAM ~{pl['run_ram_gb']} GB  "
               f"{'fits' if pl['fits_pc'] else 'DOES NOT FIT'}")
+        print(f"     Teacher-exam pillar cap: {pl.get('teacher_exam_pillar_cap')} dense pillar questions (teacher compacts beyond this, coverage kept)")
         print(f"     Train base: {pl['train_base']}  | QLoRA VRAM ~{pl['train_vram_gb']} GB  | "
               f"{examples} examples x {epochs} epoch(s): ~{lo}-{hi} min on a free T4 (queue/download extra)")
         for w in pl["warnings"]: ui_warn(w)
@@ -366,14 +375,14 @@ def _download_once(url, part, expected, label):
                     elapsed = max(now - started, 0.001)
                     speed = (have - start_have) / elapsed
                     if total:
+                        from .progress import ProgressBar, fmt_time
                         pct = min(100, have * 100 // total)
-                        filled = pct * 30 // 100
-                        bar = "#" * filled + "-" * (30 - filled)
-                        bubble = ("·", "○", "◯", "◎", "✦", "*")[pct % 6]
-                        eta = f" ETA {int((total - have) / speed)}s" if speed > 0 and have < total else ""
-                        _progress_draw(f"  [{bar}] {pct}% {bubble} {_fmt_bytes(have)}/{_fmt_bytes(total)} {_fmt_bytes(speed)}/s{eta}")
+                        filled = pct * 32 // 100
+                        bar = "━" * filled + "─" * (32 - filled)
+                        eta = fmt_time((total - have) / speed) if speed > 0 and have < total else "0s"
+                        _progress_draw(f"  {GOLD}Downloading {label}\033[0m {bar} {pct}%  {_fmt_bytes(have)}/{_fmt_bytes(total)}  {fmt_time(elapsed)} elapsed  ETA {eta}")
                     else:
-                        _progress_draw(f"  {_fmt_bytes(have)} downloaded {_fmt_bytes(speed)}/s")
+                        _progress_draw(f"  {GOLD}Downloading {label}\033[0m {_fmt_bytes(have)}  {fmt_time(elapsed)} elapsed")
     _progress_done()
     return total or have
 
@@ -9402,6 +9411,12 @@ def main():
     schm.add_argument("action", choices=["status", "explain", "path", "graph", "upgrade"], nargs="?", default="status")
     schm.add_argument("words", nargs="*", default=[], help="concept, or A -> B for path; AI name optional last")
     schm.add_argument("--topic"); schm.add_argument("--out", default=""); schm.add_argument("--json", action="store_true")
+    te = sub.add_parser("teacher-exam", help="teacher exam loop: pillars, hardcore questions, conceptual teaching, unseen retest")
+    te.add_argument("action", choices=["run", "status"], nargs="?", default="status")
+    te.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name)")
+    te.add_argument("--topic"); te.add_argument("--rounds", type=int, default=3)
+    te.add_argument("--per-pillar", type=int, default=2)
+    te.add_argument("--json", action="store_true")
     hi = sub.add_parser("history", help="show QnA log saved on this PC, by session/IP"); hi.add_argument("--ip", default=""); hi.add_argument("--lines", type=int, default=60); hi.add_argument("--export", default="", help="save the QnA log as a Markdown file"); hi.add_argument("--search", default="", help="only show QnA sessions containing this text")
     sdk = sub.add_parser("sdk", help="ready SDK snippets: JavaScript, TypeScript, Python, Rust, PHP, Go, Java, C#, Ruby, Swift, Kotlin, cURL")
     sdk.add_argument("language", nargs="?", default="", help="javascript, typescript, python, rust, php, go, java, csharp, ruby, swift, kotlin, curl or all")
@@ -9442,6 +9457,9 @@ def main():
     sy.add_argument("--voice", default="", help="speak with this voice, e.g. Neerja, Aria, Guy")
     sy.add_argument("--gender", choices=["female", "male", "any"], default="", help="prefer a female/male voice")
     try:
+        if "--verbose" in sys.argv:
+            os.environ["ODIN_VERBOSE"] = "1"
+            sys.argv = [a for a in sys.argv if a != "--verbose"]
         if "--help" in sys.argv or "-h" in sys.argv:
             show_help(); return
         args = p.parse_args()
@@ -9839,6 +9857,12 @@ def _auto_sync_one(topic):
     with log_file.open("a", encoding="utf-8") as fh:
         with contextlib.redirect_stdout(fh):
             cmd_self_learn_cloud(args, topic, "sync")
+            try:
+                cmd_teacher_exam(argparse.Namespace(
+                    action="run", ai=topic, topic=None, rounds=2,
+                    per_pillar=1, json=False))
+            except Exception as exc:
+                print(f"Teacher exam skipped for {topic}: {exc}")
 
 
 def cmd_auto(args):
@@ -10140,6 +10164,63 @@ def cmd_schema(args):
         print(f"  Cluster {community['id']} ({community['size']}): {community['summary']}")
 
 
+def cmd_teacher_exam(args):
+    """Teacher Exam Loop (odin/teacherexam.py): teacher extracts the
+    topic pillars, asks hardcore varied questions, grades accuracy /
+    structure / hallucination, teaches weak pillars conceptually,
+    writes variation SFT + DPO + schema edges, retests unseen."""
+    from . import teacherexam as tex
+    cfg = load_config()
+    wanted = getattr(args, "ai", "") or getattr(args, "topic", None) or cfg.get("topic", "general")
+    topic = resolve_ai_topic(wanted) or wanted
+    action = getattr(args, "action", "status") or "status"
+    if action == "status":
+        st = tex.status(topic, HOME)
+        if getattr(args, "json", False):
+            print(json.dumps(st, indent=2)); return
+        if not st["ran"]:
+            ui_note(f"No teacher exam yet for {ai_display_name(topic)}. Run: odin teacher-exam run {ai_display_name(topic)}")
+            return
+        ui_heading(f"Teacher exam - {ai_display_name(topic)}")
+        print(f"  Last run {st['at']}  Pillars {st['pillars']}  Passed {st['passed']}")
+        print(f"  Held-out score {st['score_before']} -> {st['score_after']}  "
+              f"Hallucination {st['hallucination_before']} -> {st['hallucination_after']}")
+        print(f"  Weak: {', '.join(st['weak']) or 'none'}")
+        print(f"  Strong: {', '.join(st['strong']) or 'none'}")
+        return
+    proj = load_json(HOME / "topics" / topic / "project.json", {})
+    rag = load_json(HOME / "topics" / topic / "rag.json", {})
+    chunks = [c.get("text", "") if isinstance(c, dict) else str(c)
+              for c in (rag.get("chunks") or [])] if isinstance(rag, dict) else []
+    report = tex.run_exam(
+        topic,
+        ask_fn=lambda q: ask(topic, q, web=False),
+        teacher_fn=lambda prompt: teacher(prompt) or None,
+        graph=_load_schema_graph(topic),
+        chapters=proj.get("chapters") or [],
+        rag_chunks=chunks, home=HOME,
+        rounds=max(1, getattr(args, "rounds", 3) or 3),
+        per_pillar=max(1, getattr(args, "per_pillar", 2) or 2),
+        progress=lambda msg: print(f"  {msg}"),
+        model=proj.get("model", ""))
+    if getattr(args, "json", False):
+        print(json.dumps({k: v for k, v in report.items()
+                          if not k.startswith("_")}, indent=2, default=str))
+        return
+    ui_heading(f"Teacher exam - {ai_display_name(topic)}")
+    print(f"  Pillars {report['pillars_done']}/{report['pillars_total']} done "
+          f"({report['pillar_source']}, model cap {report['pillar_cap']}, "
+          f"{report['concepts_covered']} concepts covered)  Rounds {report['rounds']}")
+    for st in report["per_pillar"]:
+        print(f"  {st['status']:<7} {st['pillar']} (avg {st['avg_score']})")
+    print(f"  Held-out score {report['score_before']} -> {report['score_after']}")
+    print(f"  Hallucination {report['hallucination_before']} -> {report['hallucination_after']}")
+    print(f"  Lessons {len(report['lessons'])}  New SFT {report['sft_examples']}  DPO {report['dpo_pairs']}")
+    (ui_ok if report["passed"] else ui_warn)(
+        "Teacher exam PASSED - unseen variations answered well." if report["passed"]
+        else "Teacher exam not passed yet - weak pillars taught; next auto pass retests.")
+
+
 def cmd_self_learn(args):
     """Self-learning mode (odin/selflearn.py): opt-in per AI. Discovers gaps
     from audit failures + weakest scorecard areas + syllabus + approved
@@ -10265,8 +10346,9 @@ def menu_self_learn():
         ui_option(3, "Schedule", "(set hours between runs + fine-tune threshold)")
         ui_option(4, "Stop self-learning")
         ui_option(5, "Cloud always-on (setup/status/sync/stop)", "(cloud learns + fine-tunes, PC merges)")
-        ui_option(6, "Back")
-        choice = ask_input("Select 1-6 [Enter = back]: ").strip()
+        ui_option(6, "Teacher exam", "(pillars -> hardcore questions -> teach -> unseen retest)")
+        ui_option(7, "Back")
+        choice = ask_input("Select 1-7 [Enter = back]: ").strip()
         if choice == "1":
             cmd_self_learn(argparse.Namespace(action="start", ai=topic, topic=None,
                                               source=[], learn_topic=[],
@@ -10306,6 +10388,10 @@ def menu_self_learn():
                     source=[], learn_topic=[], interval_hours=None, threshold=None,
                     yes=False, offline=False, json=False, repo="", public=False,
                     out="", from_dir="", to_dir="", no_push=False, deploy=False))
+        elif choice == "6":
+            cmd_teacher_exam(argparse.Namespace(action="run", ai=topic,
+                                                topic=None, rounds=3,
+                                                per_pillar=2, json=False))
         else:
             return
 
@@ -10432,6 +10518,7 @@ def _dispatch(args):
     elif args.cmd == "auto": cmd_auto(args)
     elif args.cmd == "self-learn": cmd_self_learn(args)
     elif args.cmd == "schema": cmd_schema(args)
+    elif args.cmd == "teacher-exam": cmd_teacher_exam(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -10451,13 +10538,15 @@ def spinner(msg, fn):
     stop = threading.Event()
     def spin():
         # bubble-pop: a bubble grows beside the text, pops into sparkles, repeat
-        frames = ["·        ", "○        ", "◯        ", "◎        ",
-                  "✦        ", "* ✦ *    ", "         ",
-                  "·  ·     ", "○  ○     ", "◯  ◯     ", "✦  ✦     ",
-                  "*  *  *  ", "         "]
-        for ch in itertools.cycle(frames):
-            if stop.is_set(): break
-            sys.stdout.write(f"\r\033[38;5;220m✦\033[0m {msg}  \033[38;5;220m{ch}\033[0m"); sys.stdout.flush(); time.sleep(0.14)
+        from .progress import fmt_time as _ft
+        _t0 = time.time()
+        _tick = 0
+        while not stop.is_set():
+            _tick += 1
+            _filled = _tick % 33
+            _bar = "━" * _filled + "─" * (32 - _filled)
+            sys.stdout.write(f"\r\033[K  \033[38;5;220m{msg}\033[0m {_bar}  {_ft(time.time() - _t0)} elapsed")
+            sys.stdout.flush(); time.sleep(0.14)
     t = threading.Thread(target=spin, daemon=True); t.start()
     try: return fn()
     finally:
@@ -12058,6 +12147,8 @@ def show_help():
         c("odin merge", "merge adapter into base + Q4_K_M GGUF, download and select it (automatic)"),
         c("odin finetune-status --wait", "wait here until fine-tuning finishes"),
         c("odin kaggle", "guided Kaggle sign-in, phone verify + API token"),
+        c("odin teacher-exam run THOR", "teacher pillars, hardcore questions, teach, unseen retest"),
+        c("odin teacher-exam status THOR", "weak/strong pillars, hallucination before/after"),
         "",
         h("Your AIs: name, overview, export"),
         c('odin rename "PaperGuru"', "name / rename your AI"),
