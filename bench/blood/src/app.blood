@@ -1,0 +1,109 @@
+namespace app
+
+// Odin crucial-runtime workloads in Blood (experiment, pre-alpha).
+// Same input file and same outputs as bench/workloads.py (Python).
+// Usage: blood run --release -- <input.txt> [workload|all]
+
+@overflow(wrap)
+fn fnv1a(s: str) -> u64 {
+    let h: u64 = 14695981039346656037
+    for i in 0..s.len() {
+        h = h ^ s.byte(i).to_u64()
+        h = h * 1099511628211
+    }
+    h
+}
+
+fn chunk(lines: Vec<str>) -> str {
+    let total_words: u64 = 0
+    let checksum: u64 = 0
+    for line in lines {
+        let words = line.split(" ")
+        total_words = total_words + words.len()
+        for w in words {
+            checksum = checksum + w.len()
+        }
+    }
+    let chunks = (total_words + 179) / 180
+    "chunk chunks=${chunks} words=${total_words} checksum=${checksum}"
+}
+
+fn dedupe(lines: Vec<str>) -> str {
+    let seen = std.Set.new<u64>()
+    for line in lines {
+        seen.insert(fnv1a(line))
+    }
+    "dedupe unique=${seen.len()} total=${lines.len()}"
+}
+
+fn check(lines: Vec<str>) -> str {
+    let seen = std.Set.new<u64>()
+    let empty: u64 = 0
+    let secret: u64 = 0
+    let dup: u64 = 0
+    for line in lines {
+        if line.trim().is_empty() { empty = empty + 1 }
+        if line.contains("sk-") || line.contains("gsk_") {
+            secret = secret + 1
+        }
+        let h = fnv1a(line)
+        if seen.contains(h) { dup = dup + 1 }
+        seen.insert(h)
+    }
+    "check empty=${empty} secret=${secret} duplicate=${dup}"
+}
+
+fn count_of(line: str, term: str) -> u64 {
+    let parts = line.split(term)
+    if parts.len() == 0 { 0 } else { parts.len() - 1 }
+}
+
+fn rag(lines: Vec<str>) -> str {
+    let hits: u64 = 0
+    let score_sum: u64 = 0
+    let best: u64 = 0
+    for line in lines {
+        let score = count_of(line, "gravity") + count_of(line, "energy")
+            + count_of(line, "cell")
+        if score > 0 {
+            hits = hits + 1
+            score_sum = score_sum + score
+            if score > best { best = score }
+        }
+    }
+    "rag hits=${hits} score_sum=${score_sum} best=${best}"
+}
+
+fn parallel(lines: Vec<str>) -> str needs { std.tasks.Tasks } {
+    let hashes = std.tasks.par_map(lines, fnv1a)
+    let sum: u64 = 0
+    for h in hashes {
+        sum = sum + h % 1000000007
+    }
+    let checksum = sum % 1000000007
+    "parallel hashed=${hashes.len()} checksum=${checksum}"
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let a = std.os.args()
+        let s = std.sys.Fs.read_text(a[0])?
+        let lines = s.lines()
+        let which = if a.len() > 1 { a[1] } else { "all" }
+        if which == "all" || which == "chunk" {
+            std.sys.Stdio.write_out("${chunk(lines)}\n")?
+        }
+        if which == "all" || which == "dedupe" {
+            std.sys.Stdio.write_out("${dedupe(lines)}\n")?
+        }
+        if which == "all" || which == "check" {
+            std.sys.Stdio.write_out("${check(lines)}\n")?
+        }
+        if which == "all" || which == "rag" {
+            std.sys.Stdio.write_out("${rag(lines)}\n")?
+        }
+        if which == "all" || which == "parallel" {
+            std.sys.Stdio.write_out("${parallel(lines)}\n")?
+        }
+    }
+}

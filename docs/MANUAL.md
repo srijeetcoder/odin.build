@@ -41,6 +41,7 @@ Save and open the PDF any time with: odin manual --pdf
 11. Power tools (optional: parallel scrape, data checks, agent guide, Blood) - select when: teaching lots of web knowledge or checking data.
 12. Exit - select when: you are done. Typing exit in any panel also returns to the main menu.
 13. Teacher Connector (add strong teacher APIs, grouped, no fallback) - select when: Odin asks for a teacher, quota ended, or you want more teachers. A small black-and-white desktop popup window opens (900x640, like software, not a browser tab; --web forces the web UI): sign in with Google on the provider's own site, create a key in its API section, paste it in the window. Teachers are grouped: Strong (Gemini, Grok, OpenRouter, NVIDIA) for exam/grading/schema/coding; Bulk (Groq, Cloudflare, Cerebras, Cohere) for training data; Search (Tavily, Exa, Brave) for research. No weak fallback: quota end = pause + ask.
+14. Odin Lab (experiment: hardware fit, data review, adapter versions, Ollama, flywheel) - select when: you want to check which model fits this PC, approve/reject training rows, save or roll back adapter versions, export your AI to Ollama, or teach from weak real answers.
 
 ## Step 1 - First time / no AI yet
 
