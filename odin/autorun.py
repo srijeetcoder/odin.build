@@ -102,8 +102,12 @@ def read_logs(home=None, lines=40):
     if not path.is_file():
         return []
     try:
+        try:
+            count = int(lines)
+        except (TypeError, ValueError):
+            count = 40
         return path.read_text(encoding="utf-8", errors="ignore") \
-                   .splitlines()[-max(1, int(lines)):]
+                   .splitlines()[-max(1, count):]
     except Exception:
         return []
 

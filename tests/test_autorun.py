@@ -214,3 +214,15 @@ class AutoRunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadLogsEdgeCasesTest(unittest.TestCase):
+    def test_junk_line_count_falls_back_instead_of_empty(self):
+        import tempfile
+        from pathlib import Path
+        from odin.autorun import log, read_logs
+        with tempfile.TemporaryDirectory() as home:
+            log(Path(home), "first")
+            log(Path(home), "second")
+            self.assertEqual(len(read_logs(Path(home), lines="junk")), 2)
+            self.assertEqual(len(read_logs(Path(home), lines=1)), 1)
