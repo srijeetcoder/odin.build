@@ -266,3 +266,13 @@ class ArithmeticTest(unittest.TestCase):
     def test_power_and_factorial(self):
         self.assertIn("2^10 = 1024", basics.plan("What is 2^10?"))
         self.assertIn("6! = 720", basics.plan("Factorial of 6"))
+
+
+class CircleGeometryTest(unittest.TestCase):
+    def test_circle_area_and_circumference(self):
+        self.assertIn("153.938", basics.plan(
+            "Area of a circle radius 7"))
+        self.assertIn("43.9823", basics.plan(
+            "Circumference of a circle with radius 7"))
+        self.assertIn("78.5398", basics.plan(
+            "Area of a circle with diameter 10"))

@@ -735,6 +735,19 @@ def _geometry_answer(question):
             return f"Perimeter of a square = 4 x side = 4 x {_fmt_num(side)} = {_fmt_num(4*side)} units."
         if "area" in q:
             return f"Area of a square = side x side = {_fmt_num(side)} x {_fmt_num(side)} = {_fmt_num(side*side)} square units."
+    if "circle" in q and nums:
+        radius = nums[-1]
+        if "diameter" in q:
+            radius = radius / 2
+        if "circumference" in q or "perimeter" in q:
+            return (f"Circumference of a circle = 2 x pi x r = "
+                    f"2 x 3.14159 x {_fmt_num(radius)} = "
+                    f"{_fmt_num(round(2 * math.pi * radius, 4))} units.")
+        if "area" in q:
+            return (f"Area of a circle = pi x r^2 = 3.14159 x "
+                    f"{_fmt_num(radius)}^2 = "
+                    f"{_fmt_num(round(math.pi * radius * radius, 4))} "
+                    f"square units.")
     if "triangle" in q and "area" in q and len(nums) >= 2:
         b, h = nums[-2], nums[-1]
         return f"Area of a triangle = (1/2) x base x height = 0.5 x {_fmt_num(b)} x {_fmt_num(h)} = {_fmt_num(0.5*b*h)} square units."
