@@ -18,6 +18,12 @@ classifiers = [
     "License :: Other/Proprietary License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Natural Language :: English",
+    "Typing :: Typed",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = []
@@ -37,6 +43,8 @@ odin-force = "odin.cli:force_main"
 Homepage = "https://github.com/srijeetcoder/odin.build"
 Repository = "https://github.com/srijeetcoder/odin.build"
 Issues = "https://github.com/srijeetcoder/odin.build/issues"
+Changelog = "https://github.com/srijeetcoder/odin.build/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/srijeetcoder/odin.build/blob/main/docs/MANUAL.md"
 
 [tool.setuptools]
 packages = ["odin"]
