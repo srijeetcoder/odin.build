@@ -40,7 +40,7 @@
     "url": "git+https://github.com/srijeetcoder/odin.build.git"
   },
   "scripts": {
-    "test": "node --check bin/odin.js && node --check bin/odin-force.js && node --check index.js && node bin/odin.js --version"
+    "test": "node --check bin/odin.js && node --check bin/odin-force.js && node --check index.js && node tests-js/client.test.js && node bin/odin.js --version"
   },
   "types": "index.d.ts",
   "version": "0.3.0"

@@ -24,7 +24,16 @@ class OdinClient {
       baseUrl || process.env.ODIN_BASE_URL || "http://127.0.0.1:8765"
     ).replace(/\/+$/, "");
     this.apiKey = options.apiKey || process.env.ODIN_API_KEY || "";
-    this.timeoutMs = options.timeoutMs || 120000;
+    const timeout = Number(options.timeoutMs);
+    this.timeoutMs = Number.isFinite(timeout) && timeout > 0
+      ? timeout : 120000;
+    let parsed;
+    try { parsed = new URL(this.baseUrl); } catch (_) {
+      throw new Error(`Invalid Odin base URL: ${this.baseUrl}`);
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error(`Odin base URL must be http(s): ${this.baseUrl}`);
+    }
   }
 
   async _call(method, pathName, payload) {
@@ -57,6 +66,9 @@ class OdinClient {
    *  options.history: [{question, answer}, ...] earlier turns, so short
    *  follow-ups ("what is the conductance") keep the previous entity. */
   async ask(question, options = {}) {
+    if (!String(question || "").trim()) {
+      throw new Error("ask() needs a non-empty question");
+    }
     const payload = { question: String(question) };
     if (Array.isArray(options.history) && options.history.length) {
       payload.history = options.history.slice(-8);
@@ -70,8 +82,16 @@ class OdinClient {
 
   /** OpenAI-style chat. messages: [{role, content}, ...]. Returns reply text. */
   async chat(messages, model = "odin") {
+    if (!Array.isArray(messages) || !messages.length) {
+      throw new Error("chat() needs at least one message");
+    }
     const data = await this._call("POST", "/v1/chat/completions", { model, messages });
-    return data.choices[0].message.content;
+    const content = data && data.choices && data.choices[0]
+      && data.choices[0].message && data.choices[0].message.content;
+    if (typeof content !== "string") {
+      throw new Error("Odin API returned no chat reply");
+    }
+    return content;
   }
 
   async health() { return this._call("GET", "/health"); }
