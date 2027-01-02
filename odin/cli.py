@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "simple-tools-1"  # visible stamp: proves which build served a page
+BUILD = "site-connect-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -10504,6 +10504,10 @@ def main():
     sdk.add_argument("--write", action="store_true", help="write snippet files (default folder: odin-sdk)")
     sdk.add_argument("--out", default="", help="folder for --write")
     sdk.add_argument("--base-url", default="", help="API base URL baked into snippets (default http://127.0.0.1:8765)")
+    cn = sub.add_parser("connect", help="connect this PC to the Odin website dashboard (code from My PCs page)")
+    cn.add_argument("--status", action="store_true", help="say if this PC is connected")
+    cn.add_argument("--ask-always", action="store_true", help="ask before every website job again (turn off always-allow)")
+    sub.add_parser("disconnect", help="disconnect this PC from the website dashboard")
     tc_ = sub.add_parser("teacher", help="Teacher Connector: popup window to add grouped strong teacher APIs (Google sign-in on provider site, paste key); no weak fallback")
     tc_.add_argument("action", choices=["setup", "window", "status"], nargs="?", default="setup")
     tc_.add_argument("--web", action="store_true", help="open the local web UI in a browser app-mode window instead of the small desktop popup")
@@ -10996,6 +11000,272 @@ def _auto_sync_one(topic):
             except Exception as exc:
                 print(f"Scrape resume skipped for {topic}: {exc}")
 
+
+# --- Website connect (dashboard): pairing, heartbeat, jobs -----------
+# Spec: ODIN_CLI_CONNECT_SPEC.md. The website sees only names, stages
+# and counts. Keys, chats, notes and paths never leave this PC, and
+# Odin works fully when the website is down or not connected.
+def _site_mod():
+    try:
+        from . import siteconnect
+    except ImportError:
+        import siteconnect
+    return siteconnect
+
+_SITE_LOOP = None
+
+def _site_client():
+    sc = _site_mod()
+    client = sc.SiteClient(HOME, version=VERSION)
+    client.on_disconnected = lambda: ui_warn(
+        "This PC was disconnected on the website. Odin stopped "
+        "sending status. Your work here goes on as before.")
+    return client
+
+def _site_teacher_ready():
+    for name in ("teacher_key", "groq_key", "openrouter_key"):
+        f = key_path(name)
+        if f.exists() and f.read_text(encoding="utf-8",
+                                      errors="ignore").strip():
+            return True
+    try:
+        tc = _connector_mod()
+        return any(row.get("added") for row in tc.status(HOME, key_path))
+    except Exception:
+        return False
+
+def _site_make_ai(params, report, control):
+    """Website make_ai job = menu 1 without questions. Stages are
+    real: 1 checks, 2-4 study/material/quality in auto_build,
+    7 held-out test. fine_tuned stays False: making is not training."""
+    sc = _site_mod()
+    report(1)
+    if not _site_teacher_ready():
+        raise sc.SitePause("teacher_missing")
+    name = params["name"].strip()
+    topic_text = params["topic"].strip()
+    purpose = (params.get("purpose") or "").strip()
+    topic = _slug_topic(topic_text)
+    info = system_info()
+    model = recommend(info)
+    try:
+        model, path = download_or_fallback(model)
+    except ModelDownloadError as exc:
+        err = RuntimeError("download failed")
+        err.site_reason = "download_failed"
+        raise err from exc
+    control.check()
+    report(2)
+    try:
+        auto_build(topic, ai_name=name, model_name=model["name"],
+                   interactive=False)
+    except Exception as exc:
+        if "paused-teacher" in str(exc) or \
+                exc.__class__.__name__ == "TeacherPaused":
+            raise sc.SitePause("teacher_quota_ended") from exc
+        raise
+    control.check()
+    report(4)
+    proj_file = HOME / "topics" / topic / "project.json"
+    proj = load_json(proj_file, {})
+    proj.update({"model": model["name"], "name": name,
+                 "topic_text": topic_text, "purpose": purpose,
+                 "finetuned": proj.get("finetuned", False)})
+    proj_file.parent.mkdir(parents=True, exist_ok=True)
+    proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    try:
+        _ai_capabilities(topic)
+    except Exception:
+        pass
+    report(7)
+    score = evaluate_ai(topic, phase="website job, after creation")
+    if score and score[1] and score[0] == 0:
+        err = RuntimeError("test not passed")
+        err.site_reason = "test_not_passed"
+        raise err
+    return {"ai_ref": sc.ai_ref_for(HOME, topic),
+            "model_name": model["name"], "fine_tuned": False}
+
+def _site_train_ai(params, report, control):
+    """Website train_ai job = train more (menu 4), automatic Colab.
+    fine_tuned True only when the adapter merged on this PC and the
+    local model answered the stage 7 test."""
+    sc = _site_mod()
+    report(1)
+    topic = sc.topic_for_ai_ref(HOME, params["ai_ref"])
+    if not topic:
+        err = RuntimeError("ai not found")
+        err.site_reason = "internal_error"
+        raise err
+    if not _site_teacher_ready():
+        raise sc.SitePause("teacher_missing")
+    cfg = load_config(); cfg["topic"] = topic; save_config(cfg)
+    report(2)
+    try:
+        colab_finetune(topic, 1000, 2, mode="auto")
+    except Exception as exc:
+        if "paused-teacher" in str(exc) or \
+                exc.__class__.__name__ == "TeacherPaused":
+            raise sc.SitePause("teacher_quota_ended") from exc
+        err = RuntimeError("training failed")
+        err.site_reason = "training_failed"
+        raise err from exc
+    control.check()
+    report(6)
+    check_finetune(wait=False, quiet=True)
+    proj = load_json(HOME / "topics" / topic / "project.json", {})
+    merged = bool(proj.get("adapter_merged")
+                  and _gguf_ok(proj.get("merged_model_path", "")))
+    report(7)
+    score = evaluate_ai(topic, phase="website job, after training")
+    answered = bool(score and score[1] and score[0] > 0)
+    if not answered:
+        err = RuntimeError("test not passed")
+        err.site_reason = "test_not_passed"
+        raise err
+    if merged:
+        proj["last_trained_at"] = time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        (HOME / "topics" / topic / "project.json").write_text(
+            json.dumps(proj, indent=2), encoding="utf-8")
+    return {"ai_ref": params["ai_ref"],
+            "model_name": str(proj.get("model") or ""),
+            "fine_tuned": bool(merged and answered)}
+
+def _site_sync_status(params, report, control):
+    sc = _site_mod()
+    report(7)
+    client = _site_client()
+    client.send_sync(sc.build_sync(HOME))
+    return {"ai_ref": None, "model_name": "", "fine_tuned": False}
+
+def _site_runner(interactive=True):
+    sc = _site_mod()
+    return sc.JobRunner(
+        _site_client(),
+        {"make_ai": _site_make_ai, "train_ai": _site_train_ai,
+         "sync_status": _site_sync_status},
+        ask_user=lambda q: ask_input(q), interactive=interactive)
+
+def _site_start_loop():
+    """Heartbeat while Odin is open. Silent when not connected."""
+    global _SITE_LOOP
+    try:
+        client = _site_client()
+        if not client.connected():
+            return
+        if _SITE_LOOP is None:
+            _SITE_LOOP = _site_mod().HeartbeatLoop(
+                _site_runner(interactive=sys.stdin.isatty()))
+        _SITE_LOOP.start()
+    except Exception:
+        pass  # website trouble must never break Odin
+
+def cmd_connect(args):
+    sc = _site_mod()
+    client = _site_client()
+    if getattr(args, "status", False):
+        ui_heading("Website connection")
+        print("  " + client.status_text())
+        if client.connected():
+            print("  Stop sharing: odin disconnect")
+            print("  Website jobs always allowed: "
+                  + ("yes (turn off: odin connect --ask-always)"
+                     if client.state().get("website_jobs_always")
+                     else "no, Odin asks first"))
+        return
+    if getattr(args, "ask_always", False):
+        _site_runner().set_always(False)
+        ui_ok("Odin will ask before every website job again.")
+        return
+    if client.connected():
+        ui_ok(client.status_text())
+        ui_note("Already connected. To connect again, first run: "
+                "odin disconnect")
+        return
+    try:
+        url = client.site_url()
+    except ValueError as exc:
+        ui_warn(str(exc))
+        ui_note("Example: set ODIN_SITE_URL to the Odin website "
+                "address, then run odin connect again.")
+        return
+    ui_heading("Connect this PC to the Odin website")
+    print("  1. Open My PCs on the website and get a code.")
+    print("  2. Type the code here. It works once, for 10 minutes.")
+    code = ask_input("Code from the website: ").strip()
+    if not code:
+        ui_warn("No code typed, nothing connected.")
+        return
+    default_name = "My PC"
+    name = ask_input(
+        f"Name for this PC on the website [Enter = {default_name}]: "
+    ).strip() or default_name
+    # Ask before sending the PC name; the computer user name is
+    # never sent by itself.
+    confirm = ask_input(
+        f"Send this name to the website: '{name}'? (yes/no) "
+    ).strip().lower()
+    if confirm not in ("yes", "y"):
+        ui_warn("Nothing sent. Run odin connect again when ready.")
+        return
+    try:
+        client.pair(code, name)
+    except sc.SiteError as exc:
+        if exc.code == "code_not_valid" or exc.status == 400:
+            ui_warn("This code is wrong or has ended. Get a new one "
+                    "on the My PCs page.")
+        elif exc.code == "offline" or exc.status >= 500:
+            ui_warn("Could not reach the website. Check your internet "
+                    "and try again. Odin works fully without it.")
+        else:
+            ui_warn("Connecting did not work. Try a new code from "
+                    "the My PCs page.")
+        return
+    ui_ok("Connected. Your AIs and keys stay on this PC. The "
+          "website sees only names, stages and counts.")
+    try:
+        client.send_sync(sc.build_sync(HOME))
+        ui_ok("Your AIs now show on the dashboard.")
+    except Exception:
+        ui_note("First dashboard update will retry by itself.")
+    _site_start_loop()
+
+def cmd_disconnect(args):
+    client = _site_client()
+    was = client.connected()
+    client.disconnect()
+    if _SITE_LOOP is not None:
+        _SITE_LOOP.stop()
+    ui_ok("Disconnected. Odin stopped sending status to the website."
+          if was else "This PC was not connected.")
+    print("  To remove this PC from your account, press Disconnect "
+          "on the My PCs page.")
+
+def menu_website():
+    client = _site_client()
+    ui_heading("Website dashboard")
+    print("  " + client.status_text())
+    print()
+    if client.connected():
+        ui_option(1, "Disconnect this PC")
+        ui_option(2, "Ask before every website job",
+                  "(turn off always-allow)")
+        ui_option(3, "Back to main menu")
+        choice = ask_input("Select 1-3 [Enter = back]: ").strip()
+        if choice == "1":
+            cmd_disconnect(argparse.Namespace())
+        elif choice == "2":
+            _site_runner().set_always(False)
+            ui_ok("Odin will ask before every website job.")
+    else:
+        ui_option(1, "Connect this PC",
+                  "(get a code from My PCs on the website)")
+        ui_option(2, "Back to main menu")
+        choice = ask_input("Select 1-2 [Enter = back]: ").strip()
+        if choice == "1":
+            cmd_connect(argparse.Namespace(status=False,
+                                           ask_always=False))
 
 def cmd_auto(args):
     """Fully auto-run (odin/autorun.py): `odin auto on` once, then hourly
@@ -11699,6 +11969,8 @@ def _dispatch(args):
     elif args.cmd == "proof": cmd_proof(args)
     elif args.cmd == "power": cmd_power(args)
     elif args.cmd == "sdk": cmd_sdk(args)
+    elif args.cmd == "connect": cmd_connect(args)
+    elif args.cmd == "disconnect": cmd_disconnect(args)
     elif args.cmd == "teacher": cmd_teacher(args)
     elif args.cmd == "mcp": cmd_mcp(args)
     elif args.cmd == "deploy": cmd_deploy(args)
@@ -13891,6 +14163,7 @@ MENU_ITEMS = [
     ("10", "Auto-run (everything automatic)", 220),
     ("11", "Teach more from the web (advanced)", 220),
     ("13", "Add teacher keys (needed to make/train an AI)", 226),
+    ("15", "Website dashboard (connect this PC)", 214),
     ("12", "Exit", 172),
 ]
 
@@ -13900,6 +14173,16 @@ def _next_step_hint():
     topics = [d.name for d in topics_dir.iterdir() if d.is_dir()] if topics_dir.exists() else []
     if not topics:
         return "New here? Press 1 and tell Odin your topic. That is all."
+    try:
+        _site_jobs = _site_mod().LocalJobs(HOME).active()
+        if any(j.get("reason_code") == "needs_user" for j in _site_jobs):
+            return ("The website asked for a job and is waiting for "
+                    "you. Press 15 to see the website connection.")
+        if any(j.get("state") == "paused" for j in _site_jobs):
+            return ("A website job is paused. Press 6 to see work "
+                    "in progress, or 13 to add a teacher key.")
+    except Exception:
+        pass
     cfg = load_config(); topic = cfg.get("topic") if cfg.get("topic") in topics else topics[0]
     proj = load_json(topics_dir / topic / "project.json", {})
     name = ai_display_name(topic)
@@ -13909,6 +14192,7 @@ def _next_step_hint():
     return f"{name} is ready. Press 3 to talk, 14 to use its tools, 2 to share it."
 
 def menu():
+    _site_start_loop()
     clear_screen()  # fresh window: ODIN at the top, old command lines gone
     first_run_setup()
     first_run_auto_prompt()
@@ -13952,7 +14236,7 @@ def menu():
             print(f"  \033[38;5;{_color}m{C['b']}{_num}.{C['reset']} {_label}")
         try:
             try:
-                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Type a number (0-14) and press Enter:{C['reset']} ").strip()
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Type a number (0-15) and press Enter:{C['reset']} ").strip()
             except MenuExit as e:
                 print("\nBye."); return
             if choice == "0": menu_manual()
@@ -13970,13 +14254,14 @@ def menu():
             elif choice == "12": print("Bye."); return
             elif choice == "13": cmd_teacher_window()
             elif choice == "14": menu_tools()
+            elif choice == "15": menu_website()
         except MenuExit as e:
             if e.eof:
                 print("\nBye."); return
             pending = "Back to main menu."
         else:
-            if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"}:
-                pending = "Please type a number from 0 to 14."
+            if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"}:
+                pending = "Please type a number from 0 to 15."
 
 
 def _fmt_size(n):

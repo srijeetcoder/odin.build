@@ -50,6 +50,8 @@ Typing exit anywhere brings you back to this menu.
    for a teacher, or the free limit ended. A small black-and-
    white window opens. Sign in with Google on the provider's
    own site, copy the key from its API page, paste it there.
+15. Website dashboard (connect this PC) - see your AIs and
+   training on the website. Odin works fully without it.
 12. Exit - you are done.
 
 At the top of the menu Odin always writes one line:
