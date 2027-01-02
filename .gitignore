@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Node
+node_modules/
+*.tgz
+
+# Odin local state: models, adapters, AIs, keys - never commit these
+.odin/
+*.gguf
+*.safetensors
+*.odin
+odin-audit/
+*.log
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+credentials*.json
+token*.json
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
