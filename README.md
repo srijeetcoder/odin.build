@@ -18,23 +18,23 @@ irm https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.ps1 |
 curl -s https://raw.githubusercontent.com/srijeetcoder/odin.build/main/install.sh | sh
 
 # npm (Node 18+; uses the Python 3.9+ already on your PC):
-npm install -g odin-ai
+npm install -g odin-build
 odin
 # ...or try it once without installing:
-npx odin-ai
+npx odin-build
 
 # pip (Python 3.9+):
-pip install odin-ai
+pip install odin-build
 odin
-# optional extras: pip install "odin-ai[pdf,voice]"
+# optional extras: pip install "odin-build[pdf,voice]"
 
-# Until the npm/PyPI releases are published, install the same packages from GitHub:
+# Or install the same packages straight from GitHub:
 python -m pip install git+https://github.com/srijeetcoder/odin.build.git
 npm install -g github:srijeetcoder/odin.build
 ```
 
-Odin is one codebase shipped as two packages, both named `odin-ai` (npm + pip).
-JavaScript projects can also `const { OdinClient } = require("odin-ai")`.
+Odin is one codebase shipped as two packages, both named `odin-build` (npm + pip); the command is still `odin`.
+JavaScript projects can also `const { OdinClient } = require("odin-build")`.
 Package layout and release steps: [docs/PACKAGING.md](docs/PACKAGING.md).
 
 More guides: [manual](docs/MANUAL.md) ·

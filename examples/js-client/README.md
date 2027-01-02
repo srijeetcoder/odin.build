@@ -10,5 +10,5 @@ export ODIN_API_KEY=<your Odin API key from: odin api-key create>
 node ask.js "What is photosynthesis?"
 ```
 
-In your own project: `npm install odin-ai`, then
-`const { OdinClient } = require("odin-ai");`
+In your own project: `npm install odin-build`, then
+`const { OdinClient } = require("odin-build");`

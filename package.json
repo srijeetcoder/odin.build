@@ -20,7 +20,7 @@
     "LICENSE",
     "NOTICE"
   ],
-  "homepage": "https://github.com/srijeetcoder/odin.build",
+  "homepage": "https://getodin.cc.cd",
   "keywords": [
     "local-ai",
     "llm",
@@ -34,7 +34,7 @@
   ],
   "license": "SEE LICENSE IN LICENSE",
   "main": "index.js",
-  "name": "odin-ai",
+  "name": "odin-build",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/srijeetcoder/odin.build.git"
@@ -43,5 +43,5 @@
     "test": "node --check bin/odin.js && node --check bin/odin-force.js && node --check index.js && node tests-js/client.test.js && node bin/odin.js --version"
   },
   "types": "index.d.ts",
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

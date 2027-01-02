@@ -16,7 +16,7 @@ Talk to a running/deployed Odin API:
     print(client.ask("What is physics?"))
 """
 __all__ = ["OdinAI", "OdinClient", "ask_ai", "create_api_key", "connect_database"]
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 
 def __getattr__(name):

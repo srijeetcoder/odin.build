@@ -3,8 +3,8 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "odin-ai"
-version = "0.3.0"
+name = "odin-build"
+version = "0.4.0"
 description = "Make your own local AI from the terminal - offline, no GPU, works on a weak laptop"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -40,7 +40,7 @@ odin = "odin.cli:main"
 odin-force = "odin.cli:force_main"
 
 [project.urls]
-Homepage = "https://github.com/srijeetcoder/odin.build"
+Homepage = "https://getodin.cc.cd"
 Repository = "https://github.com/srijeetcoder/odin.build"
 Issues = "https://github.com/srijeetcoder/odin.build/issues"
 Changelog = "https://github.com/srijeetcoder/odin.build/blob/main/CHANGELOG.md"
