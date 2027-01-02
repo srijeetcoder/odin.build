@@ -14,7 +14,20 @@ RESET = "\033[0m"
 
 
 def verbose():
-    return os.getenv("ODIN_VERBOSE", "").strip() in ("1", "true", "yes")
+    return os.getenv("ODIN_VERBOSE", "").strip().lower() in (
+        "1", "true", "yes")
+
+
+def color_enabled(stream=None):
+    """Gold colour only on a real terminal, honouring NO_COLOR and
+    TERM=dumb so piped logs and colour-blind-friendly setups stay
+    plain text (https://no-color.org)."""
+    if os.getenv("NO_COLOR") is not None:
+        return False
+    if os.getenv("TERM", "").strip().lower() == "dumb":
+        return False
+    stream = stream or sys.stderr
+    return bool(getattr(stream, "isatty", lambda: False)())
 
 
 def fmt_time(seconds):
@@ -49,13 +62,17 @@ class ProgressBar:
         return max(0.0, (self.total - self.done) / rate)
 
     def line(self):
-        pct = min(100, int(100 * self.done / self.total))
-        filled = int(self.width * self.done / self.total)
+        done = max(0, min(self.total, self.done))
+        pct = min(100, int(100 * done / self.total))
+        filled = max(0, min(self.width,
+                            int(self.width * done / self.total)))
         bar = "━" * filled + "─" * (self.width - filled)
         eta = self.eta_seconds()
         eta_text = ("ETA " + fmt_time(eta)) if eta is not None else "ETA ..."
+        gold, reset = (GOLD, RESET) if color_enabled(self.stream) \
+            else ("", "")
         return ("%s%s%s %s %d%%  %s elapsed  %s" % (
-            GOLD, self.stage, RESET, bar, pct,
+            gold, self.stage, reset, bar, pct,
             fmt_time(time.time() - self.started), eta_text))
 
     def draw(self, force=False):
