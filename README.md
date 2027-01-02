@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/Pixel Terminal O Logo.png" width="180" alt="Odin logo"></p>
+<p align="center"><img src="docs/logo.svg" width="180" alt="Odin logo"></p>
 
 <h1 align="center">ODIN</h1>
 <p align="center"><b>make your own AI</b></p>
@@ -36,6 +36,12 @@ npm install -g github:srijeetcoder/odin.build
 Odin is one codebase shipped as two packages, both named `odin-ai` (npm + pip).
 JavaScript projects can also `const { OdinClient } = require("odin-ai")`.
 Package layout and release steps: [docs/PACKAGING.md](docs/PACKAGING.md).
+
+More guides: [manual](docs/MANUAL.md) ·
+[architecture](docs/ARCHITECTURE.md) ·
+[troubleshooting](docs/TROUBLESHOOTING.md) ·
+[integration](docs/INTEGRATION.md) ·
+[examples](examples/README.md) · [changelog](CHANGELOG.md)
 
 ### Useful libraries install themselves
 
