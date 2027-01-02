@@ -1,6 +1,11 @@
-include README.md LICENSE NOTICE pyproject.toml install.ps1 install.sh
-include package.json index.js index.d.ts
+include README.md LICENSE NOTICE CHANGELOG.md SECURITY.md CONTRIBUTING.md
+include pyproject.toml install.ps1 install.sh package.json index.js index.d.ts
 recursive-include bin *.js
 recursive-include docs *.md *.html *.svg
+recursive-include tests test_*.py
+recursive-include tests-js *.js
+recursive-include examples *.md *.js *.json *.html *.example
 global-exclude *.pyc
+global-exclude __pycache__
 prune odin/__pycache__
+prune tests/__pycache__
