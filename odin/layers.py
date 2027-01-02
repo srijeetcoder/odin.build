@@ -70,6 +70,8 @@ LAYER_NAMES = [name for name, _, _, _ in LAYERS]
 
 def layer_label(index):
     """Schema node label for a layer, e.g. 'Layer 3 RAG'."""
+    if not isinstance(index, int) or not 0 <= index < len(LAYERS):
+        raise IndexError("layer index out of range: %r" % (index,))
     return f"Layer {index + 1} {LAYERS[index][0]}"
 
 
@@ -113,6 +115,7 @@ def overview_steps():
 def coverage(graph):
     """Audit measure: all 8 layer nodes present, chain edges in order."""
     from . import schema as _schema
+    graph = graph if isinstance(graph, dict) else {}
     present = [bool(_schema.find_node(graph, layer_label(i)))
                for i in range(len(LAYERS))]
     chained = 0

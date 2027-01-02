@@ -42,3 +42,18 @@ class TestAiLayers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LayerEdgeCasesTest(unittest.TestCase):
+    def test_layer_label_rejects_out_of_range(self):
+        from odin.layers import layer_label
+        with self.assertRaises(IndexError):
+            layer_label(-1)
+        with self.assertRaises(IndexError):
+            layer_label(99)
+
+    def test_coverage_of_missing_graph_is_zero_not_crash(self):
+        from odin.layers import coverage
+        result = coverage(None)
+        self.assertEqual(result["layers_present"], 0)
+        self.assertEqual(result["score"], 0.0)
