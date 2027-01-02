@@ -61,3 +61,25 @@ class TestProof(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NewProviderMarkersTest(unittest.TestCase):
+    def test_connector_providers_are_scanned(self):
+        from odin.proof import scan_text
+        for marker in ("api.x.ai", "integrate.api.nvidia.com",
+                       "api.cerebras.ai", "api.cohere.com",
+                       "api.tavily.com", "api.exa.ai",
+                       "CEREBRAS_API_KEY", "TAVILY_API_KEY"):
+            self.assertIn(marker, scan_text("x " + marker + " y"))
+
+    def test_offline_env_strips_new_provider_keys(self):
+        import os
+        from unittest import mock
+        from odin.proof import offline_env
+        with mock.patch.dict(os.environ, {"CEREBRAS_API_KEY": "x",
+                                          "TAVILY_API_KEY": "y",
+                                          "PATH": os.environ.get("PATH", "")}):
+            env = offline_env()
+        self.assertNotIn("CEREBRAS_API_KEY", env)
+        self.assertNotIn("TAVILY_API_KEY", env)
+        self.assertEqual(env["ODIN_WEB"], "0")

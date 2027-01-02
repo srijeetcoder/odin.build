@@ -20,9 +20,14 @@ from pathlib import Path
 
 TEACHER_MARKERS = (
     "generativelanguage.googleapis.com", "api.groq.com",
-    "openrouter.ai/api", "GEMINI_API_KEY", "GROQ_API_KEY",
-    "OPENROUTER_API_KEY", "teacher_key", "groq_key",
-    "openrouter_key", "GOCSPX-",
+    "openrouter.ai/api", "api.x.ai", "integrate.api.nvidia.com",
+    "api.cerebras.ai", "api.cohere.com", "api.tavily.com",
+    "api.exa.ai", "api.search.brave.com", "api.cloudflare.com/client",
+    "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY",
+    "XAI_API_KEY", "NVIDIA_API_KEY", "CEREBRAS_API_KEY",
+    "COHERE_API_KEY", "TAVILY_API_KEY", "EXA_API_KEY",
+    "BRAVE_API_KEY", "CLOUDFLARE_API_TOKEN",
+    "teacher_key", "groq_key", "openrouter_key", "GOCSPX-",
 )
 _KEY_VALUE = re.compile(
     r"(sk-[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_\-]{20,}|gsk_[A-Za-z0-9]{16,})")
@@ -73,7 +78,9 @@ def offline_env():
     env = dict(os.environ)
     for key in list(env):
         if any(t in key.upper() for t in
-               ("GEMINI", "GROQ", "OPENROUTER", "TEACHER")):
+               ("GEMINI", "GROQ", "OPENROUTER", "TEACHER", "XAI",
+                "NVIDIA", "CEREBRAS", "COHERE", "TAVILY", "EXA_API",
+                "BRAVE", "CLOUDFLARE")):
             env.pop(key, None)
     env["ODIN_WEB"] = "0"
     return env
