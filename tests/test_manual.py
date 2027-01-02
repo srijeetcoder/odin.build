@@ -35,8 +35,8 @@ class TestManualContent(unittest.TestCase):
         for num, label, _color in cli.MENU_ITEMS:
             self.assertIn(f"{num}. {label}", nextsteps.MANUAL,
                           f"manual missing menu item {num}")
-        self.assertEqual([n for n, _l, _c in cli.MENU_ITEMS],
-                         [str(i) for i in range(0, 14)])
+        self.assertEqual([str(i) for i in sorted(int(n) for n, _l, _c in cli.MENU_ITEMS)],
+                         [str(i) for i in range(0, 15)])
         self.assertEqual(cli.MENU_ITEMS[0][1],
                          "Manual - start here (recommended)")
 
@@ -63,7 +63,7 @@ class TestManualPdf(unittest.TestCase):
         self.assertIn(b"%%EOF", data[-64:])
         self.assertGreaterEqual(pages, 3)
         self.assertIn(b"/Count " + str(pages).encode(), data)
-        for needle in (b"ODIN", b"Quick map", b"Manual - start here",
+        for needle in (b"ODIN", b"which number, when", b"Manual - start here",
                        b"Step 10", b"Finished checklist",
                        b"Page 1 of"):
             self.assertIn(needle, data)
@@ -103,7 +103,7 @@ class TestManualPdf(unittest.TestCase):
         home = guest_home()
         r = run_odin(home, ["manual"], "")
         self.assertEqual(r.returncode, 0, r.stderr[-500:])
-        self.assertIn("when to select which option", r.stdout)
+        self.assertIn("simple steps", r.stdout)
 
 
 class TestMenuManual(unittest.TestCase):
@@ -111,7 +111,7 @@ class TestMenuManual(unittest.TestCase):
         home = guest_home()
         r = run_odin(home, [], "12\n")
         self.assertEqual(r.returncode, 0, r.stderr[-500:])
-        self.assertIn("Select 0-13", r.stdout)
+        self.assertIn("Type a number (0-14)", r.stdout)
         self.assertIn("Manual - start here (recommended)", r.stdout)
         self.assertNotIn("Press Enter for the menu", r.stdout)
         self.assertNotIn("Odin manual - when to select", r.stdout)
@@ -188,17 +188,17 @@ class TestStartupPty(unittest.TestCase):
 
     def test_login_then_original_menu_directly_no_manual_gate(self):
         home = guest_home()
-        out = self._pty_run(home, [("Select 0-13", "12\n")])
+        out = self._pty_run(home, [("Type a number (0-14)", "12\n")])
         self.assertIn("Manual - start here (recommended)", out)
         self.assertNotIn("Press Enter for the menu", out)
-        self.assertLess(out.index("Select 0-13"), out.index("Bye."))
+        self.assertLess(out.index("Type a number (0-14)"), out.index("Bye."))
 
     def test_menu_zero_on_pty_generates_pdf(self):
         home = guest_home()
         dl = pathlib.Path(tempfile.mkdtemp(prefix="odin-dl-"))
         out = self._pty_run(
             home,
-            [("Select 0-13", "0\n"), ("Manual saved:", "12\n")],
+            [("Type a number (0-14)", "0\n"), ("Manual saved:", "12\n")],
             extra_env={"ODIN_MANUAL_DIR": str(dl)})
         self.assertTrue((dl / "Odin-Manual.pdf").is_file())
         self.assertIn("Odin-Manual.pdf", out)

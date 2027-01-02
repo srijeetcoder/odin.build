@@ -21,7 +21,7 @@ def _utf8_streams():
         except Exception:
             pass
 _utf8_streams()
-BUILD = "teacher-probe-1"  # visible stamp: proves which build served a page
+BUILD = "simple-tools-1"  # visible stamp: proves which build served a page
 HOME = Path(os.environ["ODIN_HOME"]).expanduser() if os.environ.get("ODIN_HOME") else Path.home() / ".odin"  # ODIN_HOME=/data/.odin on a persistent server volume
 
 # --- Purified answers -------------------------------------------------------
@@ -10074,8 +10074,7 @@ def resolve_ai_topic(wanted, topics=None):
     return None
 
 def choose_ai_topic(purpose="share"):
-    """Numbered picker: which AI (name, model, status) to use. Enter =
-    current AI. Returns topic, or None if no AI is built yet."""
+    """Numbered picker: which AI to use. Enter = current AI."""
     cfg = load_config()
     topics = list_ai_topics()
     if not topics:
@@ -10083,14 +10082,13 @@ def choose_ai_topic(purpose="share"):
     ui_heading(f"Choose which AI to {purpose}")
     for i, tp in enumerate(topics, 1):
         proj = load_json(HOME / "topics" / tp / "project.json", {})
-        model = proj.get("model") or cfg.get("model") or "model not selected yet"
-        status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
+        status = ("trained into its brain" if proj.get("finetuned")
+                  else "ready to talk; not trained into its brain yet")
         mark = "  (current)" if tp == cfg.get("topic") else ""
-        print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}{mark}")
-        print(f"     {C['dim']}Model: {model} | Topic: {tp} | Status: {status}{C['reset']}")
+        print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}{mark}  {C['dim']}({status}){C['reset']}")
     default = cfg.get("topic") if cfg.get("topic") in topics else topics[0]
     while True:
-        pick = ask_input(f"Select 1-{len(topics)} [Enter = {ai_display_name(default)}]: ").strip()
+        pick = ask_input(f"Type a number [Enter = {ai_display_name(default)}]: ").strip()
         if not pick:
             return default
         if pick.isdigit() and 1 <= int(pick) <= len(topics):
@@ -10098,22 +10096,9 @@ def choose_ai_topic(purpose="share"):
         found = resolve_ai_topic(pick, topics)
         if found:
             return found
-        ui_warn(f"Enter a number 1-{len(topics)}, the AI name, or exit.")
+        ui_warn(f"Type a number 1-{len(topics)}, the AI name, or exit.")
 
 
-def _probe_port(port):
-    """What already answers on a port: (occupied, build-or-empty)."""
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.7):
-            pass
-    except OSError:
-        return False, ""
-    try:
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/health", headers={"User-Agent": "Odin"})
-        with urllib.request.urlopen(req, timeout=2) as resp:
-            return True, str(json.loads(resp.read(4000).decode("utf-8", "ignore")).get("build") or "")
-    except Exception:
-        return True, ""
 
 def _verify_local_share(port, token):
     """This process, not an old server, must answer health + /k page."""
@@ -10406,6 +10391,7 @@ def main():
     _man.add_argument("--pdf", action="store_true", help="save Odin-Manual.pdf to Downloads and open it automatically (menu 0 does this)")
     _man.add_argument("--no-open", action="store_true", help="with --pdf: only save the PDF, do not open it")
     _man.add_argument("--out", default="", help="with --pdf: save the PDF to this exact path")
+    tl = sub.add_parser("tools", help="your AI's tools: real work, not just chat (menu 14)"); tl.add_argument("--topic")
     sub.add_parser("run", help="setup wizard: detect system, choose model, download, set topic")
     st = sub.add_parser("setup", help="auto-install useful libraries: llama.cpp, PDF/Word, web scraping, voices, dictation, share tunnel")
     st.add_argument("--check", action="store_true", help="show which features are ready/missing")
@@ -11656,6 +11642,7 @@ def _dispatch(args):
     if args.cmd == "version": print(f"odin {VERSION}")
     elif args.cmd == "run": cmd_run(args)
     elif args.cmd == "manual": cmd_manual(args)
+    elif args.cmd == "tools": menu_tools()
     elif args.cmd == "setup": cmd_setup(args)
     elif args.cmd == "model-plan": cmd_model_plan(args)
     elif args.cmd == "system":
@@ -12850,14 +12837,7 @@ def menu_train():
     import getpass
     if key_path("teacher_key").exists() and key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip():
         os.environ["GEMINI_API_KEY"] = key_path("teacher_key").read_text(encoding="utf-8", errors="ignore").strip()
-        ui_ok("Saved teacher API key found: " + "*" * 24)
-        print("  [38;5;220m[1m1.[0m Use saved key\n  [38;5;220m[1m2.[0m Change API key")
-        change = ask_input("Select 1-2 [Enter = use saved]: ").strip()
-        if change == "2":
-            key = getpass.getpass("New API key: ").strip()
-            if key:
-                key_path("teacher_key").write_text(key, encoding="utf-8"); os.environ["GEMINI_API_KEY"] = key
-                print("API key updated: " + "*" * min(len(key), 24))
+        ui_ok("Teacher key found. Using it. (Change keys any time: menu 5.)")
     else:
         # Strong-teacher rule: no key = no AI. Odin asks, and keeps
         # asking, until a working teacher key is added or the user
@@ -12867,7 +12847,9 @@ def menu_train():
                     "Add a teacher API key (Menu 5 Account) and run "
                     "Make your own AI again - work starts then.")
             return
-    topic_raw = ask_input("Topic for your AI (any length, write the full idea): ").strip() or "general"
+    print("Tell Odin what your AI should do, in your own words.")
+    print("Example: a tutor helper - students ask doubts, teacher gives questions, AI makes the answer key and checks answer sheets.")
+    topic_raw = ask_input("Your topic: ").strip() or "general"
     # Gemini shortens topic, fallback slug
     short = None
     try:
@@ -12889,18 +12871,14 @@ def menu_train():
             if pick and m["name"].lower() in pick.lower(): rec = m
     except Exception:
         pass
-    print(f"{C['b']}Models that fit your system:{C['reset']}")
+    print(f"{C['b']}Pick a brain size (bigger = smarter, slower). Just press Enter for the best one:{C['reset']}")
     for i, m in enumerate(compat, 1):
         have = (HOME / "models" / m["file"]).exists()
         print(f"  {i}. {m['name']}  {m['size']}  {C['dim']}{m['note']}{'  <- recommended' if m is rec else ''}{'  [already downloaded]' if have else ''}{C['reset']}")
-        _pl = model_plan(m, ram)
-        print(f"     {C['dim']}Fine-tune base: {_pl['train_base']} | QLoRA VRAM ~{_pl['train_vram_gb']} GB | 200 examples x1: ~{_pl['train_minutes_estimate'][0]}-{_pl['train_minutes_estimate'][1]} min on free T4{C['reset']}")
-        for _w in _pl["warnings"]: ui_warn(_w)
-    print("\nSee model strength comparison?\n  [38;5;220m[1m1.[0m Yes\n  [38;5;220m[1m2.[0m No")
-    show_cmp = ask_input("Select 1-2 [Enter = no]: ").strip()
-    if show_cmp == "1":
+    choice = ask_input("Type a number, or just press Enter: ").strip()
+    if choice.lower() == "s":  # advanced: strength comparison on request
         show_strength_comparison(compat)
-    choice = ask_input("Select model number [Enter = recommended]: ").strip()
+        choice = ask_input("Type a number, or just press Enter: ").strip()
     model = compat[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(compat) else rec
     # RAG generation in background while model downloads
     from threading import Thread
@@ -12946,8 +12924,13 @@ def menu_train():
     proj = load_json(proj_file, {})
     proj.update({"model": model["name"], "name": ai_name, "finetuned": proj.get("finetuned", False)})
     proj_file.write_text(json.dumps(proj, indent=2), encoding="utf-8")
+    try:
+        _caps = _ai_capabilities(topic)
+        print("Its tools (menu 14): " + ", ".join(c.get("name", c.get("id", "")) for c in _caps))
+    except Exception:
+        pass
     ui_heading(f"{ai_name} is ready")
-    ui_ok(f"Topic: {topic} | knowledge chunks: {n_chunks} | unique training examples: {n_rows}")
+    ui_ok(f"It learned {n_chunks} notes and {n_rows} practice examples about: {topic}")
     ui_note(_specialization_note(topic))
     print(f"Project file: {HOME / 'topics' / topic / 'project.json'}")
     print("Held-out test (fast, local only, progress shown)?\n  \033[38;5;220m\033[1m1.\033[0m Run it\n  \033[38;5;220m\033[1m2.\033[0m Skip, start using my AI")
@@ -12956,7 +12939,7 @@ def menu_train():
         if score:
             ui_ok(f"Held-out test: {score[0]}/{score[1]} passed. Full report: evaluation.md")
     print(judge_report(topic, model["name"]))
-    print("Test it from menu option 3, or: odin ask \"your question\"")
+    print("Next step: press 3 in the menu to talk to it, or 14 to use its tools.")
     print("Fine-tune now? Odin runs it automatically on a free cloud GPU (Colab / Drive / Kaggle).\n  [38;5;220m[1m1.[0m Yes, automatic\n  [38;5;220m[1m2.[0m Later")
     ft = ask_input("Select 1-2 [Enter = later]: ").strip()
     if ft == "1":
@@ -13291,11 +13274,7 @@ def menu_test():
         print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
         try:
             _ist = _power_mod().ai_integration_status(HOME / "topics" / tp)
-            print(f"     {C['dim']}Knowledge: {_ist['chunks']} chunks | "
-                  f"{_ist['train_rows']} training rows | schema "
-                  f"{_ist['schema_nodes']} nodes | "
-                  f"{_ist['pending_training_rows']} rows pending "
-                  f"fine-tune{C['reset']}")
+            print(f"     {C['dim']}Knows {_ist['chunks']} notes | {_ist['train_rows']} practice examples{C['reset']}")
         except Exception:
             pass
     print(f"\n  {C['dim']}Downloaded models: {', '.join(models) or 'none'}{C['reset']}")
@@ -13596,25 +13575,25 @@ def list_ais():
     for i, tp in enumerate(topics, 1):
         proj_file = HOME / "topics" / tp / "project.json"
         proj = load_json(proj_file, {})
-        status = "fine-tuned" if proj.get("finetuned") else "not fine-tuned"
-        print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}")
-        print(f"     {C['dim']}Model: {proj.get('model') or cfg.get('model', 'Qwen3 0.6B')} | Topic: {tp} | Status: {status}{C['reset']}")
+        status = ("trained into its brain" if proj.get("finetuned")
+                  else "ready to talk; not trained into its brain yet")
+        print(f"  {GOLD}{C['b']}{i}.\033[0m {ai_display_name(tp)}  {C['dim']}({status}){C['reset']}")
         try:
             _ist = _power_mod().ai_integration_status(HOME / "topics" / tp)
-            print(f"     {C['dim']}Knowledge: {_ist['chunks']} chunks | "
-                  f"{_ist['train_rows']} training rows | schema "
-                  f"{_ist['schema_nodes']} nodes | "
-                  f"{_ist['pending_training_rows']} rows pending "
-                  f"fine-tune{C['reset']}")
+            _pend = _ist['pending_training_rows']
+            print(f"     {C['dim']}Knows {_ist['chunks']} notes | "
+                  f"{_ist['train_rows']} practice examples"
+                  + (f" | {_pend} new examples still to train (option 1 below)" if _pend else "")
+                  + f"{C['reset']}")
         except Exception:
             pass
     print()
-    ui_option(1, "Fine-tune an AI that is not fine-tuned")
+    ui_option(1, "Train an AI more (make its knowledge permanent)")
     ui_option(2, "Export an AI to a .odin file", "(share / backup)")
     ui_option(3, "Import an AI from a .odin file")
     ui_option(4, "Name / rename an AI")
-    ui_option(5, "Detailed overview of an AI", "(bullet tech info + judge questions)")
-    ui_option(6, "Share a try-link", "(phone/PC browser, no install)")
+    ui_option(5, "Full report of an AI", "(for judges)")
+    ui_option(6, "Share a link", "(friends open it in a browser, no install)")
     ui_option(7, "Back to main menu")
     action = ask_input("Select 1-7 [Enter = back]: ").strip()
     if action == "6":
@@ -13766,22 +13745,168 @@ def menu_account():
         if f.exists(): f.unlink()
         print("Logged out. Sign-in screen will show next time.")
 
+
+# --- Menu 14: your AI's tools (real work, not just chat) -------------
+def _cap_mod():
+    from odin import capabilities
+    return capabilities
+
+def _ai_capabilities(topic):
+    """Saved tools for this AI; plan them now if none saved yet
+    (existing AIs like Erudito get tools without rebuilding)."""
+    cap = _cap_mod(); folder = HOME / "topics" / topic
+    try:
+        saved = cap.load_capabilities(folder)
+    except Exception:
+        saved = []
+    if saved:
+        return saved
+    proj = load_json(folder / "project.json", {})
+    desc = str(proj.get("description") or proj.get("topic_raw") or topic)
+    planned = cap.plan_capabilities(topic, desc)
+    try:
+        cap.save_capabilities(folder, planned, topic=topic, ai_name=ai_display_name(topic))
+        _append_capability_training(topic, planned)
+    except Exception:
+        pass
+    return planned
+
+def _append_capability_training(topic, caps):
+    """Teach the AI its own tools: usage examples into train.jsonl."""
+    cap = _cap_mod(); folder = HOME / "topics" / topic
+    rows = cap.training_examples(caps, ai_display_name(topic))
+    train = folder / "train.jsonl"
+    existing = train.read_text(encoding="utf-8", errors="ignore") if train.exists() else ""
+    added = []
+    for r in rows:
+        line = json.dumps({"question": r.get("question", ""), "answer": r.get("answer", ""),
+                           "category": "capability-tools"}, ensure_ascii=False)
+        if line not in existing:
+            added.append(line)
+    if added:
+        with train.open("a", encoding="utf-8") as f:
+            for line in added:
+                f.write(line + "\n")
+    return len(added)
+
+def _paste_or_file(prompt):
+    print(prompt)
+    print("Paste the text, then type END on its own line. Or type a file path (photo/scan/text).")
+    first = ask_input("> ").strip().strip('"')
+    if first and Path(first).expanduser().is_file():
+        return ("file", str(Path(first).expanduser()))
+    lines = [first] if first and first != "END" else []
+    while True:
+        line = ask_input("")
+        if line.strip() == "END":
+            break
+        lines.append(line)
+    return ("text", "\n".join(lines).strip())
+
+def _tool_text(kind_value):
+    kind, value = kind_value
+    if kind == "text":
+        return value
+    return _cap_mod().extract_text(value)  # OCR for images, honest error if unavailable
+
+def menu_tools():
+    topic = choose_ai_topic("use tools of")
+    if not topic:
+        print("No AI yet. Press 1 in the menu and make one first."); return
+    caps = _ai_capabilities(topic)
+    ui_heading(f"{ai_display_name(topic)} - tools")
+    print("Your AI is not only a chatbot. These tools do real work:")
+    for i, c in enumerate(caps, 1):
+        print(f"  {GOLD}{C['b']}{i}.{C['reset']} {c.get('name', c.get('id'))} - {c.get('what_it_does', '')}")
+    pick = ask_input(f"Type a tool number [Enter = back]: ").strip()
+    if not pick.isdigit() or not (1 <= int(pick) <= len(caps)):
+        return
+    c = caps[int(pick) - 1]; cap = _cap_mod(); folder = HOME / "topics" / topic
+    cid = str(c.get("id", "")).lower(); kind = str(c.get("kind", "")).lower()
+    try:
+        if "answer" in cid and "key" in cid:
+            text = _tool_text(_paste_or_file("Give the questions with their answers:"))
+            result = cap.format_answer_key(cap.make_answer_key(text))
+            print(result)
+            (folder / "answer-key.md").write_text(result, encoding="utf-8")
+            print(f"Saved: {folder / 'answer-key.md'}")
+            print("Next step: use the answer-sheet checker tool with this key.")
+        elif "script" in cid or "sheet" in cid or "check" in cid:
+            key_file = folder / "answer-key.md"
+            if key_file.exists():
+                key_text = key_file.read_text(encoding="utf-8", errors="ignore")
+                print("Using your saved answer key.")
+            else:
+                key_text = _tool_text(_paste_or_file("First give the answer key:"))
+            script = _tool_text(_paste_or_file("Now give the student's answer sheet:"))
+            report = cap.format_script_report(cap.check_answer_script(key_text, script))
+            print(report)
+            (folder / "script-check-report.md").write_text(str(report), encoding="utf-8")
+            print(f"Saved: {folder / 'script-check-report.md'}")
+        elif "doubt" in cid or "queue" in cid or "ticket" in cid:
+            q = ask_input("Write the doubt/question to save [Enter = see list]: ").strip()
+            if q:
+                cap.add_doubt(folder, q); print("Saved in the doubt list.")
+            items = cap.list_doubts(folder)
+            for it in items:
+                print(f"  - {it.get('text', it) if isinstance(it, dict) else it}")
+            if not items:
+                print("Doubt list is empty.")
+        elif "report" in cid or "progress" in cid:
+            result = cap.progress_report({"ai": ai_display_name(topic), "topic": topic})
+            print(result)
+            (folder / "progress-report.md").write_text(str(result), encoding="utf-8")
+            print(f"Saved: {folder / 'progress-report.md'}")
+        elif "ocr" in cid or "extract" in cid or "read" in cid or "scan" in cid:
+            text = _tool_text(_paste_or_file("Give the photo, scan or document:"))
+            print(text[:4000])
+        elif "summar" in cid:
+            text = _tool_text(_paste_or_file("Give the text to summarise:"))
+            print(cap.summarize_text(text))
+        else:
+            print(c.get("what_it_does", ""))
+            for step in c.get("steps", []):
+                print(f"  - {step}")
+            print("Tell your AI in menu 3 what you need, or give the input here:")
+            text = _tool_text(_paste_or_file("Give the input:"))
+            if text:
+                print(ask(topic, f"Use your tool '{c.get('name')}' on this input and do the work:\n{text[:6000]}"))
+    except Exception as e:
+        ui_warn(str(e))
+        print("Nothing was lost. Fix the input and try the tool again.")
+
+
 MENU_ITEMS = [
     ("0", "Manual - start here (recommended)", 226),
     ("1", "Make your own AI", 220),
-    ("2", "Connect / share / integrate your AI (try-link, API, MCP, database)", 220),
-    ("3", "Test your AI", 214),
-    ("4", "My AIs (name, model, topic, fine-tuned status)", 208),
-    ("5", "Account (Google sign-in, API keys)", 214),
-    ("6", "Ongoing jobs (fine-tuning status)", 208),
-    ("7", "How your AI is made (visual)", 214),
-    ("8", "Detailed overview (bullet tech info + judge questions)", 220),
-    ("9", "Self-learning (AI studies new topics itself, auto fine-tune)", 220),
-    ("10", "Auto-run (everything automatic: hourly sync, merge, deploy, self-update)", 220),
-    ("11", "Power tools (optional: parallel scrape, data checks, agent guide, Blood)", 220),
+    ("2", "Share your AI (link for friends, API for apps)", 220),
+    ("3", "Talk to your AI (chat and test)", 214),
+    ("4", "My AIs (see all, train more)", 208),
+    ("14", "Use your AI's tools (real work, not just chat)", 226),
+    ("5", "Account and keys", 214),
+    ("6", "Work in progress (is training running?)", 208),
+    ("7", "How Odin makes your AI", 214),
+    ("8", "Full report (for judges)", 220),
+    ("9", "Keep learning (Odin teaches it every hour)", 220),
+    ("10", "Auto-run (everything automatic)", 220),
+    ("11", "Teach more from the web (advanced)", 220),
+    ("13", "Add teacher keys (needed to make/train an AI)", 226),
     ("12", "Exit", 172),
-    ("13", "Teacher Connector (add strong teacher APIs, grouped, no fallback)", 226),
 ]
+
+def _next_step_hint():
+    """One clear next step, in plain words, based on real state."""
+    topics_dir = HOME / "topics"
+    topics = [d.name for d in topics_dir.iterdir() if d.is_dir()] if topics_dir.exists() else []
+    if not topics:
+        return "New here? Press 1 and tell Odin your topic. That is all."
+    cfg = load_config(); topic = cfg.get("topic") if cfg.get("topic") in topics else topics[0]
+    proj = load_json(topics_dir / topic / "project.json", {})
+    name = ai_display_name(topic)
+    if not proj.get("finetuned"):
+        return (f"{name} is ready to talk (press 3). To make its "
+                f"knowledge permanent, press 4 and train it.")
+    return f"{name} is ready. Press 3 to talk, 14 to use its tools, 2 to share it."
 
 def menu():
     clear_screen()  # fresh window: ODIN at the top, old command lines gone
@@ -13822,11 +13947,12 @@ def menu():
         if _cfg.get("topic"):
             ui_info(f"Your AI: {ai_display_name(_cfg['topic'])}  (topic: {_cfg['topic']})")
             print()
+        ui_info("Next step: " + _next_step_hint()); print()
         for _num, _label, _color in MENU_ITEMS:
             print(f"  \033[38;5;{_color}m{C['b']}{_num}.{C['reset']} {_label}")
         try:
             try:
-                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Select 0-13:{C['reset']} ").strip()
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Type a number (0-14) and press Enter:{C['reset']} ").strip()
             except MenuExit as e:
                 print("\nBye."); return
             if choice == "0": menu_manual()
@@ -13843,13 +13969,14 @@ def menu():
             elif choice == "11": menu_power()
             elif choice == "12": print("Bye."); return
             elif choice == "13": cmd_teacher_window()
+            elif choice == "14": menu_tools()
         except MenuExit as e:
             if e.eof:
                 print("\nBye."); return
             pending = "Back to main menu."
         else:
-            if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"}:
-                pending = "Please enter a number from 0 to 13."
+            if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"}:
+                pending = "Please type a number from 0 to 14."
 
 
 def _fmt_size(n):
