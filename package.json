@@ -15,9 +15,7 @@
     "bin/",
     "index.js",
     "index.d.ts",
-    "odin/__init__.py",
-    "odin/__main__.py",
-    "odin/cli.py",
+    "odin/*.py",
     "README.md",
     "LICENSE",
     "NOTICE"
