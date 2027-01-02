@@ -75,3 +75,15 @@ class ProcutilEncodingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChildEnvEdgeCasesTest(unittest.TestCase):
+    def test_none_values_are_dropped_not_passed_to_child(self):
+        from odin.procutil import child_env, decode
+        env = child_env({"KEEP": "1", "DROP": None, "NUM": 7})
+        self.assertEqual(env["KEEP"], "1")
+        self.assertNotIn("DROP", env)
+        self.assertEqual(env["NUM"], "7")
+        self.assertEqual(env["PYTHONUTF8"], "1")
+        self.assertEqual(decode(bytearray(b"hi")), "hi")
+        self.assertEqual(decode(None), "")

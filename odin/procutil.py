@@ -19,7 +19,9 @@ import subprocess
 
 def child_env(env=None):
     """Environment for a child process: caller's env plus UTF-8 forcing."""
-    merged = dict(os.environ if env is None else env)
+    merged = {k: str(v) for k, v in
+              dict(os.environ if env is None else env).items()
+              if v is not None}
     merged["PYTHONUTF8"] = "1"
     merged["PYTHONIOENCODING"] = "utf-8"
     return merged
@@ -60,4 +62,4 @@ def decode(data):
         return ""
     if isinstance(data, str):
         return data
-    return data.decode("utf-8", "replace")
+    return bytes(data).decode("utf-8", "replace")
