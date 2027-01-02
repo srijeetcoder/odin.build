@@ -115,3 +115,15 @@ class TestSchemaV2(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HashedVectorEdgeCasesTest(unittest.TestCase):
+    def test_non_positive_dimension_is_a_clear_error(self):
+        from odin.schema import hashed_vector
+        with self.assertRaises(ValueError):
+            hashed_vector("photosynthesis", dim=0)
+
+    def test_empty_text_gives_empty_vector(self):
+        from odin.schema import cosine, hashed_vector
+        self.assertEqual(hashed_vector(""), {})
+        self.assertEqual(cosine({}, {"1": 1.0}), 0.0)

@@ -141,6 +141,8 @@ def memory_kind(node_type, label="", context=""):
 def hashed_vector(text, dim=VECTOR_DIM):
     """Sparse hashed embedding: word + trigram features, L2-normalised.
     No model download; good enough for entity resolution/similarity."""
+    if not isinstance(dim, int) or dim <= 0:
+        raise ValueError("vector dimension must be a positive integer")
     vec = {}
     norm = normalize(text)
     features = norm.split() + [norm[i:i + 3] for i in range(len(norm) - 2)]
