@@ -39,6 +39,15 @@ _SECRET_PATTERNS = [
     (re.compile(r"\bsk-(?:or-|ant-|proj-)?[A-Za-z0-9_\-]{8,}"), "[redacted-key]"),
     (re.compile(r"GOCSPX-[A-Za-z0-9_\-]+"), "[redacted-secret]"),
     (re.compile(r"\bAIza[A-Za-z0-9_\-]{10,}"), "[redacted-key]"),
+    # Teacher Connector providers added after the first redaction list:
+    # xAI, NVIDIA NIM, Tavily, Exa, Cerebras/Cohere-style prefixed keys.
+    (re.compile(r"\bxai-[A-Za-z0-9_\-]{8,}"), "[redacted-key]"),
+    (re.compile(r"\bnvapi-[A-Za-z0-9_\-]{8,}"), "[redacted-key]"),
+    (re.compile(r"\btvly-[A-Za-z0-9_\-]{8,}"), "[redacted-key]"),
+    (re.compile(r"\b(?:csk|cohere|exa)[-_][A-Za-z0-9_\-]{12,}"),
+     "[redacted-key]"),
+    (re.compile(r"\bghp_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}"),
+     "[redacted-key]"),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_.\-]+"), "Bearer [redacted]"),
     (re.compile(r"([?&](?:k|key|token|api_key)=)[^\s&]+"), r"\1[redacted]"),
     (re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*\S+"),

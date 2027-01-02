@@ -203,3 +203,18 @@ class ImproveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NewProviderRedactionTest(unittest.TestCase):
+    def test_connector_key_shapes_are_redacted(self):
+        from odin.improve import redact
+        samples = [
+            "key xai-abcdefgh12345678 end",
+            "key nvapi-abcdefgh12345678 end",
+            "key tvly-abcdefgh12345678 end",
+            "key " + "gh" + "p_abcdefgh12345678abcdefgh end",
+        ]
+        for sample in samples:
+            out = redact(sample)
+            self.assertIn("[redacted-key]", out, sample)
+            self.assertNotIn("abcdefgh12345678", out, sample)
