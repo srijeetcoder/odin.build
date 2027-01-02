@@ -19,15 +19,14 @@ def verbose():
 
 
 def color_enabled(stream=None):
-    """Gold colour only on a real terminal, honouring NO_COLOR and
-    TERM=dumb so piped logs and colour-blind-friendly setups stay
-    plain text (https://no-color.org)."""
+    """Gold colour by default (Odin's single-colour bar), honouring
+    NO_COLOR and TERM=dumb for plain-text setups
+    (https://no-color.org)."""
     if os.getenv("NO_COLOR") is not None:
         return False
     if os.getenv("TERM", "").strip().lower() == "dumb":
         return False
-    stream = stream or sys.stderr
-    return bool(getattr(stream, "isatty", lambda: False)())
+    return True
 
 
 def fmt_time(seconds):

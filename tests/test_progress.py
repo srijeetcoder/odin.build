@@ -26,10 +26,11 @@ class ColorTest(unittest.TestCase):
             os.environ.pop("NO_COLOR", None)
             self.assertFalse(color_enabled(tty))
 
-    def test_piped_stream_has_no_ansi_in_line(self):
+    def test_no_color_line_has_no_ansi(self):
         bar = ProgressBar(10, stream=io.StringIO())
         bar.done = 5
-        self.assertNotIn("\033[", bar.line())
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}):
+            self.assertNotIn("\033[", bar.line())
         self.assertIn("50%", bar.line())
 
     def test_overrun_never_widens_the_bar(self):
