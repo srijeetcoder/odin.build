@@ -47,6 +47,8 @@ def _text_width(text, size, bold=False):
 
 def _wrap(text, size, width, bold=False, first_indent=0):
     """Greedy word wrap by measured width; long words are hard-split."""
+    width = max(10.0, float(width or 0))
+    first_indent = max(0.0, min(float(first_indent or 0), width - 10.0))
     lines, cur, avail = [], "", width - first_indent
     for word in text.split():
         while _text_width(word, size, bold) > width:
