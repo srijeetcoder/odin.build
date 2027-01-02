@@ -160,3 +160,13 @@ class CloudLearnTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SecretScanProvidersTest(unittest.TestCase):
+    def test_connector_key_shapes_are_refused_in_cloud_state(self):
+        from odin.cloudlearn import assert_no_secrets
+        for fake in ("xai-" + "a" * 20, "nvapi-" + "b" * 20,
+                     "tvly-" + "c" * 20, "gsk_" + "d" * 20):
+            with self.assertRaises(ValueError):
+                assert_no_secrets("state " + fake)
+        self.assertTrue(assert_no_secrets("clean state, no keys"))

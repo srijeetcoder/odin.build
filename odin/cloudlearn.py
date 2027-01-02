@@ -35,6 +35,8 @@ STATE_FILES = ("project.json", "rag.json", "knowledge-graph.json",
 SECRET_RE = re.compile(
     r"(sk-[A-Za-z0-9_\-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
     r"|AIza[A-Za-z0-9_\-]{20,}|GOCSPX-[A-Za-z0-9_\-]+|xox[bap]-[A-Za-z0-9\-]+"
+    r"|gsk_[A-Za-z0-9_\-]{16,}|xai-[A-Za-z0-9_\-]{16,}"
+    r"|nvapi-[A-Za-z0-9_\-]{16,}|tvly-[A-Za-z0-9_\-]{16,}"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
 
 
