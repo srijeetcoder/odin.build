@@ -249,3 +249,20 @@ class Polish5Test(unittest.TestCase):
         self.assertIn("cold", basics.plan("What is the opposite of hot?"))
         self.assertIn("7 apples", basics.plan(
             "If I have 3 apples and buy 4 more, how many apples do I have?"))
+
+
+class ArithmeticTest(unittest.TestCase):
+    def test_percent_of(self):
+        self.assertIn("= 36.", basics.plan("What is 15% of 240?"))
+
+    def test_roots(self):
+        self.assertIn("sqrt(144) = 12", basics.plan(
+            "What is the square root of 144?"))
+        self.assertIn("not a real number", basics.plan(
+            "What is the square root of -9?"))
+        self.assertIn("cbrt(27) = 3", basics.plan(
+            "What is the cube root of 27?"))
+
+    def test_power_and_factorial(self):
+        self.assertIn("2^10 = 1024", basics.plan("What is 2^10?"))
+        self.assertIn("6! = 720", basics.plan("Factorial of 6"))

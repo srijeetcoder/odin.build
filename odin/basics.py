@@ -810,6 +810,48 @@ def _misc_exact_answer(question):
     return None
 
 
+def _arithmetic_answer(question):
+    """Exact arithmetic a small model often fumbles: percent-of,
+    square/cube roots, powers and factorials, with working shown."""
+    q = str(question or "")
+    m = re.search(r"(-?\d+(?:\.\d+)?)\s*(?:%|percent)\s+of\s+"
+                  r"(-?\d+(?:\.\d+)?)", q, re.I)
+    if m:
+        pct, whole = float(m.group(1)), float(m.group(2))
+        return (f"{_fmt_num(pct)}% of {_fmt_num(whole)} = "
+                f"{_fmt_num(pct)} / 100 x {_fmt_num(whole)} = "
+                f"{_fmt_num(pct * whole / 100)}.")
+    m = re.search(r"(square|cube) root of\s+(-?\d+(?:\.\d+)?)", q, re.I)
+    if m:
+        kind, n = m.group(1).lower(), float(m.group(2))
+        if kind == "square" and n < 0:
+            return ("The square root of a negative number is not a "
+                    "real number.")
+        root = math.sqrt(n) if kind == "square" else math.copysign(
+            abs(n) ** (1.0 / 3.0), n)
+        symbol = "sqrt" if kind == "square" else "cbrt"
+        return f"{symbol}({_fmt_num(n)}) = {_fmt_num(round(root, 6))}."
+    m = re.search(r"factorial of\s+(\d+)|\b(\d+)\s*!", q, re.I)
+    if m:
+        n = int(m.group(1) or m.group(2))
+        if n > 170:
+            return f"{n}! is too large to write out exactly here."
+        return f"{n}! = {math.factorial(n)}."
+    m = re.search(r"(-?\d+(?:\.\d+)?)\s*(?:\^|\*\*|to the power of)\s*"
+                  r"(-?\d+(?:\.\d+)?)", q, re.I)
+    if m and "x" not in q.lower().split("^")[0][-3:]:
+        base, exp = float(m.group(1)), float(m.group(2))
+        if abs(exp) > 1000 or (base == 0 and exp < 0):
+            return None
+        try:
+            value = base ** exp
+        except (OverflowError, ZeroDivisionError):
+            return None
+        return (f"{_fmt_num(base)}^{_fmt_num(exp)} = "
+                f"{_fmt_num(round(value, 6))}.")
+    return None
+
+
 def plan(question, history=None):
     """Exact-task answer before the model, or None for open questions."""
     return (_safety_answer(question)
@@ -830,6 +872,7 @@ def plan(question, history=None):
             or _geometry_answer(question)
             or _gcd_lcm_answer(question)
             or _divisibility_answer(question)
+            or _arithmetic_answer(question)
             or _misc_exact_answer(question)
             or _note_answer(question)
             or _tool_answer(question)
