@@ -52,6 +52,10 @@ Typing exit anywhere brings you back to this menu.
    own site, copy the key from its API page, paste it there.
 15. Website dashboard (connect this PC) - see your AIs and
    training on the website. Odin works fully without it.
+16. Odin Lab (check PC fit, review data, versions, Ollama) -
+   advanced: which model fits this PC, approve training
+   data, save or go back to an older trained version,
+   export to Ollama, teach from weak answers.
 12. Exit - you are done.
 
 At the top of the menu Odin always writes one line:

@@ -14,7 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class TestSimpleMenu(unittest.TestCase):
     def test_all_features_still_reachable_plain_labels(self):
         nums = sorted(int(n) for n, _l, _c in cli.MENU_ITEMS)
-        self.assertEqual(nums, list(range(0, 16)))
+        self.assertEqual(nums, list(range(0, 17)))
         labels = " ".join(l for _n, l, _c in cli.MENU_ITEMS).lower()
         for jargon in ("chunks", "schema", "qlora", "rag", "mcp",
                        "integrate", "fine-tuned status"):

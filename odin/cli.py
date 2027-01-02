@@ -9256,6 +9256,167 @@ def _power_run_job(topic, folder, urls=None, mode="paste", target=None,
                          indent=2, default=str))
     return result
 
+def cmd_lab(args):
+    """Odin Lab: hardware fit, data review, adapter
+    registry/rollback, Ollama export, prod-log flywheel."""
+    from . import lab
+    action = getattr(args, "action", "fit") or "fit"
+    if action == "fit":
+        info = system_info()
+        free, vram = lab.probe_pc(HOME)
+        downloaded = []
+        models_dir = HOME / "models"
+        if models_dir.is_dir():
+            downloaded = [p.name for p in models_dir.iterdir()]
+        result = lab.hardware_fit(MODELS, info.get("ram_gb"), free,
+                                  vram, downloaded)
+        if getattr(args, "json", False):
+            print(json.dumps(result, indent=2)); return
+        ui_heading("Hardware fit - which model runs well on this PC")
+        ui_info(f"This PC: {info.get('ram_gb')} GB RAM, "
+                f"{free} GB free disk"
+                + (f", GPU {vram} GB VRAM" if vram else ", no GPU (CPU is fine)"))
+        for i, r in enumerate(result["models"], 1):
+            mark = {"fits": "fits well", "tight": "tight - close other apps",
+                    "does-not-fit": "does not fit",
+                    "unknown-ram": "RAM unknown"}[r["verdict"]]
+            extra = "  already downloaded" if r["downloaded"] else ""
+            if r["disk_ok"] is False:
+                extra += "  NOT enough free disk"
+            ui_option(i, f"{r['model']} - {mark}",
+                      f"download {r['download_gb']} GB, run RAM "
+                      f"~{r['run_ram_gb']} GB{extra}")
+        if result["recommended"]:
+            ui_ok(f"Recommended for this PC: {result['recommended']}")
+        ui_note("Bigger is not always better on CPU: past 4B answers "
+                "get slower. Pick in menu option 1.")
+        return
+    topic = _power_resolve_ai(getattr(args, "ai", "") or "")
+    if not topic:
+        ui_warn("Build an AI first with menu option 1 (Make your own AI).")
+        return
+    folder = HOME / "topics" / topic
+    name = ai_display_name(topic)
+    if action == "review":
+        state = lab.review_state(folder)
+        c = state["counts"]
+        ui_heading(f"Data review - {name}")
+        ui_info(f"Training rows: {c['total']}  approved: {c['approved']}"
+                f"  rejected: {c['rejected']}  pending: {c['pending']}")
+        ui_note("Rejected rows never enter fine-tuning. Held-out eval "
+                "rows are never reviewed into train.")
+        limit = getattr(args, "limit", 5) or 5
+        for row in state["pending"][:limit]:
+            q = str(row.get("question") or row.get("prompt") or "")[:160]
+            a = str(row.get("answer") or row.get("response") or "")[:200]
+            print(f"\n  Q: {q}\n  A: {a}")
+            ui_option(1, "Approve this row")
+            ui_option(2, "Reject this row")
+            ui_option(3, "Stop reviewing")
+            pick = ask_input("Select 1-3: ").strip()
+            if pick == "1":
+                lab.review_decide(folder, row, "approved")
+            elif pick == "2":
+                lab.review_decide(folder, row, "rejected")
+            else:
+                break
+        c = lab.review_state(folder)["counts"]
+        ui_ok(f"Review now: approved {c['approved']}, "
+              f"rejected {c['rejected']}, pending {c['pending']}.")
+        return
+    if action == "adapters":
+        sub = getattr(args, "sub", "list") or "list"
+        if sub == "register":
+            proj = load_json(folder / "project.json", {})
+            try:
+                entry = lab.registry_register(
+                    folder, folder / "adapter",
+                    base_model=proj.get("model", ""),
+                    note=getattr(args, "note", "") or "")
+            except ValueError as exc:
+                ui_warn(str(exc)); return
+            ui_ok(f"Adapter saved as v{entry['version']} "
+                  f"({_fmt_size(entry['bytes'])}, sha256 "
+                  f"{entry['sha256'][:12]}...). Rollback anytime: "
+                  f"odin lab adapters {topic} rollback {entry['version']}")
+            return
+        if sub == "rollback":
+            try:
+                reg = lab.registry_rollback(
+                    folder, int(getattr(args, "version", 0) or 0))
+            except (ValueError, TypeError) as exc:
+                ui_warn(str(exc)); return
+            ui_ok(f"Live adapter is now v{reg['active']}. "
+                  "Merge again (odin merge) to rebuild the GGUF.")
+            return
+        reg = lab.registry_load(folder)
+        ui_heading(f"Adapter versions - {name}")
+        if not reg["versions"]:
+            ui_note("No adapter versions saved yet. After a fine-tune: "
+                    f"odin lab adapters {topic} register")
+            return
+        for v in reg["versions"]:
+            live = "  LIVE" if v["version"] == reg["active"] else ""
+            ui_option(v["version"],
+                      f"v{v['version']}  {v['at']}  "
+                      f"{_fmt_size(v['bytes'])}{live}",
+                      v.get("note") or v.get("base_model") or "")
+        return
+    if action == "ollama":
+        proj = load_json(folder / "project.json", {})
+        gguf = proj.get("merged_model_path") or ""
+        if not gguf:
+            model = model_by_name(proj.get("model", ""))
+            gguf = str(HOME / "models" / model["file"]) if model else ""
+        if not gguf:
+            ui_warn("No local GGUF found for this AI yet. "
+                    "Build/merge it first (menu 1, odin merge).")
+            return
+        ollama_name, content = lab.ollama_modelfile(name, topic, gguf)
+        out = Path(getattr(args, "out", "") or (folder / "Modelfile"))
+        out.write_text(content, encoding="utf-8")
+        ui_ok(f"Ollama Modelfile written: {out}")
+        ui_info(f"Run it in Ollama: ollama create {ollama_name} "
+                f"-f \"{out}\"  then  ollama run {ollama_name}")
+        ui_note("Same local model, no API key. Odin stays the teacher; "
+                "Ollama is just another runtime.")
+        return
+    if action == "flywheel":
+        log_file = HOME / "logs" / "qna.log"
+        entries = lab.parse_qna_log(
+            log_file.read_text(encoding="utf-8", errors="ignore")
+            if log_file.is_file() else "")
+        mine = [e for e in entries if e["topic"] == topic] or entries
+        result = lab.flywheel_queue(folder, mine)
+        ui_heading(f"Prod-log flywheel - {name}")
+        ui_info(f"Real chats checked: {len(mine)}  weak answers queued: "
+                f"{result['added']} new, {result['queued_total']} total")
+        ui_note("Queued questions need a correct answer (you or the "
+                "strong teacher) before they become training rows - "
+                "weak answers are never trained on as-is. "
+                f"Queue: {folder / 'flywheel.json'}")
+        return
+
+
+def menu_lab():
+    ui_heading("Odin Lab")
+    ui_note("Competitor-inspired tools: hardware fit, data review, "
+            "adapter versions, Ollama export, prod-log flywheel.")
+    ui_option(1, "Hardware fit - which model runs well on this PC")
+    ui_option(2, "Review training data (approve / reject rows)")
+    ui_option(3, "Adapter versions (register / list / rollback)")
+    ui_option(4, "Export to Ollama (Modelfile)")
+    ui_option(5, "Prod-log flywheel (weak real answers -> teach again)")
+    ui_option(6, "Back to main menu")
+    pick = ask_input("Select 1-6: ").strip()
+    actions = {"1": "fit", "2": "review", "3": "adapters",
+               "4": "ollama", "5": "flywheel"}
+    if pick in actions:
+        cmd_lab(argparse.Namespace(action=actions[pick], ai="",
+                                   json=False, limit=5, sub="list",
+                                   version=0, note="", out=""))
+
+
 def cmd_power(args):
     pt = _power_mod()
     action = getattr(args, "action", "status") or "status"
@@ -10483,6 +10644,15 @@ def main():
     pf = sub.add_parser("proof", help="judge proof: offline no-key audit, no teacher keys/calls at runtime")
     pf.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name)")
     pf.add_argument("--topic"); pf.add_argument("--json", action="store_true")
+    lb = sub.add_parser("lab", help="Odin Lab: hardware fit, data review, adapter registry/rollback, Ollama export, prod-log flywheel")
+    lb.add_argument("action", choices=["fit", "review", "adapters", "ollama", "flywheel"], nargs="?", default="fit")
+    lb.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name)")
+    lb.add_argument("sub", nargs="?", default="list", help="adapters: list/register/rollback")
+    lb.add_argument("version", nargs="?", type=int, default=0, help="adapters rollback: version number")
+    lb.add_argument("--limit", type=int, default=5, help="review: rows to show")
+    lb.add_argument("--note", default="", help="adapters register: note")
+    lb.add_argument("--out", default="", help="ollama: Modelfile path")
+    lb.add_argument("--json", action="store_true", help="fit: print JSON")
     pw = sub.add_parser("power", help="optional Power tools: parallel scrape for training, data property checks, agent guide, Blood status")
     pw.add_argument("action", choices=["status", "scrape", "check-data", "guide", "blood"], nargs="?", default="status")
     pw.add_argument("ai", nargs="?", default="", help="which AI (topic or AI name)")
@@ -11967,6 +12137,7 @@ def _dispatch(args):
     elif args.cmd == "schema": cmd_schema(args)
     elif args.cmd == "teacher-exam": cmd_teacher_exam(args)
     elif args.cmd == "proof": cmd_proof(args)
+    elif args.cmd == "lab": cmd_lab(args)
     elif args.cmd == "power": cmd_power(args)
     elif args.cmd == "sdk": cmd_sdk(args)
     elif args.cmd == "connect": cmd_connect(args)
@@ -14164,6 +14335,7 @@ MENU_ITEMS = [
     ("11", "Teach more from the web (advanced)", 220),
     ("13", "Add teacher keys (needed to make/train an AI)", 226),
     ("15", "Website dashboard (connect this PC)", 214),
+    ("16", "Odin Lab (check PC fit, review data, versions, Ollama)", 214),
     ("12", "Exit", 172),
 ]
 
@@ -14236,7 +14408,7 @@ def menu():
             print(f"  \033[38;5;{_color}m{C['b']}{_num}.{C['reset']} {_label}")
         try:
             try:
-                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Type a number (0-15) and press Enter:{C['reset']} ").strip()
+                choice = ask_input(f"\n{C['cyan']}{C['b']}❯ Type a number (0-16) and press Enter:{C['reset']} ").strip()
             except MenuExit as e:
                 print("\nBye."); return
             if choice == "0": menu_manual()
@@ -14255,13 +14427,14 @@ def menu():
             elif choice == "13": cmd_teacher_window()
             elif choice == "14": menu_tools()
             elif choice == "15": menu_website()
+            elif choice == "16": menu_lab()
         except MenuExit as e:
             if e.eof:
                 print("\nBye."); return
             pending = "Back to main menu."
         else:
-            if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"}:
-                pending = "Please type a number from 0 to 15."
+            if choice not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"}:
+                pending = "Please type a number from 0 to 16."
 
 
 def _fmt_size(n):
