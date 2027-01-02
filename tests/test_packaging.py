@@ -49,3 +49,27 @@ class VersionSyncTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DocLinksTest(unittest.TestCase):
+    def test_relative_doc_links_resolve(self):
+        import re
+        docs = ["README.md", "CHANGELOG.md", "SECURITY.md",
+                "CONTRIBUTING.md", "docs/MANUAL.md",
+                "docs/INTEGRATION.md", "docs/PACKAGING.md",
+                "docs/TROUBLESHOOTING.md"]
+        broken = []
+        for doc in docs:
+            text = read(*doc.split("/"))
+            for link in re.findall(r"\]\(([^)]+)\)", text):
+                if link.startswith(("http://", "https://", "#",
+                                    "mailto:")):
+                    continue
+                path = link.split("#")[0]
+                if not path:
+                    continue
+                full = os.path.normpath(os.path.join(
+                    ROOT, os.path.dirname(doc), path))
+                if not os.path.exists(full):
+                    broken.append("%s -> %s" % (doc, link))
+        self.assertEqual(broken, [])
